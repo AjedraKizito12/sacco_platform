@@ -34,7 +34,7 @@
 - `service.py` — `MemberExportService`: `request()`, `process_one()`, `cancel()`, `expire_due()`, `load_file()`.
 - `api.py` — operator `router` (`/exports`) + `member_router` (`/member/exports`).
 - `beat.py` — `process_export_queue`, `expire_old_exports` Celery tasks.
-- `tests/` — `test_renderers.py`, `test_service.py`, `test_api.py`, `test_beat.py`.
+- **Tests live in the top-level `tests/` tree, NOT co-located** — `tests/modules/exports/{__init__.py,test_model.py,test_renderers.py,test_storage.py,test_service.py,test_api.py,test_beat.py}`. (Repo convention: e.g. `tests/modules/members/`, `tests/core/notifications/`.) Integration tests need the Docker Postgres test DB (`make test` / the repo's test-DB harness) — pure renderer/storage unit tests do not.
 
 **Backend — touched:**
 - `alembic/tenant/versions/020_member_exports.py` — new migration.
@@ -62,7 +62,7 @@
 - Modify: `pyproject.toml` (add `openpyxl`)
 - Create: `app/modules/exports/__init__.py`, `app/modules/exports/constants.py`, `app/modules/exports/models.py`
 - Create: `alembic/tenant/versions/020_member_exports.py`
-- Test: `app/modules/exports/tests/__init__.py`, `app/modules/exports/tests/test_model.py`
+- Test: `tests/modules/exports/__init__.py`, `tests/modules/exports/test_model.py`
 
 **Interfaces:**
 - Produces: `MemberExport` model with columns per the spec; `EXPORT_TYPES`, `FORMATS`, `EXPORT_STATUSES`, `RETENTION_DAYS` constants.
@@ -92,7 +92,7 @@ RETENTION_DAYS: int = 30
 - [ ] **Step 3: Write the failing model test**
 
 ```python
-# app/modules/exports/tests/test_model.py
+# tests/modules/exports/test_model.py
 import uuid
 from app.modules.exports.models import MemberExport
 
@@ -115,7 +115,7 @@ def test_member_export_defaults():
 
 - [ ] **Step 4: Run it to verify it fails**
 
-Run: `pytest app/modules/exports/tests/test_model.py -v`
+Run: `pytest tests/modules/exports/test_model.py -v`
 Expected: FAIL — `ModuleNotFoundError: app.modules.exports.models`.
 
 - [ ] **Step 5: Write the model**
@@ -165,7 +165,7 @@ Note: **no** `AuditableMixin` — this is churning operational telemetry; sensit
 
 - [ ] **Step 6: Run the test to verify it passes**
 
-Run: `pytest app/modules/exports/tests/test_model.py -v` → PASS.
+Run: `pytest tests/modules/exports/test_model.py -v` → PASS.
 
 - [ ] **Step 7: Write the migration**
 
@@ -188,7 +188,7 @@ git commit -m "feat(exports): openpyxl dep + member_exports model + tenant migra
 
 **Files:**
 - Create: `app/modules/exports/renderers.py`
-- Test: `app/modules/exports/tests/test_renderers.py`
+- Test: `tests/modules/exports/test_renderers.py`
 
 **Interfaces:**
 - Consumes: `reporting` context dict shape from `MemberStatementService.build_context` — keys `member`, `from_date`, `to_date`, `generated_at`, `savings` (list), `shares` (list), `loans` (list), `fees` (list).
@@ -197,7 +197,7 @@ git commit -m "feat(exports): openpyxl dep + member_exports model + tenant migra
 - [ ] **Step 1: Write failing renderer tests**
 
 ```python
-# app/modules/exports/tests/test_renderers.py
+# tests/modules/exports/test_renderers.py
 from datetime import UTC, datetime
 from app.modules.exports.renderers import render_export, SECTIONS_FOR
 
@@ -241,7 +241,7 @@ def test_pdf_starts_with_magic():
 
 - [ ] **Step 2: Run to verify failure**
 
-Run: `pytest app/modules/exports/tests/test_renderers.py -v` → FAIL (module missing).
+Run: `pytest tests/modules/exports/test_renderers.py -v` → FAIL (module missing).
 
 - [ ] **Step 3: Implement renderers**
 
@@ -333,13 +333,13 @@ In `app/modules/reporting/templates/member_statement.html`, add a footer block t
 
 - [ ] **Step 4: Run renderer tests → PASS**
 
-Run: `pytest app/modules/exports/tests/test_renderers.py -v`
+Run: `pytest tests/modules/exports/test_renderers.py -v`
 Expected: PASS (PDF test requires WeasyPrint system libs, present in the dev image).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/modules/exports/renderers.py app/modules/exports/tests/test_renderers.py app/modules/reporting/templates/member_statement.html
+git add app/modules/exports/renderers.py tests/modules/exports/test_renderers.py app/modules/reporting/templates/member_statement.html
 git commit -m "feat(exports): pure PDF/XLSX/CSV renderers with confidentiality watermark"
 ```
 
@@ -349,7 +349,7 @@ git commit -m "feat(exports): pure PDF/XLSX/CSV renderers with confidentiality w
 
 **Files:**
 - Create: `app/modules/exports/storage.py`
-- Test: `app/modules/exports/tests/test_storage.py`
+- Test: `tests/modules/exports/test_storage.py`
 
 **Interfaces:**
 - Produces: `ExportStorage` protocol (`store(export, data)`, `load(export)`, `clear(export)`) and `PostgresExportStorage` operating directly on a `MemberExport` instance's columns.
@@ -357,7 +357,7 @@ git commit -m "feat(exports): pure PDF/XLSX/CSV renderers with confidentiality w
 - [ ] **Step 1: Write failing storage test**
 
 ```python
-# app/modules/exports/tests/test_storage.py
+# tests/modules/exports/test_storage.py
 import uuid
 from app.modules.exports.models import MemberExport
 from app.modules.exports.storage import PostgresExportStorage
@@ -383,7 +383,7 @@ def test_clear_nulls_bytes():
     assert exp.file_bytes is None
 ```
 
-- [ ] **Step 2: Run → FAIL.** `pytest app/modules/exports/tests/test_storage.py -v`
+- [ ] **Step 2: Run → FAIL.** `pytest tests/modules/exports/test_storage.py -v`
 
 - [ ] **Step 3: Implement storage**
 
@@ -421,7 +421,7 @@ class PostgresExportStorage:
 - [ ] **Step 4: Run → PASS.** Commit:
 
 ```bash
-git add app/modules/exports/storage.py app/modules/exports/tests/test_storage.py
+git add app/modules/exports/storage.py tests/modules/exports/test_storage.py
 git commit -m "feat(exports): ExportStorage interface + Postgres bytea impl"
 ```
 
@@ -431,7 +431,7 @@ git commit -m "feat(exports): ExportStorage interface + Postgres bytea impl"
 
 **Files:**
 - Create: `app/modules/exports/schemas.py`, `app/modules/exports/service.py`
-- Test: `app/modules/exports/tests/test_service.py`
+- Test: `tests/modules/exports/test_service.py`
 
 **Interfaces:**
 - Consumes: `MemberStatementService(session).build_context(member, from_date=, to_date=)`; `render_export(...)`; `PostgresExportStorage`; `TenantAuditService(session).record(...)`; `NotificationService(session).publish(...)` (codes from Task 5).
@@ -493,7 +493,7 @@ class MemberExportOut(BaseModel):
 - [ ] **Step 2: Write failing service tests** (real Postgres fixture, per the IAM test pattern — `async_sessionmaker` + commit + cleanup, NOT `flush()`)
 
 ```python
-# app/modules/exports/tests/test_service.py
+# tests/modules/exports/test_service.py
 import uuid
 import pytest
 from datetime import UTC, datetime, timedelta
@@ -558,7 +558,7 @@ async def test_expire_due_nulls_bytes(tenant_session):
     assert (await svc.get(exp.id)).file_bytes is None
 ```
 
-- [ ] **Step 3: Run → FAIL.** `pytest app/modules/exports/tests/test_service.py -v`
+- [ ] **Step 3: Run → FAIL.** `pytest tests/modules/exports/test_service.py -v`
 
 - [ ] **Step 4: Implement the service**
 
@@ -696,7 +696,7 @@ class MemberExportService:
 - [ ] **Step 7: Commit**
 
 ```bash
-git add app/modules/exports/schemas.py app/modules/exports/service.py app/modules/exports/tests/test_service.py
+git add app/modules/exports/schemas.py app/modules/exports/service.py tests/modules/exports/test_service.py
 git commit -m "feat(exports): MemberExportService (request/process/cancel/expire) + schemas"
 ```
 
@@ -707,23 +707,30 @@ git commit -m "feat(exports): MemberExportService (request/process/cancel/expire
 **Files:**
 - Modify: `app/core/notifications/catalog.py`, `app/core/notifications/seed_templates.py`
 - Modify: `admin/packages/schemas/src/notifications.ts` (portal catalog mirror)
-- Test: `app/core/notifications/tests/test_catalog.py` (count assertion), plus the existing catalog test count.
+- Test: `tests/core/notifications/test_service.py` — the `EXPECTED_CODES` tuple (top of file, ~line 20) drives `test_catalog_has_all_codes_with_valid_shapes` (`assert tuple(s.code for s in NOTIFICATION_CATALOG) == EXPECTED_CODES`). `test_default_templates_cover_every_catalog_default_channel` also runs against the new codes' seeds.
 
 **Interfaces:**
 - Produces: catalog codes `member_export_ready`, `member_export_failed` (channels `_EMAIL_IN_APP`, recipient kinds `("tenant_user", "member")`).
 
-- [ ] **Step 1: Update the failing catalog count test**
+- [ ] **Step 1: Update the failing catalog test**
 
-Find the test asserting `len(NOTIFICATION_CATALOG)` (currently 17). Bump the expected count to 19 and add assertions:
+In `tests/core/notifications/test_service.py`, append the two new codes to the `EXPECTED_CODES` tuple (after `"tenant_offboarding_restored"`), in the SAME order they'll appear in the catalog:
 
 ```python
-def test_export_codes_present():
+    "member_export_ready",
+    "member_export_failed",
+```
+
+Add an explicit shape assertion near `test_catalog_has_all_codes_with_valid_shapes`:
+
+```python
+def test_export_codes_present() -> None:
     from app.core.notifications.catalog import BY_CODE
     assert set(BY_CODE["member_export_ready"].recipient_kinds) == {"tenant_user", "member"}
     assert "member_export_failed" in BY_CODE
 ```
 
-Run → FAIL.
+Run → FAIL (`tuple(...) == EXPECTED_CODES` mismatch: catalog still has 17 codes).
 
 - [ ] **Step 2: Add the catalog rows**
 
@@ -751,12 +758,12 @@ In `seed_templates.py` `_TITLES` and `_BODIES`:
 
 In `admin/packages/schemas/src/notifications.ts`, add two rows to the catalog mirror (code + label + channels) following the existing offboarding rows.
 
-- [ ] **Step 5: Run → PASS.** `pytest app/core/notifications/tests/test_catalog.py -v`
+- [ ] **Step 5: Run → PASS.** `pytest tests/core/notifications/test_service.py -k "catalog or templates or export" -v` (needs the Docker Postgres test DB up).
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add app/core/notifications/catalog.py app/core/notifications/seed_templates.py admin/packages/schemas/src/notifications.ts app/core/notifications/tests/test_catalog.py
+git add app/core/notifications/catalog.py app/core/notifications/seed_templates.py admin/packages/schemas/src/notifications.ts tests/core/notifications/test_service.py
 git commit -m "feat(exports): member_export_ready/_failed notification codes"
 ```
 
@@ -767,7 +774,7 @@ git commit -m "feat(exports): member_export_ready/_failed notification codes"
 **Files:**
 - Create: `app/modules/exports/beat.py`
 - Modify: `app/workers/celery_app.py` (register schedule + import)
-- Test: `app/modules/exports/tests/test_beat.py`
+- Test: `tests/modules/exports/test_beat.py`
 
 **Interfaces:**
 - Consumes: `MemberExportService`; the per-schema iteration pattern from `app/core/notifications/beat.py` (`_schemas(engine)`, `SET LOCAL search_path`).
@@ -776,7 +783,7 @@ git commit -m "feat(exports): member_export_ready/_failed notification codes"
 - [ ] **Step 1: Write failing beat test** (drives the async inner functions directly, per the notifications beat test style)
 
 ```python
-# app/modules/exports/tests/test_beat.py
+# tests/modules/exports/test_beat.py
 import pytest
 from app.modules.exports.beat import _process_for_schema, _expire_for_schema
 pytestmark = pytest.mark.asyncio
@@ -876,12 +883,12 @@ In `app/workers/celery_app.py`, add to `beat_schedule` (match the existing dict 
 
 and ensure `app.modules.exports.beat` is imported where the other beat modules are imported so the tasks register.
 
-- [ ] **Step 5: Run → PASS.** `pytest app/modules/exports/tests/test_beat.py -v`
+- [ ] **Step 5: Run → PASS.** `pytest tests/modules/exports/test_beat.py -v`
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add app/modules/exports/beat.py app/workers/celery_app.py app/modules/exports/tests/test_beat.py
+git add app/modules/exports/beat.py app/workers/celery_app.py tests/modules/exports/test_beat.py
 git commit -m "feat(exports): process + expire Celery beats (per-schema, SKIP LOCKED)"
 ```
 
@@ -892,7 +899,7 @@ git commit -m "feat(exports): process + expire Celery beats (per-schema, SKIP LO
 **Files:**
 - Create/extend: `app/modules/exports/api.py`
 - Modify: `app/main.py` (mount `router`)
-- Test: `app/modules/exports/tests/test_api.py`
+- Test: `tests/modules/exports/test_api.py`
 
 **Interfaces:**
 - Consumes: `MemberExportService`; `CurrentTenantUser` (from `app.modules.iam.dependencies`); `get_tenant_session`; `ExportRequestIn`/`MemberExportOut`.
@@ -901,7 +908,7 @@ git commit -m "feat(exports): process + expire Celery beats (per-schema, SKIP LO
 - [ ] **Step 1: Write failing API tests**
 
 ```python
-# app/modules/exports/tests/test_api.py (operator subset)
+# tests/modules/exports/test_api.py (operator subset)
 import uuid, pytest
 pytestmark = pytest.mark.asyncio
 
@@ -1053,7 +1060,7 @@ app.include_router(member_exports_router)
 - [ ] **Step 5: Run operator API tests → PASS.** Commit:
 
 ```bash
-git add app/modules/exports/api.py app/main.py app/modules/exports/tests/test_api.py
+git add app/modules/exports/api.py app/main.py tests/modules/exports/test_api.py
 git commit -m "feat(exports): operator /exports router (request/list/get/download/cancel)"
 ```
 
@@ -1063,7 +1070,7 @@ git commit -m "feat(exports): operator /exports router (request/list/get/downloa
 
 **Files:**
 - Modify: `app/modules/exports/api.py` (fill `member_router`)
-- Test: `app/modules/exports/tests/test_api.py` (member subset)
+- Test: `tests/modules/exports/test_api.py` (member subset)
 
 **Interfaces:**
 - Consumes: `CurrentMember`; `MemberExportService`; `_download` (Task 7).
@@ -1145,7 +1152,7 @@ async def member_cancel(export_id: uuid.UUID, session: Session, member: CurrentM
 - [ ] **Step 5: Commit**
 
 ```bash
-git add app/modules/exports/api.py app/modules/exports/tests/test_api.py
+git add app/modules/exports/api.py tests/modules/exports/test_api.py
 git commit -m "feat(exports): member self-service /member/exports router (self-scoped)"
 ```
 
