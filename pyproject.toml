@@ -95,5 +95,6 @@ module = [
     "weasyprint.*",
     "jinja2.*",
     "aiohttp.*",
+    "openpyxl.*",
 ]
 ignore_missing_imports = true
