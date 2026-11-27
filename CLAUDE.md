@@ -63,7 +63,7 @@ Full spec: `docs/superpowers/plans/saas-launch-roadmap.md`
 | 5 | Observability & Monitoring (Logfire) | L — 3 wk | production launch | **Done** |
 | 6 | Rate Limiting & Abuse Protection | S — 1 wk | production launch (needs P5) | **Done** |
 | 7 | Tenant Offboarding & Retention | M — 2 wk | public launch (needs P1, P3) | **Done** |
-| 8 | Data Portability & Member Exports | M — 2 wk | public launch (needs P3) | Not started |
+| 8 | Data Portability & Member Exports | M — 2 wk | public launch (needs P3) | **Done** |
 | 9 | External Security Assessment & Hardening | L — 3 wk | public launch (needs P1,P2,P4,P6) | Not started |
 
 Sequential total: ~24 weeks. Parallel (5-person team): ~16 weeks.
@@ -1069,3 +1069,36 @@ the full design rationale.
   `archive_size_bytes`/`archive_checksum`. No `pg_dump`, `age`, S3 client, or
   `DROP SCHEMA` in app code. Restoring a physically archived tenant is a manual
   runbook, not an API surface. Full reference: `docs/tenant-offboarding.md`.
+
+## Exports module contracts (Phase 8 — do not violate)
+
+- `MemberExportService` (`app/modules/exports/service.py`) is the ONLY writer of
+  `member_exports`. `request()` is idempotent on `idempotency_key` (DB unique)
+  and audits a `create` row; `cancel()` acts on `queued` rows only (else 409 /
+  `ExportStateError`).
+- The `exports.process_export_queue` beat (60s) is the ONLY code that transitions
+  `queued → processing → ready/failed`; `exports.expire_old_exports` (daily) is
+  the ONLY writer of `expired` (+ nulling `file_bytes`). Both mirror the
+  notifications beat: per-schema `SET LOCAL search_path`, `FOR UPDATE SKIP
+  LOCKED`, per-schema failure isolation. Render failure is a first-class outcome
+  (`failed` + `failure_reason`), never an unhandled raise.
+- Renderers (`renderers.py`) are PURE `(export_type, format, context, watermark)
+  -> (bytes, file_name, mime)` — no DB, no I/O. Every artifact carries the
+  confidentiality watermark. CSV/XLSX flatten each section into primitive
+  columns; raw object reprs are a contract violation. `openpyxl` is the sanctioned
+  xlsx writer; WeasyPrint (via the reporting template) is the only PDF path.
+- Storage is Postgres `bytea` behind the `ExportStorage` protocol
+  (`PostgresExportStorage`); the protocol is the seam for a future object store.
+- Exports consumes `reporting`'s `MemberStatementService` only — NO cross-module
+  model imports (rule 2).
+- Download is AUTHENTICATED in v1 — there is no signed/shareable URL. The portal
+  downloads via the `/api/exports/{id}/download` and `/api/member/exports/{id}/
+  download` Next proxies (Bearer kept server-side); the API writes a `download`
+  audit row and streams the stored `Content-Type`/`Content-Disposition`. Download
+  before `ready` → 409.
+- The member router (`/member/exports/*`) is ALWAYS scoped to the current member;
+  cross-member access → **404**, never 403. The operator router (`/exports/*`)
+  gates on `CurrentTenantUser`. Notifications (`member_export_ready/_failed`)
+  carry no PII/secrets — context is `{export_type, export_id, status_path}` only.
+- Artifacts are retained `RETENTION_DAYS` (30); expiry nulls the payload but keeps
+  the row + audit trail. Full reference: `docs/data-portability.md`.
