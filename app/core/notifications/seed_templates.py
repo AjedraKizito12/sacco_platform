@@ -31,6 +31,8 @@ _TITLES: dict[str, str] = {
     "tenant_offboarding_read_only": "Your SACCO account is now read-only",
     "tenant_offboarding_archived": "Your SACCO account has been archived",
     "tenant_offboarding_restored": "Your SACCO account has been restored",
+    "member_export_ready": "Your export is ready to download",
+    "member_export_failed": "Your export could not be generated",
 }
 
 _BODIES: dict[str, str] = {
@@ -80,6 +82,13 @@ _BODIES: dict[str, str] = {
     "tenant_offboarding_restored": (
         "{{ tenant_name }}'s account was restored to active on {{ occurred_at }}."
     ),
+    "member_export_ready": (
+        "Your {{ export_type }} export is ready. Open the portal to download it."
+    ),
+    "member_export_failed": (
+        "We couldn't generate your {{ export_type }} export. "
+        "Please try again or contact support."
+    ),
 }
 
 # Shared allow-list for the four tenant offboarding notices.
@@ -87,6 +96,16 @@ _OFFBOARDING_VARS: dict[str, str] = {
     "tenant_name": "SACCO tenant name",
     "to_state": "new lifecycle state",
     "occurred_at": "ISO 8601 timestamp",
+}
+
+# Shared allow-list for the two member-export notices. These keys MUST cover
+# every context key MemberExportService._notify() publishes (export_type,
+# export_id, status_path), because publish() enforces context keys ⊆ the union
+# of active templates' variables once templates are seeded.
+_EXPORT_VARS: dict[str, str] = {
+    "export_type": "export type, e.g. full_record",
+    "export_id": "export row id (UUID)",
+    "status_path": "portal path to the export",
 }
 
 _VARIABLES: dict[str, dict[str, str]] = {
@@ -119,6 +138,8 @@ _VARIABLES: dict[str, dict[str, str]] = {
     "tenant_offboarding_read_only": _OFFBOARDING_VARS,
     "tenant_offboarding_archived": _OFFBOARDING_VARS,
     "tenant_offboarding_restored": _OFFBOARDING_VARS,
+    "member_export_ready": _EXPORT_VARS,
+    "member_export_failed": _EXPORT_VARS,
 }
 
 

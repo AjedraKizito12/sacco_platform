@@ -39,6 +39,8 @@ EXPECTED_CODES = (
     "tenant_offboarding_read_only",
     "tenant_offboarding_archived",
     "tenant_offboarding_restored",
+    "member_export_ready",
+    "member_export_failed",
 )
 
 
@@ -74,6 +76,18 @@ def test_catalog_has_all_codes_with_valid_shapes() -> None:
     assert spec_for("password_reset").code == "password_reset"
     with pytest.raises(KeyError):
         spec_for("nope")
+
+
+def test_export_codes_present() -> None:
+    from app.core.notifications.catalog import BY_CODE
+    from app.core.notifications.seed_templates import _VARIABLES
+
+    assert set(BY_CODE["member_export_ready"].recipient_kinds) == {"tenant_user", "member"}
+    assert "member_export_failed" in BY_CODE
+    # The allow-list must cover every context key the export service publishes.
+    assert {"export_type", "export_id", "status_path"} <= set(
+        _VARIABLES["member_export_ready"].keys()
+    )
 
 
 async def test_event_rows_in_both_schemas_and_dedupe_unique(

@@ -39,6 +39,8 @@ NOTIFICATION_CATALOG: tuple[NotificationEventSpec, ...] = (
     NotificationEventSpec("tenant_offboarding_read_only", _EMAIL_IN_APP, ("tenant_user",)),
     NotificationEventSpec("tenant_offboarding_archived", _EMAIL_IN_APP, ("tenant_user",)),
     NotificationEventSpec("tenant_offboarding_restored", _EMAIL_IN_APP, ("tenant_user",)),
+    NotificationEventSpec("member_export_ready", _EMAIL_IN_APP, ("tenant_user", "member")),
+    NotificationEventSpec("member_export_failed", _EMAIL_IN_APP, ("tenant_user", "member")),
 )
 
 BY_CODE: dict[str, NotificationEventSpec] = {s.code: s for s in NOTIFICATION_CATALOG}

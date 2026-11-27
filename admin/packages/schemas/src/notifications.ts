@@ -37,6 +37,8 @@ export const PORTAL_NOTIFICATION_CATALOG: readonly NotificationCatalogRow[] = [
   { code: "tenant_offboarding_read_only", label: "Account read-only", audiences: TENANT, channels: BOTH },
   { code: "tenant_offboarding_archived", label: "Account archived", audiences: TENANT, channels: BOTH },
   { code: "tenant_offboarding_restored", label: "Account restored", audiences: TENANT, channels: BOTH },
+  { code: "member_export_ready", label: "Export ready to download", audiences: ["tenant", "member"], channels: BOTH },
+  { code: "member_export_failed", label: "Export could not be generated", audiences: ["tenant", "member"], channels: BOTH },
 ];
 
 export function catalogForAudience(
