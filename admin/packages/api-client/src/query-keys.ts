@@ -173,4 +173,13 @@ export const queryKeys = {
     tenantLive: (tenantId: string) =>
       ["rateLimits", "tenantLive", tenantId] as const,
   },
+  exports: {
+    root: () => ["exports"] as const,
+    list: (filters?: Record<string, unknown>) =>
+      ["exports", "list", filters ?? {}] as const,
+    detail: (id: string) => ["exports", "detail", id] as const,
+    memberList: () => ["exports", "member", "list"] as const,
+    memberDetail: (id: string) =>
+      ["exports", "member", "detail", id] as const,
+  },
 } as const;

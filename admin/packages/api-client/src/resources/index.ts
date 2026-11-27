@@ -23,6 +23,7 @@ import { notifications } from "./notifications";
 import { search } from "./search";
 import { ops } from "./ops";
 import { rateLimits } from "./rateLimits";
+import { exports } from "./exports";
 
 export function buildResources(api: FetchClient) {
   return {
@@ -50,6 +51,7 @@ export function buildResources(api: FetchClient) {
     search: search(api),
     ops: ops(api),
     rateLimits: rateLimits(api),
+    exports: exports(api),
   } as const;
 }
 

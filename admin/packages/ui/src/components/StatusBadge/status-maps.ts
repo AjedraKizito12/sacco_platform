@@ -25,7 +25,8 @@ export type StatusEntity =
   | "kyc_submission"
   | "notification_event"
   | "backup_run"
-  | "backup_verification";
+  | "backup_verification"
+  | "member_export";
 
 interface MapEntry {
   variant: NonNullable<BadgeProps["variant"]>;
@@ -209,6 +210,15 @@ export const BACKUP_VERIFICATION_STATUS: StatusMap = {
   failed: { variant: "danger", label: "Failed" },
 };
 
+export const MEMBER_EXPORT_STATUS: StatusMap = {
+  queued: { variant: "neutral", label: "Queued" },
+  processing: { variant: "info", label: "Processing" },
+  ready: { variant: "success", label: "Ready" },
+  failed: { variant: "danger", label: "Failed" },
+  expired: { variant: "neutral", label: "Expired" },
+  cancelled: { variant: "neutral", label: "Cancelled" },
+};
+
 const ENTITY_MAPS: Record<StatusEntity, StatusMap> = {
   loan: LOAN_STATUS,
   member: MEMBER_STATUS,
@@ -232,6 +242,7 @@ const ENTITY_MAPS: Record<StatusEntity, StatusMap> = {
   notification_event: NOTIFICATION_EVENT_STATUS,
   backup_run: BACKUP_RUN_STATUS,
   backup_verification: BACKUP_VERIFICATION_STATUS,
+  member_export: MEMBER_EXPORT_STATUS,
 };
 
 export function resolveStatus(

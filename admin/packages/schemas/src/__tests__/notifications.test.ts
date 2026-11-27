@@ -19,10 +19,16 @@ const ALL_CODES = [
   "kyc_submission_rejected",
   "loan_application_approved",
   "loan_application_rejected",
+  "tenant_offboarding_cancelled",
+  "tenant_offboarding_read_only",
+  "tenant_offboarding_archived",
+  "tenant_offboarding_restored",
+  "member_export_ready",
+  "member_export_failed",
 ];
 
 describe("PORTAL_NOTIFICATION_CATALOG", () => {
-  it("mirrors the backend catalog's 13 codes with valid rows", () => {
+  it("mirrors the backend catalog's codes with valid rows", () => {
     expect(PORTAL_NOTIFICATION_CATALOG.map((r) => r.code)).toEqual(ALL_CODES);
     for (const row of PORTAL_NOTIFICATION_CATALOG) {
       expect(row.label.length).toBeGreaterThan(0);
@@ -45,6 +51,8 @@ describe("PORTAL_NOTIFICATION_CATALOG", () => {
       "kyc_submission_rejected",
       "loan_application_approved",
       "loan_application_rejected",
+      "member_export_ready",
+      "member_export_failed",
     ]);
   });
 });
