@@ -30,6 +30,7 @@ celery_app = Celery(
         "app.modules.credit.consumer",
         "app.modules.members.consumer",
         "app.modules.reporting.beat",
+        "app.modules.exports.beat",
         "app.modules.maker_checker.service",
     ],
 )
@@ -185,6 +186,14 @@ celery_app.conf.update(
         "mark-overdue-invoices": {
             "task": "app.platform_.billing.beat.mark_overdue_invoices",
             "schedule": 24 * 3600.0,  # daily
+        },
+        "exports-process-queue": {
+            "task": "app.modules.exports.beat.process_export_queue",
+            "schedule": 60.0,  # every minute
+        },
+        "exports-expire-old": {
+            "task": "app.modules.exports.beat.expire_old_exports",
+            "schedule": crontab(hour=2, minute=0),  # daily 02:00 UTC
         },
     },
 )
