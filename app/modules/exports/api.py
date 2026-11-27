@@ -24,7 +24,7 @@ from app.core.db import get_tenant_session
 from app.modules.exports.models import MemberExport
 from app.modules.exports.schemas import ExportRequestIn, MemberExportOut
 from app.modules.exports.service import ExportStateError, MemberExportService
-from app.modules.iam.dependencies import CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, CurrentTenantUser
 
 router = APIRouter(prefix="/exports", tags=["exports"])
 member_router = APIRouter(prefix="/member/exports", tags=["member-exports"])
@@ -139,6 +139,80 @@ async def operator_download(
 async def operator_cancel(
     export_id: uuid.UUID, session: Session, user: CurrentTenantUser
 ) -> Response:
+    try:
+        await MemberExportService(session).cancel(export_id)
+    except ExportStateError as exc:
+        raise HTTPException(status_code=409, detail="export is not cancellable") from exc
+    return Response(status_code=204)
+
+
+# ── Member self-service: always scoped to the current member; cross-member → 404 ──
+
+
+@member_router.post("", response_model=None)
+async def member_request(
+    payload: ExportRequestIn,
+    session: Session,
+    member: CurrentMember,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
+) -> JSONResponse:
+    exp = await MemberExportService(session).request(
+        member_id=member.id,
+        requested_by_type="member",
+        requested_by_id=member.id,
+        export_type=payload.export_type,
+        format=payload.format,
+        from_date=payload.from_date,
+        to_date=payload.to_date,
+        idempotency_key=idempotency_key,
+    )
+    return _accepted(exp)
+
+
+@member_router.get("", response_model=list[MemberExportOut])
+async def member_list(
+    session: Session, member: CurrentMember
+) -> list[MemberExportOut]:
+    rows = (
+        await session.execute(
+            select(MemberExport)
+            .where(MemberExport.member_id == member.id)
+            .order_by(MemberExport.created_at.desc())
+        )
+    ).scalars().all()
+    return [MemberExportOut.model_validate(r) for r in rows]
+
+
+@member_router.get("/{export_id}", response_model=MemberExportOut)
+async def member_get(
+    export_id: uuid.UUID, session: Session, member: CurrentMember
+) -> MemberExportOut:
+    exp = await MemberExportService(session).get(export_id)
+    if exp is None or exp.member_id != member.id:
+        raise HTTPException(status_code=404, detail="not found")
+    return MemberExportOut.model_validate(exp)
+
+
+@member_router.get("/{export_id}/download", response_model=None)
+async def member_download(
+    export_id: uuid.UUID, session: Session, member: CurrentMember
+) -> Response:
+    return await _download(
+        session,
+        export_id,
+        actor_type="member",
+        actor_id=member.id,
+        member_scope=member.id,
+    )
+
+
+@member_router.delete("/{export_id}", status_code=204)
+async def member_cancel(
+    export_id: uuid.UUID, session: Session, member: CurrentMember
+) -> Response:
+    exp = await MemberExportService(session).get(export_id)
+    if exp is None or exp.member_id != member.id:
+        raise HTTPException(status_code=404, detail="not found")
     try:
         await MemberExportService(session).cancel(export_id)
     except ExportStateError as exc:

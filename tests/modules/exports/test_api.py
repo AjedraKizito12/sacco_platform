@@ -76,12 +76,32 @@ async def _seed_member(engine: AsyncEngine) -> uuid.UUID:
                 "(id, member_number, full_name, date_of_birth, gender, email, status, "
                 " created_at, updated_at) "
                 "VALUES (:id, :num, 'Ada Byte', '1990-01-01', 'female', "
-                "'ada@example.com', 'active', now(), now())"
+                ":email, 'active', now(), now())"
             ),
-            {"id": member_id, "num": f"EXPTEST-{member_id.hex[:8]}"},
+            {
+                "id": member_id,
+                "num": f"EXPTEST-{member_id.hex[:8]}",
+                "email": f"exptest-{member_id.hex[:8]}@example.com",
+            },
         )
         await s.commit()
     return member_id
+
+
+async def _seed_portal_member(engine: AsyncEngine) -> uuid.UUID:
+    member_id = await _seed_member(engine)
+    async with _factory(engine)() as s:
+        await s.execute(text(f"SET search_path TO {TEST_TENANT_SCHEMA}, platform"))
+        await s.execute(
+            text("UPDATE members SET portal_enabled = true WHERE id = :id"),
+            {"id": member_id},
+        )
+        await s.commit()
+    return member_id
+
+
+def _member_headers(member_id: uuid.UUID) -> dict[str, str]:
+    return {**HEADERS, "X-Member-Actor-ID": str(member_id)}
 
 
 async def test_operator_request_returns_202(
@@ -178,3 +198,61 @@ async def test_cancel_queued_204_then_cancel_again_409(
     # Cancelling a terminal (cancelled) export is a conflict.
     second = await client.delete(f"/exports/{export_id}", headers=HEADERS)
     assert second.status_code == 409, second.text
+
+
+# ── Member self-service ──────────────────────────────────────────────────────
+
+
+async def test_member_request_scoped_to_self(
+    client: AsyncClient, test_engine: AsyncEngine
+) -> None:
+    member_id = await _seed_portal_member(test_engine)
+    r = await client.post(
+        "/member/exports",
+        json={"export_type": "savings_statement", "format": "pdf"},
+        headers={**_member_headers(member_id), "Idempotency-Key": uuid.uuid4().hex},
+    )
+    assert r.status_code == 202, r.text
+    # The created export belongs to the member, requested by the member.
+    got = await client.get(
+        f"/member/exports/{r.json()['id']}", headers=_member_headers(member_id)
+    )
+    assert got.status_code == 200
+    assert got.json()["member_id"] == str(member_id)
+
+
+async def test_member_cannot_read_other_members_export(
+    client: AsyncClient, test_engine: AsyncEngine
+) -> None:
+    owner = await _seed_portal_member(test_engine)
+    other = await _seed_portal_member(test_engine)
+    # Owner creates an export (operator path to seed it).
+    r = await client.post(
+        f"/exports/members/{owner}",
+        json={"export_type": "full_record", "format": "csv"},
+        headers={**HEADERS, "Idempotency-Key": uuid.uuid4().hex},
+    )
+    export_id = r.json()["id"]
+    # The other member must not see it — 404, never 403.
+    resp = await client.get(
+        f"/member/exports/{export_id}", headers=_member_headers(other)
+    )
+    assert resp.status_code == 404, resp.text
+
+
+async def test_member_download_scoped(
+    client: AsyncClient, test_engine: AsyncEngine
+) -> None:
+    member_id = await _seed_portal_member(test_engine)
+    r = await client.post(
+        "/member/exports",
+        json={"export_type": "full_record", "format": "csv"},
+        headers={**_member_headers(member_id), "Idempotency-Key": uuid.uuid4().hex},
+    )
+    eid = r.json()["id"]
+    await _process_for_schema(test_engine, TEST_TENANT_SCHEMA)
+    d = await client.get(
+        f"/member/exports/{eid}/download", headers=_member_headers(member_id)
+    )
+    assert d.status_code == 200, d.text
+    assert "attachment" in d.headers["content-disposition"]
