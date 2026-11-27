@@ -44,6 +44,7 @@ async def test_engine() -> AsyncGenerator[AsyncEngine, None]:
     import app.core.notifications.models  # noqa: F401 — registers notification tables in Base.metadata
     import app.core.outbox.models  # noqa: F401 — registers TenantOutboxEvent/PlatformOutboxEvent in Base.metadata
     import app.modules.credit.models  # noqa: F401 — registers credit tables in Base.metadata
+    import app.modules.exports.models  # noqa: F401 — registers MemberExport in Base.metadata
     import app.modules.fees.models  # noqa: F401 — registers fee tables in Base.metadata
     import app.modules.iam.keys.models  # noqa: F401 — registers JwtSigningKey in Base.metadata
     import app.modules.iam.sessions.models  # noqa: F401 — registers PlatformSession, TenantSession in Base.metadata
