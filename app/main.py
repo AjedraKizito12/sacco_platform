@@ -33,6 +33,7 @@ from app.core.search.api import (
     platform_search_router,
     tenant_search_router,
 )
+from app.core.security.headers import SecurityHeadersMiddleware
 from app.modules.credit import executors as _credit_executors  # noqa: F401
 from app.modules.credit.api import member_app_router as credit_member_app_router
 from app.modules.credit.api import member_products_router as credit_member_products_router
@@ -158,7 +159,13 @@ async def lifespan(app: FastAPI) -> Any:
     _log.info("Shutdown complete")
 
 
-app: FastAPI = FastAPI(title="SACCO Platform API", lifespan=lifespan)
+app: FastAPI = FastAPI(
+    title="SACCO Platform API",
+    lifespan=lifespan,
+    docs_url=None if settings.app_env == "production" else "/docs",
+    redoc_url=None if settings.app_env == "production" else "/redoc",
+    openapi_url=None if settings.app_env == "production" else "/openapi.json",
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -186,6 +193,13 @@ async def request_id_middleware(request: Request, call_next: Any) -> Any:
     response.headers[settings.request_id_header] = request_id
     structlog.contextvars.clear_contextvars()
     return response
+
+
+# Registered after request_id_middleware. Starlette builds the middleware stack
+# in REVERSE registration order (last-registered = outermost), so this
+# arrangement puts SecurityHeadersMiddleware outermost — its headers are applied
+# around every other middleware and all responses, including error responses.
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 app.include_router(maker_checker_router)
