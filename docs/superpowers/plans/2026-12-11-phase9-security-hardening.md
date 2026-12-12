@@ -48,9 +48,40 @@
 **Interfaces:**
 - Produces: `SecurityHeadersMiddleware` (Starlette `BaseHTTPMiddleware` subclass), importable as `from app.core.security.headers import SecurityHeadersMiddleware`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/core/security/test_headers.py`, using FastAPI's `TestClient` against a minimal throwaway `FastAPI()` app with `SecurityHeadersMiddleware` added (don't boot the real `app.main.app` for these — keep them pure-unit):
+- [ ] **Step 1: Write the failing tests** in `tests/core/security/test_headers.py`, using FastAPI's `TestClient` against a minimal throwaway `FastAPI()` app with `SecurityHeadersMiddleware` added (don't boot the real `app.main.app` for these — keep them pure-unit). **Settings note:** `get_settings` is `@lru_cache`-decorated (`app/core/config.py`); the correct way to flip it per-test — already established in `tests/core/rate_limit/test_middleware.py`'s `_clear_settings_cache` autouse fixture — is `monkeypatch.setenv("APP_ENV", ...)` + `get_settings.cache_clear()`, NOT `monkeypatch.setattr("app.core.config.get_settings", ...)` (that would only rebind the name in the `app.core.config` module, not the already-imported reference inside `headers.py`):
 
 ```python
+import pytest
+from fastapi import FastAPI, Query
+from fastapi.testclient import TestClient
+
+from app.core.config import get_settings
+from app.core.security.headers import SecurityHeadersMiddleware
+
+
+@pytest.fixture(autouse=True)
+def _clear_settings_cache():
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def client():
+    app = FastAPI()
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    @app.get("/ok")
+    def ok():
+        return {"ok": True}
+
+    @app.get("/validated")
+    def validated(q: str = Query(...)):
+        return {"q": q}
+
+    return TestClient(app, raise_server_exceptions=False)
+
+
 def test_sets_baseline_headers_on_2xx(client):
     r = client.get("/ok")
     assert r.headers["X-Content-Type-Options"] == "nosniff"
@@ -66,24 +97,26 @@ def test_sets_headers_on_404(client):
     assert "Content-Security-Policy" in r.headers
 
 def test_sets_headers_on_422(client):
-    # /validated expects a required query param; omitting it 422s
-    r = client.get("/validated")
+    r = client.get("/validated")  # omits required query param q
     assert r.status_code == 422
     assert "X-Frame-Options" in r.headers
 
 def test_no_hsts_outside_production(monkeypatch, client):
-    monkeypatch.setattr("app.core.config.get_settings", lambda: _settings(app_env="development"))
+    monkeypatch.setenv("APP_ENV", "development")
+    get_settings.cache_clear()
     r = client.get("/ok")
     assert "Strict-Transport-Security" not in r.headers
 
 def test_hsts_in_production_regardless_of_scheme(monkeypatch, client):
     # Simulates Caddy terminating TLS and proxying plain HTTP to the app.
-    monkeypatch.setattr("app.core.config.get_settings", lambda: _settings(app_env="production"))
+    monkeypatch.setenv("APP_ENV", "production")
+    get_settings.cache_clear()
     r = client.get("/ok")  # TestClient always uses http://testserver
     assert r.headers["Strict-Transport-Security"] == "max-age=31536000; includeSubDomains"
 
 def test_csp_skipped_only_on_exact_docs_paths_in_dev(monkeypatch, client):
-    monkeypatch.setattr("app.core.config.get_settings", lambda: _settings(app_env="development"))
+    monkeypatch.setenv("APP_ENV", "development")
+    get_settings.cache_clear()
     for path in ("/docs", "/redoc", "/openapi.json"):
         r = client.get(path)
         assert "Content-Security-Policy" not in r.headers
@@ -91,12 +124,13 @@ def test_csp_skipped_only_on_exact_docs_paths_in_dev(monkeypatch, client):
     assert "Content-Security-Policy" in r.headers
 
 def test_csp_present_on_docs_paths_in_production(monkeypatch, client):
-    monkeypatch.setattr("app.core.config.get_settings", lambda: _settings(app_env="production"))
+    monkeypatch.setenv("APP_ENV", "production")
+    get_settings.cache_clear()
     r = client.get("/docs")
     assert "Content-Security-Policy" in r.headers
 ```
 
-(`_settings(app_env=...)` is a small local helper in the test file building a `Settings`-shaped stand-in with just the `app_env` attribute the middleware reads — don't construct the real `Settings()`, which requires `JWT_KEK` etc.)
+(The throwaway app never sets `docs_url=None`, so `/docs`/`/redoc`/`/openapi.json` always resolve to a real Swagger/ReDoc response regardless of `APP_ENV` — that's correct here, since Task 1 Step 5's production `docs_url=None` lockdown is a separate, `app/main.py`-only concern from the middleware's own CSP-skip logic being tested in isolation.)
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -177,12 +211,15 @@ git commit -m "feat(security): pip-audit base dependency + CI dependency-scan wo
 - Create: `app/platform_/security/__init__.py`
 - Create: `app/platform_/security/models.py`
 - Create: `alembic/platform/versions/016_security.py`
+- Create: `tests/platform_/security/conftest.py` (`platform_user_id` fixture — no existing fixture of this name exists anywhere in the repo, confirmed by search; `SecurityIncident.created_by_platform_user_id` carries a real FK to `platform.platform_users(id)`, unlike `BackupVerification.requested_by`, which has no FK — so a random UUID won't satisfy the constraint, an actual row is needed)
 - Test: `tests/platform_/security/test_model.py`
 
 **Interfaces:**
-- Produces: `DependencyScanResult`, `SecurityIncident` SQLAlchemy models (`app.platform_.security.models`), both `{"schema": "platform"}`. `SecurityIncident(AuditableMixin, Base)`; `DependencyScanResult(Base)` (no mixin — machine-written telemetry, same reasoning as `BackupRun`).
+- Produces: `DependencyScanResult`, `SecurityIncident` SQLAlchemy models (`app.platform_.security.models`), both `{"schema": "platform"}`. `SecurityIncident(AuditableMixin, Base)`; `DependencyScanResult(Base)` (no mixin — machine-written telemetry, same reasoning as `BackupRun`). `platform_user_id` fixture (`tests/platform_/security/conftest.py`), reusable by Task 4's and Task 5's tests.
 
-- [ ] **Step 1: Write the failing model test** in `tests/platform_/security/test_model.py`, following the `tests/platform_/ops/` fixture style (a `platform_session` fixture bound to `test_engine`, per [[feedback_test_patterns]] — use `async_sessionmaker` + explicit `commit()`, not `flush()`):
+- [ ] **Step 1: Write `tests/platform_/security/conftest.py`** — a `platform_user_id` fixture depending on `platform_session`, inserting a minimal `PlatformUser` row (mirror the field set `tests/platform_/ops/test_api.py::_create_platform_user` uses: `email`, `full_name`, `is_active=True`, `role="support"`) and yielding its `id`.
+
+- [ ] **Step 2: Write the failing model test** in `tests/platform_/security/test_model.py`, following the `tests/platform_/ops/` fixture style (a `platform_session` fixture bound to `test_engine`, per [[feedback_test_patterns]] — use `async_sessionmaker` + explicit `commit()`, not `flush()`):
 
 ```python
 async def test_insert_and_read_dependency_scan_result(platform_session):
@@ -198,6 +235,8 @@ async def test_insert_and_read_dependency_scan_result(platform_session):
     assert fetched.findings[0]["package"] == "aiohttp"
 
 async def test_insert_security_incident_and_audit_row(platform_session, platform_user_id):
+    from app.core.audit.models import PlatformAuditLog
+
     incident = SecurityIncident(
         title="Test incident", severity="high", description="...",
         detected_at=datetime.now(UTC), created_by_platform_user_id=platform_user_id,
@@ -205,40 +244,40 @@ async def test_insert_security_incident_and_audit_row(platform_session, platform
     platform_session.add(incident)
     await platform_session.commit()
     audit_rows = (await platform_session.execute(
-        select(AuditLog).where(AuditLog.record_id == incident.id)
+        select(PlatformAuditLog).where(PlatformAuditLog.record_id == incident.id)
     )).scalars().all()
     assert len(audit_rows) == 1
     assert audit_rows[0].operation == "insert"
 ```
 
-- [ ] **Step 2: Run to verify failure**
+- [ ] **Step 4: Run to verify failure**
 
 Run: `pytest tests/platform_/security/test_model.py -v`
 Expected: FAIL — `ModuleNotFoundError` / `relation "dependency_scan_results" does not exist`
 
-- [ ] **Step 3: Write `alembic/platform/versions/016_security.py`**, mirroring `014_backup_ops.py`'s style exactly (`revision = "016"`, `down_revision = "015"`). Columns per the spec §5 data model (both tables), including the `ix_dependency_scan_results_ecosystem_scanned_at` index and the `security_incidents.severity`/`status` check constraints (`'low','medium','high','critical'` and `'open','investigating','resolved','closed'` respectively) and the FK `created_by_platform_user_id → platform.platform_users(id)`.
+- [ ] **Step 5: Write `alembic/platform/versions/016_security.py`**, mirroring `014_backup_ops.py`'s style exactly (`revision = "016"`, `down_revision = "015"`). Columns per the spec §5 data model (both tables), including the `ix_dependency_scan_results_ecosystem_scanned_at` index and the `security_incidents.severity`/`status` check constraints (`'low','medium','high','critical'` and `'open','investigating','resolved','closed'` respectively) and the FK `created_by_platform_user_id → platform.platform_users(id)`.
 
-- [ ] **Step 4: Run the migration against the test DB**
+- [ ] **Step 6: Run the migration against the test DB**
 
 Run: `env -u DATABASE_URL alembic -c alembic.ini upgrade head` (against whatever DB `tests/conftest.py`'s `test_engine` points at — check its setup, likely the migration runs as part of fixture setup already; if not, run manually once to confirm no SQL errors)
 Expected: no errors, `alembic_version` advances to `016`.
 
-- [ ] **Step 5: Write `app/platform_/security/models.py`** per the Interfaces above, mirroring `app/platform_/ops/models.py`'s structure (imports, `Mapped`/`mapped_column` style, `__table_args__` tuple with constraints + `{"schema": "platform"}` last).
+- [ ] **Step 7: Write `app/platform_/security/models.py`** per the Interfaces above, mirroring `app/platform_/ops/models.py`'s structure (imports, `Mapped`/`mapped_column` style, `__table_args__` tuple with constraints + `{"schema": "platform"}` last).
 
-- [ ] **Step 6: Run tests to verify they pass**
+- [ ] **Step 8: Run tests to verify they pass**
 
 Run: `pytest tests/platform_/security/test_model.py -v`
 Expected: PASS
 
-- [ ] **Step 7: Run lint + mypy**
+- [ ] **Step 9: Run lint + mypy**
 
 Run: `make lint && make mypy`
 Expected: clean
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 10: Commit**
 
 ```bash
-git add app/platform_/security/ alembic/platform/versions/016_security.py tests/platform_/security/test_model.py
+git add app/platform_/security/ alembic/platform/versions/016_security.py tests/platform_/security/test_model.py tests/platform_/security/conftest.py
 git commit -m "feat(security): dependency_scan_results + security_incidents models and migration"
 ```
 
@@ -347,47 +386,62 @@ git commit -m "feat(security): SecurityService + daily scan_dependencies beat"
 **Files:**
 - Create: `app/platform_/security/api.py`
 - Modify: `app/main.py` (import + `include_router`)
+- Modify: `tests/platform_/security/conftest.py` (add a `client` fixture + `_create_platform_user`/`_hdr` helpers — see note below)
 - Test: `tests/platform_/security/test_api.py`
 
 **Interfaces:**
 - Consumes: `SecurityService` (Task 4), `CurrentSupport`/`CurrentAdmin` (`app.platform_.auth`), `get_platform_session` (`app.core.db`).
 - Produces: `router = APIRouter(prefix="/platform/security", tags=["platform-security"])` with the five endpoints from the spec §6 table.
 
-- [ ] **Step 1: Write the failing API tests** in `tests/platform_/security/test_api.py`, mirroring `tests/platform_/ops/test_api.py`'s stub-platform-auth fixture style:
+**Fixture note:** `tests/platform_/ops/test_api.py` establishes the real pattern for platform-role-gated API tests in this repo: one generic `client` fixture (overrides `get_platform_session` to the test engine) plus a `_create_platform_user(factory, *, role) -> PlatformUser` helper and a `_hdr(actor_id) -> {"X-Platform-Actor-ID": str(actor_id)}` helper — the role is baked into the created user row, not into separate named client fixtures, and the header is passed per-request. (`CurrentSupport`/`CurrentAdmin` work fine under the suite's stub auth mode — they wrap whichever base dependency is active and check the resolved user's `.role` column, so this isn't another JWT-only gap like Task 6's.) Extend the `tests/platform_/security/conftest.py` from Task 3 with this `client` fixture and these two helpers (Task 3's version only has `platform_user_id`) — do not invent `support_client`/`admin_client`/`client_no_auth` fixtures; use `client` + `_hdr(user.id)` per request, with `role="support"` or `role="admin"` passed to `_create_platform_user` per test.
+
+- [ ] **Step 1: Write the failing API tests** in `tests/platform_/security/test_api.py`, using the `client` fixture and `_create_platform_user`/`_hdr` helpers:
 
 ```python
-async def test_get_dependencies_requires_support(client_no_auth):
-    r = await client_no_auth.get("/platform/security/dependencies")
+async def test_get_dependencies_requires_auth(client):
+    r = await client.get("/platform/security/dependencies")
     assert r.status_code == 401
 
-async def test_get_dependencies_returns_latest_scan(support_client, platform_session_factory):
-    # seed a DependencyScanResult row directly, then...
-    r = await support_client.get("/platform/security/dependencies")
+async def test_get_dependencies_returns_latest_scan(test_engine, client):
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    support = await _create_platform_user(factory, role="support")
+    # seed a DependencyScanResult row directly via factory, then...
+    r = await client.get("/platform/security/dependencies", headers=_hdr(support.id))
     assert r.status_code == 200
     assert r.json()[0]["ecosystem"] == "python"
 
-async def test_create_incident_requires_admin_not_support(support_client):
-    r = await support_client.post("/platform/security/incidents", json={
+async def test_create_incident_requires_admin_not_support(test_engine, client):
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    support = await _create_platform_user(factory, role="support")
+    r = await client.post("/platform/security/incidents", headers=_hdr(support.id), json={
         "title": "t", "severity": "low", "description": "d", "detected_at": "2026-01-01T00:00:00Z",
     })
     assert r.status_code == 403
 
-async def test_admin_can_create_incident(admin_client):
-    r = await admin_client.post("/platform/security/incidents", json={
+async def test_admin_can_create_incident(test_engine, client):
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    admin = await _create_platform_user(factory, role="admin")
+    r = await client.post("/platform/security/incidents", headers=_hdr(admin.id), json={
         "title": "t", "severity": "high", "description": "d", "detected_at": "2026-01-01T00:00:00Z",
     })
     assert r.status_code == 201
     assert r.json()["status"] == "open"
 
-async def test_get_unknown_incident_returns_404(support_client):
-    r = await support_client.get(f"/platform/security/incidents/{uuid.uuid4()}")
+async def test_get_unknown_incident_returns_404(test_engine, client):
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    support = await _create_platform_user(factory, role="support")
+    r = await client.get(f"/platform/security/incidents/{uuid.uuid4()}", headers=_hdr(support.id))
     assert r.status_code == 404
 
-async def test_admin_patch_updates_status(admin_client):
-    created = (await admin_client.post("/platform/security/incidents", json={
+async def test_admin_patch_updates_status(test_engine, client):
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    admin = await _create_platform_user(factory, role="admin")
+    created = (await client.post("/platform/security/incidents", headers=_hdr(admin.id), json={
         "title": "t", "severity": "low", "description": "d", "detected_at": "2026-01-01T00:00:00Z",
     })).json()
-    r = await admin_client.patch(f"/platform/security/incidents/{created['id']}", json={"status": "resolved"})
+    r = await client.patch(
+        f"/platform/security/incidents/{created['id']}", headers=_hdr(admin.id), json={"status": "resolved"}
+    )
     assert r.status_code == 200
     assert r.json()["status"] == "resolved"
 ```
@@ -405,66 +459,100 @@ async def test_admin_patch_updates_status(admin_client):
 - [ ] **Step 7: Commit**
 
 ```bash
-git add app/platform_/security/api.py app/main.py tests/platform_/security/test_api.py
+git add app/platform_/security/api.py app/main.py tests/platform_/security/test_api.py tests/platform_/security/conftest.py
 git commit -m "feat(security): /platform/security API (dependency scans read, incident CRUD)"
 ```
 
 ---
 
-## Task 6: Isolation tests — audience & tenant/member access
+## Task 6: Isolation tests — JWT-audience gaps + member self-service access
+
+**⚠️ Revised during preflight scan (see ledger) — this task originally planned
+live-HTTP JWT-audience tests through the running app. That's not possible:
+`tests/conftest.py` sets `PLATFORM_AUTH_MODE=stub`/`TENANT_AUTH_MODE=stub`/
+`MEMBER_AUTH_MODE=stub` via `os.environ` **before any module imports**, and
+`app/modules/iam/dependencies.py` binds `CurrentTenantUser` to the stub
+variant **at module import time** (its own docstring: "Test safety:
+tests/conftest.py sets ... so the binding resolves to the stub in all
+existing tests"). A live HTTP request in this suite can never reach the JWT
+dependency, no matter what Bearer token it carries. `aud`-mismatch testing
+already has an established pattern that works around this —
+`tests/modules/iam/test_dependencies.py` calls `get_current_tenant_user_jwt`
+directly as a unit, with a real RSA keypair and a real signed token, bypassing
+the app's dependency-injection wiring entirely. This task extends that file
+rather than duplicating it in a new one.**
 
 **Files:**
+- Modify: `tests/modules/iam/test_dependencies.py` (fill real gaps — see below)
 - Create: `tests/security/__init__.py`
 - Create: `tests/security/test_cross_tenant_isolation.py`
-- Create: `tests/security/conftest.py` (shared two-tenant/two-member seeding helpers)
+- Create: `tests/security/conftest.py` (shared tenant/member seeding helpers, stub-header style)
 
 **Interfaces:**
-- Consumes: existing auth endpoints (`/auth/token`, `/platform/auth/token`, `/member/auth/token`), existing member/operator routes, existing fixtures (`test_engine` from top-level `conftest.py`).
-- Produces: `tests/security/conftest.py` helpers `async def _seed_two_tenants(factory) -> tuple[TenantInfo, TenantInfo]` and `async def _seed_member(factory, schema, ...) -> uuid.UUID` reusable by Task 7.
+- Consumes (unit-level, Task 6a): `get_current_platform_user_jwt`, `get_current_tenant_user_jwt`, `get_current_member_jwt` (all `app.modules.iam.dependencies`), the existing `rsa_keypair` fixture and `_make_tenant_token`/`_make_mock_key_service`/`_credentials`/`_mock_request` helpers already in `test_dependencies.py`.
+- Consumes (live-HTTP, Task 6b): existing member routes, the `X-Tenant-Actor-ID`/`X-Member-Actor-ID`/`X-Tenant-Slug` stub-auth headers (`app/modules/iam/dependencies.py`'s `get_current_tenant_user_stub`/`get_current_member_stub`), `test_engine` (top-level `tests/conftest.py`).
+- Produces: `tests/security/conftest.py` helpers `async def _seed_tenant(engine: AsyncEngine) -> TenantInfo` (dataclass: `id`, `slug`, `schema`) and `async def _seed_member(engine: AsyncEngine, schema: str, *, email: str) -> uuid.UUID`, and `async def _client() -> AsyncClient` (mirrors `tests/core/rate_limit/test_middleware.py`'s `_client()` helper) — reusable by Task 7. No JWT-minting helpers needed here; stub mode only needs headers.
 
-This task covers the first half of spec §10's bullet list: member self-service isolation and operator/platform/member audience (JWT `aud`) isolation. Follow the exact assertion style of `tests/platform_/billing/test_api_me.py::test_get_my_invoice_404_for_other_tenant` (seed two real tenants via direct model inserts, not the provisioning workflow, matching that file's `_ensure_test_tenant` pattern).
+**Part A — fill the real JWT-dependency gaps** (`tests/modules/iam/test_dependencies.py`). The file currently has 5 tests: platform valid/garbage-token/revoked-session, tenant valid-token/wrong-audience. Missing, and worth adding because they're exactly what a pentester would try first:
+- `test_platform_jwt_dep_raises_401_for_wrong_audience` — mirror `test_tenant_jwt_dep_raises_401_for_wrong_audience`'s shape, but for the platform dependency (a token minted with a non-`"platform"` audience, e.g. `"tenant:some-slug"`, presented to `get_current_platform_user_jwt`) → 401.
+- `test_tenant_jwt_dep_raises_401_for_revoked_session` — mirror `test_platform_jwt_dep_raises_401_for_revoked_session`'s shape (mocked `SessionService.get_by_session_id` returning a revoked/absent row), but for `get_current_tenant_user_jwt`.
+- A full member-dependency block, mirroring the platform/tenant sections' three-test shape exactly (`get_current_member_jwt`'s signature is `credentials`, `tenant_db`, `platform_db`, `request` — same shape as the tenant one; read it in `app/modules/iam/dependencies.py` before writing the mocks): `test_member_jwt_dep_returns_user_for_valid_token`, `test_member_jwt_dep_raises_401_for_wrong_audience` (a `tenant:<slug>`-audience token presented where `member:<slug>` is expected), `test_member_jwt_dep_raises_401_for_garbage_token`.
 
-- [ ] **Step 1: Write `tests/security/conftest.py`** — the two-tenant/member seeding helpers, built by adapting the tenant-creation block from `test_get_my_invoice_404_for_other_tenant` (Tenant row direct insert) plus a members-table insert mirroring `scripts/seed_member_portal_demo.py`'s `_seed_extra_members` shape (minimal: just enough columns to get a login-capable member with `portal_enabled=true`).
+- [ ] **Step 1: Write the 5 failing tests above**, in the same file, same section style (`# ── get_current_member_jwt implementation ──` comment banner matching the existing two sections).
 
-- [ ] **Step 2: Write the failing tests** in `tests/security/test_cross_tenant_isolation.py`. One fully-specified example, then the remaining cases as same-shape tests (name + endpoint + expected code — each is a direct application of the pattern in the worked example, so the implementer writes the body the same way):
+- [ ] **Step 2: Run to verify failure** — `pytest tests/modules/iam/test_dependencies.py -v` — the 2 new platform/tenant cases and 3 new member cases FAIL or error (member block likely `NameError`/`ImportError` if `get_current_member_jwt` isn't yet imported in the test file — add the import).
+
+- [ ] **Step 3: Confirm/fix** — these test real existing code; a failure here is either a missing import (fix it) or a genuine dependency bug (stop and report, per spec §10's intent — this phase is verification, not new logic).
+
+- [ ] **Step 4: Run to verify all 10 tests in the file pass** — PASS
+
+- [ ] **Step 5: Commit Part A**
+
+```bash
+git add tests/modules/iam/test_dependencies.py
+git commit -m "test(security): fill JWT-dependency audience/revocation gaps (platform/tenant/member)"
+```
+
+**Part B — member self-service cross-member isolation**, live HTTP through the stub-mode app (this part needed no rescoping — stub auth doesn't involve JWT at all, so it works exactly as originally planned):
+
+- [ ] **Step 6: Write `tests/security/conftest.py`** — `_seed_tenant`/`_seed_member`/`_client` per the Interfaces above, adapting the tenant-creation block from `tests/platform_/billing/test_api_me.py::test_get_my_invoice_404_for_other_tenant` (direct `Tenant` row insert, not the provisioning workflow) and a members-table insert mirroring `scripts/seed_member_portal_demo.py`'s `_seed_extra_members` shape (minimal columns: `id`, `member_number`, `full_name`, `status='active'`, `portal_enabled=true`, `email`).
+
+- [ ] **Step 7: Write the failing tests** in `tests/security/test_cross_tenant_isolation.py`:
 
 ```python
 @pytest.mark.anyio
-async def test_member_cannot_read_another_members_savings(client, test_engine):
-    """A member's token scopes /member/savings to current_member.id; there is
-    no id parameter to manipulate, so this proves the route never leaks
-    another member's rows even if called repeatedly across two member
-    sessions in the same tenant."""
+async def test_member_cannot_read_another_members_savings(test_engine):
+    """A member's stub-auth header scopes /member/savings to that header's
+    actor id; there is no id parameter to manipulate, so this proves the
+    route never leaks another member's rows."""
     tenant_a = await _seed_tenant(test_engine)
     member_1 = await _seed_member(test_engine, tenant_a.schema, email="m1@test.example")
     member_2 = await _seed_member(test_engine, tenant_a.schema, email="m2@test.example")
-    token_1 = await _member_login(client, tenant_a.slug, "m1@test.example")
-    r = await client.get("/member/savings", headers=_auth(token_1, tenant_a.slug))
+    async with _make_tenant_db_override(test_engine, tenant_a.schema), await _client() as c:
+        r = await c.get("/member/savings", headers={
+            "X-Member-Actor-ID": str(member_1), "X-Tenant-Slug": tenant_a.slug,
+        })
     assert r.status_code == 200
-    # member_1's response never contains member_2's account ids
     assert all(acct["member_id"] == str(member_1) for acct in r.json())
 ```
 
-Remaining cases (same fixtures, same `client`/`test_engine` pattern):
-- `test_member_cannot_download_another_members_export` — 404 (cross-member export download; dedupes/confirms the Phase 8 contract still holds after this phase's middleware changes).
-- `test_member_cross_access_to_shares_loans_fees_statement_returns_200_scoped_or_404` — for each of `/member/shares`, `/member/loans`, `/member/fees`, confirm the response is always scoped to the caller (same assertion shape as the worked example).
-- `test_tenant_jwt_rejected_against_different_tenant_slug` — operator token minted for tenant A (`aud=tenant:<A-slug>`), then a request to any tenant-scoped route (`GET /members`) with `X-Tenant-Slug: <B-slug>` and that same token → 401.
-- `test_platform_jwt_rejected_on_tenant_scoped_route` — a platform token (`aud=platform`) sent to `GET /members` with a valid `X-Tenant-Slug` → 401.
-- `test_tenant_jwt_rejected_on_platform_scoped_route` — a tenant token sent to `GET /platform/tenants` → 401.
-- `test_member_jwt_rejected_on_tenant_user_scoped_route` — a member token (`aud=member:<slug>`) sent to `GET /members` (an operator-only route) → 401.
-- `test_revoked_session_jti_rejected_regardless_of_audience` — log in, revoke the session (reuse whatever helper `tests/modules/iam/` already uses for this), retry the same request → 401.
+(`_make_tenant_db_override` is a small local context manager setting/clearing `app.dependency_overrides[get_tenant_session]` to the test engine, mirroring `me_client`'s pattern in `test_api_me.py`.)
 
-- [ ] **Step 3: Run to verify failure** — `pytest tests/security/test_cross_tenant_isolation.py -v` — FAIL
+Remaining cases (same fixtures/pattern):
+- `test_member_cannot_download_another_members_export` — 404 (cross-member export download; dedupes the Phase 8 contract).
+- For each of `/member/shares`, `/member/loans`, `/member/fees`: a same-shape scoped-to-caller assertion.
 
-- [ ] **Step 4: Implement each helper/assertion** as specified — no new application code, this task only adds tests proving existing behavior.
+- [ ] **Step 8: Run to verify failure** — FAIL
 
-- [ ] **Step 5: Run to verify they pass** — PASS. If any fail, that's a **real isolation bug** found by this phase — stop and report rather than loosening the test.
+- [ ] **Step 9: Implement each helper/assertion** — no new application code.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 10: Run to verify they pass** — PASS. A failure here is a **real isolation bug** — stop and report rather than loosening the test.
+
+- [ ] **Step 11: Commit Part B**
 
 ```bash
 git add tests/security/
-git commit -m "test(security): cross-tenant/cross-member/cross-audience isolation suite (part 1)"
+git commit -m "test(security): member self-service cross-member isolation suite"
 ```
 
 ---
@@ -475,11 +563,13 @@ git commit -m "test(security): cross-tenant/cross-member/cross-audience isolatio
 - Modify: `tests/security/test_cross_tenant_isolation.py` (append)
 
 **Interfaces:**
-- Consumes: Task 6's `conftest.py` helpers.
+- Consumes: Task 6 Part B's `_seed_tenant`/`_seed_member`/`_client` helpers (`tests/security/conftest.py`). Also imports the existing `me_client` fixture directly from `tests.platform_.billing.test_api_me` (pytest fixtures are importable across modules: `from tests.platform_.billing.test_api_me import me_client` makes it usable here too — don't reimplement it).
 
-Covers the remainder of spec §10. Same pattern as Task 6 — one worked example, the rest as same-shape named cases:
+Covers the remainder of spec §10. Same pattern as Task 6 Part B — one worked example, the rest as same-shape named cases:
 
 ```python
+from tests.platform_.billing.test_api_me import me_client  # noqa: F401 — re-exported fixture
+
 @pytest.mark.anyio
 async def test_billing_me_404_for_other_tenants_invoice(test_engine, me_client):
     """Mirrors tests/platform_/billing/test_api_me.py::test_get_my_invoice_404_for_other_tenant
