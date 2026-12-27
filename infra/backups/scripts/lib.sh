@@ -35,6 +35,15 @@ pgbr() {
   docker exec -u postgres "$c" pgbackrest "${PGBACKREST_ARGS[@]}" "$@"
 }
 
+# Idempotently create the stanza in the repo. A no-op when it already exists
+# and is valid; it recreates the stanza files after the repo is wiped (e.g. the
+# MinIO volume was reset), without which WAL archiving and every backup fail.
+# It still errors if the repo belongs to a different cluster (system-id
+# mismatch), which is the right outcome.
+ensure_stanza() {
+  pgbr stanza-create
+}
+
 psql_platform() {
   psql -v ON_ERROR_STOP=1 -qtA -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" \
     -c "SET search_path TO platform; $1"

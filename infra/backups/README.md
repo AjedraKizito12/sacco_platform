@@ -14,7 +14,7 @@ in `systemd/` instead of the backup container's crontab.
 | `Dockerfile.postgres` | `postgres:16` + the `pgbackrest` binary (WAL `archive_command` runs inside the postgres container). |
 | `Dockerfile.backup` | Backup sidecar: `pgbackrest` + `supercronic` + `psql` + `mc`. Runs base/verify/prune on cron plus a verify-request poll. |
 | `crontab` | Sidecar schedules (base nightly, verify weekly, prune daily, poll every minute). |
-| `scripts/*.sh` | `lib.sh` (psql status reporters), `backup.sh`, `restore-staging.sh` (the drill), `prune.sh`, `poll-verify-requests.sh`. |
+| `scripts/*.sh` | `start.sh` (sidecar entrypoint: ensure stanza, then supercronic), `lib.sh` (pgbr + `ensure_stanza` + psql status reporters), `backup.sh`, `restore-staging.sh` (the drill), `prune.sh`, `poll-verify-requests.sh`. |
 | `systemd/*` | Production-host timers/services (documented, not exercised locally). |
 
 Backup status is reported into `platform.backup_runs` /
@@ -33,7 +33,9 @@ docker compose build postgres
 docker compose up -d minio-certs minio minio-setup postgres
 docker compose logs minio-setup | grep minio-setup-done
 
-# 2. One-time: create the pgBackRest stanza (safe to re-run). pgBackRest
+# 2. Create the pgBackRest stanza. The backup sidecar now does this itself
+#    at boot (scripts/start.sh) and before every backup, so this manual step
+#    is only needed if you skip the sidecar. Safe to re-run. pgBackRest
 #    refuses to run as root, so exec as the postgres OS user.
 docker compose exec -T -u postgres postgres \
   pgbackrest --stanza=sacco --config=/etc/pgbackrest/pgbackrest.conf stanza-create
@@ -102,9 +104,15 @@ Everything below is a config/secrets change — **no code changes**:
 
 ## Notes
 
-- `archive_command` failing before `stanza-create` runs is expected on first
-  boot; Postgres still starts. The command starts succeeding once the stanza
-  exists.
+- `archive_command` fails until the stanza exists; Postgres still starts.
+  The sidecar's entrypoint (`scripts/start.sh`) runs an idempotent
+  `stanza-create` at boot, and `backup.sh` repeats it before every backup, so
+  a fresh or wiped repo (e.g. a reset `miniodata` volume) heals itself. It
+  still fails loudly if the repo belongs to a different cluster.
+- The `sacco-backups` bucket is versioned: `mc rm` alone leaves delete
+  markers that pgBackRest still sees as a non-empty archive
+  (`[040] archive directory not empty`). To wipe the repo locally, use
+  `mc rm --recursive --versions --force`.
 - pgBackRest connects to the cluster as `sacco` (the `POSTGRES_USER`
   superuser), set via `pg1-user` in `pgbackrest.conf` — the default image has
   no `postgres` role.

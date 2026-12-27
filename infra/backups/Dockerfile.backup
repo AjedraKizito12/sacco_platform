@@ -11,4 +11,4 @@ COPY infra/backups/crontab /opt/backups/crontab
 RUN chmod +x /opt/backups/scripts/*.sh
 # Absolute path is required: as PID 1, supercronic's process reaper re-execs
 # os.Args[0] via raw execve (no PATH lookup), so a bare "supercronic" fails ENOENT.
-CMD ["/usr/local/bin/supercronic", "/opt/backups/crontab"]
+CMD ["/opt/backups/scripts/start.sh"]
