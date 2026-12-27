@@ -26,7 +26,8 @@ export type StatusEntity =
   | "notification_event"
   | "backup_run"
   | "backup_verification"
-  | "member_export";
+  | "member_export"
+  | "security_incident";
 
 interface MapEntry {
   variant: NonNullable<BadgeProps["variant"]>;
@@ -219,6 +220,13 @@ export const MEMBER_EXPORT_STATUS: StatusMap = {
   cancelled: { variant: "neutral", label: "Cancelled" },
 };
 
+export const SECURITY_INCIDENT_STATUS: StatusMap = {
+  open: { variant: "danger", label: "Open" },
+  investigating: { variant: "warning", label: "Investigating" },
+  resolved: { variant: "success", label: "Resolved" },
+  closed: { variant: "neutral", label: "Closed" },
+};
+
 const ENTITY_MAPS: Record<StatusEntity, StatusMap> = {
   loan: LOAN_STATUS,
   member: MEMBER_STATUS,
@@ -243,6 +251,7 @@ const ENTITY_MAPS: Record<StatusEntity, StatusMap> = {
   backup_run: BACKUP_RUN_STATUS,
   backup_verification: BACKUP_VERIFICATION_STATUS,
   member_export: MEMBER_EXPORT_STATUS,
+  security_incident: SECURITY_INCIDENT_STATUS,
 };
 
 export function resolveStatus(

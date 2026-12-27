@@ -10,4 +10,5 @@ export const AUDIT_TABLE_BY_ENTITY: Record<string, string> = {
   platform_user: "platform_users",
   tenant: "tenants",
   approval_request: "approval_requests",
+  security_incident: "security_incidents",
 };
