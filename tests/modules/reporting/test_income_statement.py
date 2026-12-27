@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.modules.ledger.models import ChartOfAccount, JournalEntry, JournalLine
 from app.modules.reporting.services.income_statement import IncomeStatementService
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_SCHEMA = "tenant_test"
 _SYSTEM = "00000000-0000-0000-0000-000000000000"
@@ -59,6 +60,7 @@ async def _seed_income_expense(session: AsyncSession) -> tuple[ChartOfAccount, C
 async def _cleanup(session: AsyncSession) -> None:
     await session.execute(text("DELETE FROM report_income_statement_lines"))
     await session.execute(text("DELETE FROM report_runs WHERE report_type = 'income_statement'"))
+    await allow_ledger_cleanup(session)
     await session.execute(text("DELETE FROM journal_lines"))
     await session.execute(text("DELETE FROM journal_entries"))
     await session.execute(text("DELETE FROM chart_of_accounts WHERE code IN ('4100', '5100', '1100')"))

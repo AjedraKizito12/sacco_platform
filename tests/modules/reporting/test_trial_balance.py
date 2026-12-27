@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.modules.ledger.models import ChartOfAccount, JournalEntry, JournalLine
 from app.modules.reporting.services.trial_balance import TrialBalanceService
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_SCHEMA = "tenant_test"
 _SYSTEM = "00000000-0000-0000-0000-000000000000"
@@ -70,6 +71,7 @@ async def _seed_gl(session: AsyncSession) -> tuple[ChartOfAccount, ChartOfAccoun
 async def _cleanup(session: AsyncSession, asset_id, income_id) -> None:
     await session.execute(text("DELETE FROM report_trial_balance_lines"))
     await session.execute(text("DELETE FROM report_runs"))
+    await allow_ledger_cleanup(session)
     await session.execute(text("DELETE FROM journal_lines"))
     await session.execute(text("DELETE FROM journal_entries"))
     await session.execute(

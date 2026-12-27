@@ -17,6 +17,7 @@ from app.modules.ledger.models import ChartOfAccount, JournalEntry, JournalLine
 from app.modules.ledger.service import LedgerService
 from app.modules.maker_checker.models.tenant import TenantApprovalAction, TenantApprovalRequest
 from app.modules.maker_checker.service import ApprovalService
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_TENANT_SCHEMA = "tenant_test"
 
@@ -54,6 +55,7 @@ async def _cleanup(engine: AsyncEngine) -> None:
         await session.execute(
             text(f"SET search_path TO {TEST_TENANT_SCHEMA}, platform")
         )
+        await allow_ledger_cleanup(session)
         await session.execute(delete(JournalLine))
         await session.execute(delete(JournalEntry))
         await session.execute(delete(ChartOfAccount))

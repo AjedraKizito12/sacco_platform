@@ -33,6 +33,7 @@ from app.modules.shares.models import (
     ShareProduct,
     ShareTransaction,
 )
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_SCHEMA = "tenant_test"
 _SYSTEM = uuid.UUID("00000000-0000-0000-0000-000000000000")
@@ -240,6 +241,7 @@ async def _seed_member_with_everything(session: AsyncSession) -> uuid.UUID:
 async def _cleanup(engine: AsyncEngine) -> None:
     session = _new_session(engine)
     async with session:
+        await allow_ledger_cleanup(session)
         for tbl in (
             "loan_installments",
             "loans",

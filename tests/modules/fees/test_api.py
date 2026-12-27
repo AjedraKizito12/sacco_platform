@@ -17,6 +17,7 @@ from app.main import app, lifespan
 from app.modules.fees.models import FeeAssessment, FeeCollection, FeeType
 from app.modules.ledger.models import ChartOfAccount, JournalEntry, JournalLine
 from app.modules.members.models import Member
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_TENANT_SCHEMA = "tenant_test"
 HEADERS = {"X-Tenant-Slug": "test-tenant"}
@@ -60,6 +61,7 @@ async def _cleanup(engine: AsyncEngine) -> None:
         await s.execute(delete(FeeCollection))
         await s.execute(delete(FeeAssessment))
         await s.execute(delete(FeeType))
+        await allow_ledger_cleanup(s)
         await s.execute(delete(JournalLine))
         await s.execute(delete(JournalEntry))
         await s.execute(delete(ChartOfAccount))

@@ -38,6 +38,7 @@ from app.modules.ledger.models import ChartOfAccount, JournalEntry
 from app.modules.members.models import Member
 from app.modules.savings.models import SavingsAccount, SavingsProduct
 from app.modules.shares.models import MemberShareAccount, ShareProduct
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_TENANT_SCHEMA = "tenant_test"
 TEST_TENANT_SLUG = "test-tenant"
@@ -124,6 +125,9 @@ class Seeded:
 
     async def cleanup(self, engine: AsyncEngine, schema: str = TEST_TENANT_SCHEMA) -> None:
         async with _tenant_session(engine, schema) as s:
+            # Seeded rows may include journal entries; let this cleanup past
+            # the ledger append-only lock (test-only, lapses at commit).
+            await allow_ledger_cleanup(s)
             for model, obj_id in reversed(self.rows):
                 await s.execute(delete(model).where(model.id == obj_id))  # type: ignore[attr-defined]
 

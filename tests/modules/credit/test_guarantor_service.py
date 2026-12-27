@@ -10,6 +10,7 @@ from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.modules.credit.models import Loan, LoanApplication, LoanGuarantor, LoanProduct
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_TENANT_SCHEMA = "tenant_test"
 
@@ -47,6 +48,7 @@ async def _cleanup(engine: AsyncEngine) -> None:
         )
         await session.execute(delete(LoanGuarantorLien))
         await session.execute(delete(LoanGuarantor))
+        await allow_ledger_cleanup(session)
         await session.execute(delete(LoanRepayment))
         await session.execute(delete(LoanInstallment))
         await session.execute(delete(Loan))

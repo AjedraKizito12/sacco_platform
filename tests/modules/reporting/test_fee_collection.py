@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.modules.fees.models import FeeAssessment, FeeCollection, FeeType
 from app.modules.ledger.models import JournalEntry
 from app.modules.reporting.services.fee_collection import FeeCollectionService
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_SCHEMA = "tenant_test"
 _SYSTEM = uuid.UUID("00000000-0000-0000-0000-000000000000")
@@ -114,6 +115,7 @@ async def _cleanup(session: AsyncSession) -> None:
     await session.execute(text("DELETE FROM report_runs WHERE report_type = 'fee_collection'"))
     await session.execute(text("DELETE FROM fee_collections"))
     await session.execute(text("DELETE FROM fee_assessments"))
+    await allow_ledger_cleanup(session)
     await session.execute(text("DELETE FROM journal_entries WHERE reference LIKE 'FEE-JE-%'"))
     await session.execute(text("DELETE FROM fee_types WHERE code = 'MEMB-FEE-001'"))
     await session.commit()

@@ -27,6 +27,7 @@ from app.modules.savings.models import (
     SavingsTransaction,
 )
 from app.modules.savings.service import SavingsService
+from tests.ledger_lock import allow_ledger_cleanup
 
 pytestmark = pytest.mark.asyncio
 
@@ -57,6 +58,7 @@ async def _cleanup(engine: AsyncEngine) -> None:
         await session.execute(text(f"SET search_path TO {TEST_TENANT_SCHEMA}, platform"))
         # Order matters for FKs: transactions → accounts → products; loans →
         # applications → products; entries; members last.
+        await allow_ledger_cleanup(session)
         await session.execute(delete(SavingsTransaction))
         await session.execute(delete(SavingsAccount))
         await session.execute(delete(SavingsProduct))

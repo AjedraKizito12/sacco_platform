@@ -14,6 +14,7 @@ from app.modules.ledger.service import LedgerService
 from app.modules.members.models import Member
 from app.modules.members.service import MemberService
 from app.modules.savings.models import SavingsAccount, SavingsProduct, SavingsTransaction
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_TENANT_SCHEMA = "tenant_test"
 
@@ -41,6 +42,7 @@ async def _cleanup(engine: AsyncEngine) -> None:
         await s.execute(delete(FeeCollection))
         await s.execute(delete(FeeAssessment))
         await s.execute(delete(FeeType))
+        await allow_ledger_cleanup(s)
         await s.execute(delete(SavingsTransaction))
         await s.execute(delete(SavingsAccount))
         await s.execute(delete(SavingsProduct))

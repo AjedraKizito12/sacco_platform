@@ -14,6 +14,7 @@ from app.modules.ledger.models import JournalEntry
 from app.modules.members.models import Member
 from app.modules.reporting.services.savings_statement import SavingsStatementService
 from app.modules.savings.models import SavingsAccount, SavingsProduct, SavingsTransaction
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_SCHEMA = "tenant_test"
 _SYSTEM = uuid.UUID("00000000-0000-0000-0000-000000000000")
@@ -99,6 +100,7 @@ async def _seed_savings(session: AsyncSession) -> tuple[uuid.UUID, uuid.UUID]:
 async def _cleanup(session: AsyncSession) -> None:
     await session.execute(text("DELETE FROM report_savings_statement_lines"))
     await session.execute(text("DELETE FROM report_runs WHERE report_type = 'savings_statement'"))
+    await allow_ledger_cleanup(session)
     await session.execute(text("DELETE FROM savings_transactions"))
     await session.execute(text("DELETE FROM journal_entries WHERE reference LIKE 'SAV-TXN-%'"))
     await session.execute(text("DELETE FROM savings_accounts"))

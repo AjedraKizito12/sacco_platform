@@ -38,6 +38,7 @@ from app.modules.ledger.service import LedgerService
 from app.modules.maker_checker.service import ApprovalService
 from app.modules.members.models import Member
 from app.modules.savings.models import SavingsAccount, SavingsProduct, SavingsTransaction
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_TENANT_SCHEMA = "tenant_test"
 
@@ -69,6 +70,7 @@ async def _cleanup(engine: AsyncEngine) -> None:
         await session.execute(text(f"SET search_path TO {TEST_TENANT_SCHEMA}, platform"))
         await session.execute(delete(LoanGuarantorLien))
         await session.execute(delete(LoanGuarantor))
+        await allow_ledger_cleanup(session)
         await session.execute(delete(LoanRepayment))
         await session.execute(delete(LoanInstallment))
         await session.execute(delete(LoanRestructuring))

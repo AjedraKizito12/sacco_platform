@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 from app.core.db import get_tenant_session
 from app.main import app, lifespan
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_TENANT_SCHEMA = "tenant_test"
 HEADERS = {"X-Tenant-Slug": "test-tenant"}
@@ -61,6 +62,7 @@ async def _clean_tables(test_engine: AsyncEngine):  # noqa: ANN201
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     async with factory() as session:
         await session.execute(text(f"SET search_path TO {TEST_TENANT_SCHEMA}, platform"))
+        await allow_ledger_cleanup(session)
         for tbl in (
             "savings_transactions",
             "savings_accounts",

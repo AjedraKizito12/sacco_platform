@@ -22,6 +22,7 @@ from app.modules.members.models import Member
 from app.modules.members.service import MemberService
 from app.modules.shares.models import MemberShareAccount, ShareProduct, ShareTransaction
 from app.modules.shares.service import ShareService
+from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_TENANT_SCHEMA = "tenant_test"
 
@@ -52,6 +53,7 @@ async def _cleanup(engine: AsyncEngine) -> None:
         await session.execute(
             text(f"SET search_path TO {TEST_TENANT_SCHEMA}, platform")
         )
+        await allow_ledger_cleanup(session)
         await session.execute(delete(ShareTransaction))
         await session.execute(delete(MemberShareAccount))
         await session.execute(delete(ShareProduct))
