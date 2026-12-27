@@ -24,7 +24,7 @@ dependencies = [
     "logfire[fastapi,sqlalchemy,celery,redis,httpx]==4.39.0",
     "jinja2==3.1.6",
     "python-jose[cryptography]==3.3.0",
-    "passlib[argon2,bcrypt]==1.7.4",
+    "argon2-cffi==25.1.0",
     "bcrypt>=3.1.0,<4.0",
     "pyjwt==2.13.0",
     "python-multipart==0.0.20",
@@ -42,7 +42,6 @@ dev = [
     "httpx==0.27.2",
     "ruff==0.8.4",
     "mypy==1.13.0",
-    "types-passlib==1.7.7.20240819",
     "types-python-jose==3.3.4.20240106",
     "psycopg2-binary==2.9.10",
 ]
@@ -89,7 +88,6 @@ ignore_missing_imports = false
 [[tool.mypy.overrides]]
 module = [
     "aio_pika.*",
-    "passlib.*",
     "jose.*",
     "celery.*",
     "elasticsearch.*",
