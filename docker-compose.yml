@@ -212,6 +212,44 @@ services:
       elasticsearch:
         condition: service_healthy
 
+  worker:
+    # Celery worker (no beat): runs everything the api enqueues with .delay(),
+    # e.g. tenant provisioning. Same image as api — rebuild both after backend
+    # changes (`docker compose build api worker`). Beat stays opt-in locally
+    # (`make beat`) so periodic jobs don't fire against dev data on their own.
+    build: .
+    image: sacco-platform-api
+    restart: unless-stopped
+    networks: [sacco_net]
+    env_file: .env
+    environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
+      APP_ENV: ${APP_ENV:-development}
+      # .env targets host-run tooling (localhost); inside the compose network
+      # the services are reached by name.
+      DATABASE_URL: postgresql+asyncpg://sacco:sacco@postgres:5432/sacco
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=info", "--concurrency=2"]
+    healthcheck:
+      # The image's HEALTHCHECK probes the api's :8000/healthz, which a worker
+      # never serves. Ping this worker over the broker instead.
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d celery@$$HOSTNAME --timeout 10"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+
   admin:
     # Next.js 15 portal — dev-mode container. The host's admin/ tree is
     # volume-mounted so live reload works; node_modules stays inside the
