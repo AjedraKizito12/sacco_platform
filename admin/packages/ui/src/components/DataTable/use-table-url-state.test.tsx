@@ -6,7 +6,7 @@
  * matching real browser behaviour.
  */
 import { renderHook, act } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { withNuqsTestingAdapter } from "nuqs/adapters/testing";
 import { useTableUrlState } from "./use-table-url-state";
 
@@ -79,5 +79,53 @@ describe("useTableUrlState – setFilters (batch) resets page", () => {
     });
     expect(result.current.page).toBe(1);
     expect(result.current.filters["status"]).toBe("failed");
+  });
+});
+
+describe("useTableUrlState – paramPrefix (two tables on one page)", () => {
+  it("keeps prefixed tables independent and writes prefixed URL keys", async () => {
+    const updates: string[] = [];
+    const prefixedWrapper = withNuqsTestingAdapter({
+      hasMemory: true,
+      onUrlUpdate: (e) => updates.push(e.queryString),
+    });
+    const { result } = renderHook(
+      () => ({
+        keys: useTableUrlState({ filterKeys: ["status"] }),
+        scans: useTableUrlState({ paramPrefix: "scans_", filterKeys: ["status"] }),
+      }),
+      { wrapper: prefixedWrapper },
+    );
+
+    act(() => {
+      result.current.scans.setPage(3);
+    });
+    expect(result.current.scans.page).toBe(3);
+    expect(result.current.keys.page).toBe(1); // the unprefixed table is untouched
+
+    act(() => {
+      result.current.scans.setFilter("status", "open");
+    });
+    expect(result.current.scans.filters["status"]).toBe("open");
+    expect(result.current.keys.filters["status"]).toBeUndefined();
+
+    // nuqs flushes URL writes asynchronously.
+    await vi.waitFor(() => expect(updates.at(-1) ?? "").toContain("scans_f_status=open"));
+    const last = updates.at(-1) ?? "";
+    expect(last).not.toMatch(/(^|[?&])page=/);
+    expect(last).not.toMatch(/(^|[?&])f_status=/);
+  });
+
+  it("leaves the unprefixed URL keys exactly as before", async () => {
+    const updates: string[] = [];
+    const plainWrapper = withNuqsTestingAdapter({
+      hasMemory: true,
+      onUrlUpdate: (e) => updates.push(e.queryString),
+    });
+    const { result } = renderHook(() => useTableUrlState(), { wrapper: plainWrapper });
+    act(() => {
+      result.current.setPage(2);
+    });
+    await vi.waitFor(() => expect(updates.at(-1) ?? "").toMatch(/(^|[?&])page=2/));
   });
 });

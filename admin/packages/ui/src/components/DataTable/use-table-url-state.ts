@@ -20,11 +20,19 @@ export interface UseTableUrlStateOptions {
    * pagination. Existing in-memory callers omit this and keep `true`.
    */
   shallow?: boolean;
+  /**
+   * Prefix for every URL key this table owns (`${prefix}page`,
+   * `${prefix}f_status`, …). Needed when two DataTables share one page —
+   * unprefixed tables would otherwise page/sort/filter each other. Omit for
+   * the single-table case; the keys are then exactly as before.
+   */
+  paramPrefix?: string;
 }
 
 /**
  * URL-synced table state. Keys: page, pageSize, sort, dir, density, plus
- * any filter key the caller declares (prefixed with `f_`).
+ * any filter key the caller declares (prefixed with `f_`). With
+ * `paramPrefix`, every one of those keys is additionally prefixed.
  */
 export function useTableUrlState(
   options: UseTableUrlStateOptions = {},
@@ -35,7 +43,22 @@ export function useTableUrlState(
     defaultDensity = "default",
     filterKeys = [],
     shallow = true,
+    paramPrefix = "",
   } = options;
+
+  const urlKeys = useMemo(
+    () =>
+      paramPrefix
+        ? {
+            page: `${paramPrefix}page`,
+            pageSize: `${paramPrefix}pageSize`,
+            sort: `${paramPrefix}sort`,
+            dir: `${paramPrefix}dir`,
+            density: `${paramPrefix}density`,
+          }
+        : undefined,
+    [paramPrefix],
+  );
 
   const [{ page, pageSize, sort, dir, density }, setCore] = useQueryStates(
     {
@@ -45,25 +68,25 @@ export function useTableUrlState(
       dir: parseAsString.withDefault(defaultSort?.direction ?? "desc"),
       density: parseAsString.withDefault(defaultDensity),
     },
-    { shallow },
+    urlKeys ? { shallow, urlKeys } : { shallow },
   );
 
   const filterParsers = useMemo(() => {
     return Object.fromEntries(
-      filterKeys.map((key) => [`f_${key}`, parseAsString.withDefault("")]),
+      filterKeys.map((key) => [`${paramPrefix}f_${key}`, parseAsString.withDefault("")]),
     );
-  }, [filterKeys]);
+  }, [filterKeys, paramPrefix]);
 
   const [filterRaw, setFiltersRaw] = useQueryStates(filterParsers, { shallow });
 
   const filters = useMemo<Record<string, string>>(() => {
     const out: Record<string, string> = {};
     for (const key of filterKeys) {
-      const v = (filterRaw as Record<string, string | null>)[`f_${key}`];
+      const v = (filterRaw as Record<string, string | null>)[`${paramPrefix}f_${key}`];
       if (v) out[key] = v;
     }
     return out;
-  }, [filterKeys, filterRaw]);
+  }, [filterKeys, filterRaw, paramPrefix]);
 
   const setPage = useCallback(
     (next: number) => void setCore({ page: Math.max(1, next) }),
@@ -80,21 +103,21 @@ export function useTableUrlState(
   );
   const setFilter = useCallback(
     (key: string, value: string | null) => {
-      void setFiltersRaw({ [`f_${key}`]: value ?? "" });
+      void setFiltersRaw({ [`${paramPrefix}f_${key}`]: value ?? "" });
       void setCore({ page: 1 });
     },
-    [setFiltersRaw, setCore],
+    [setFiltersRaw, setCore, paramPrefix],
   );
   const setFilters = useCallback(
     (values: Record<string, string | null>) => {
       const next: Record<string, string> = {};
       for (const [key, value] of Object.entries(values)) {
-        next[`f_${key}`] = value ?? "";
+        next[`${paramPrefix}f_${key}`] = value ?? "";
       }
       void setFiltersRaw(next);
       void setCore({ page: 1 });
     },
-    [setFiltersRaw, setCore],
+    [setFiltersRaw, setCore, paramPrefix],
   );
   const setDensity = useCallback(
     (d: Density) => void setCore({ density: d }),
@@ -108,9 +131,9 @@ export function useTableUrlState(
       dir: defaultSort?.direction ?? "desc",
     });
     void setFiltersRaw(
-      Object.fromEntries(filterKeys.map((k) => [`f_${k}`, ""])),
+      Object.fromEntries(filterKeys.map((k) => [`${paramPrefix}f_${k}`, ""])),
     );
-  }, [defaultPageSize, defaultSort, filterKeys, setCore, setFiltersRaw]);
+  }, [defaultPageSize, defaultSort, filterKeys, setCore, setFiltersRaw, paramPrefix]);
 
   return {
     page,
