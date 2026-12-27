@@ -16,7 +16,7 @@ Schema-per-tenant on PostgreSQL. Each tenant SACCO gets its own schema.
 1. Modular monolith. Modules live under app/modules/<name>/.
 2. Cross-module communication via service interfaces or domain events, NEVER direct model imports.
 3. Every monetary state change posts a balanced double-entry journal in the same DB transaction.
-4. Financial tables (account_transactions, journal_entries, journal_lines) are append-only. Reversals = new entries.
+4. Financial tables (journal_entries, journal_lines, savings_transactions, share_transactions, loan_repayments) are append-only. Reversals = new entries. Enforced by Postgres triggers that reject UPDATE/DELETE/TRUNCATE (`app/modules/ledger/append_only.py`, tenant migration 021; the test schema installs the same lock). Test cleanup gets past it only via `tests/ledger_lock.allow_ledger_cleanup`; app code never touches `session_replication_role` (a guard test enforces it).
 5. Money is stored as integer minor units or DECIMAL(19,4). NEVER float.
 6. Multi-tenancy via Postgres schemas. Tenant resolved by middleware, applied via SET LOCAL search_path.
 7. Maker-checker required for: loan approvals, transaction reversals, manual GL entries, fee waivers, member status changes.
@@ -284,7 +284,7 @@ X. Long forms (loan applications, member onboarding) wire
 ## What NOT to do
 - Do not introduce ORMs other than SQLAlchemy.
 - Do not store balances as the source of truth — derive from journal lines.
-- Do not delete or update rows in financial tables.
+- Do not delete or update rows in financial tables (the DB rejects it — see rule 4).
 - Do not bypass maker-checker by adding "admin override" shortcuts.
 - Do not hardcode tenant logic; everything is multi-tenant from day one.
 - Do not add new top-level dependencies without justification in commit message.

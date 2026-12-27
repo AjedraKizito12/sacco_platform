@@ -41,9 +41,13 @@ Review date: ______  Reviewers: ______  Decision: GO / NO-GO
 
 ## C. Hardening gaps from `threat-model.md`
 
-- [ ] Ledger append-only enforced at DB level (trigger rejecting
-      UPDATE/DELETE on `journal_entries` / `journal_lines`), or accepted
-      with a reason.
+- [x] Ledger append-only enforced at DB level: triggers reject
+      UPDATE/DELETE/TRUNCATE on `journal_entries`, `journal_lines`,
+      `savings_transactions`, `share_transactions` and `loan_repayments`
+      (`app/modules/ledger/append_only.py`, tenant migration 021, commit
+      812fd15). **Rollout:** an environment is covered only once its tenants
+      are migrated to 021 with `scripts/migrate_all_tenants.py`;
+      `scripts/deploy.sh` does not run tenant migrations yet.
 - [ ] Signing-key emergency revoke: a committed, tested script for
       emergency rotation, and a decision on whether the 75-min retiring
       window needs an "immediate retire" path.

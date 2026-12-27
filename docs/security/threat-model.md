@@ -67,7 +67,7 @@ disclosure · **D**enial of service · **E**levation of privilege.
 | | Threat | Mitigation |
 |---|---|---|
 | S | — | Only reachable through module services, behind `CurrentTenantUser`. |
-| T | Editing or deleting posted journals | Append-only by contract (rule 4); reversals are new entries; manual GL entries need maker-checker (rule 7). **Gap:** append-only is enforced by code review/convention, not by a DB trigger on `journal_entries`/`journal_lines`. Candidate pentest finding; tracked in the launch-readiness review. |
+| T | Editing or deleting posted journals | Append-only by contract (rule 4); reversals are new entries; manual GL entries need maker-checker (rule 7). Enforced in Postgres: per-tenant triggers reject UPDATE/DELETE/TRUNCATE on `journal_entries`, `journal_lines`, `savings_transactions`, `share_transactions` and `loan_repayments` (`app/modules/ledger/append_only.py`, tenant migration 021). The only bypass is the superuser-only `session_replication_role`, used by test cleanup and never by app code (guard test). **Residual:** a superuser DB credential can still disable triggers, so the app's DB role must not be a superuser in production. |
 | R | Unattributed postings | Audit log + every posting is tied to its originating operation (`source_module`/`source_id`). |
 | I | Cross-tenant GL reads | Schema isolation. |
 | D | — | Rate limiting. |
@@ -188,7 +188,7 @@ disclosure · **D**enial of service · **E**levation of privilege.
 
 ## Gaps summary (feeds `launch-readiness-review.md`)
 
-1. Ledger append-only is enforced by convention, not by a DB trigger.
+1. ~~Ledger append-only is enforced by convention, not by a DB trigger.~~ Closed: DB triggers (tenant migration 021). Residual: a superuser DB role can disable them.
 2. Member national ID / ID document numbers are stored in plaintext (decision after the pentest).
 3. A compromised signing key keeps verifying for up to 75 min after rotation (no immediate-revoke path).
 4. Secrets live in `.env` files on the host, with no vault (`secrets-management.md`).
