@@ -27,9 +27,37 @@ os.environ["MEMBER_AUTH_MODE"] = "stub"
 # runs, so request-heavy suites 429 depending on what ran before them.
 # tests/core/rate_limit/test_middleware.py opts back in per test.
 os.environ["RATE_LIMIT_ENABLED"] = "false"
+# Tests get their own Redis database (default: db 15 on the local Redis), so
+# they never touch the dev stack's db 0 (sessions, caches, rate-limit buckets
+# and the Celery broker, which also uses REDIS_URL). Forced rather than
+# setdefault because the dev shell/.env exports REDIS_URL=.../0. Override
+# with TEST_REDIS_URL.
+os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ.setdefault("JWT_KEK", base64.b64encode(b"\x01" * 32).decode())
 
 TEST_TENANT_SCHEMA = "tenant_test"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _clean_test_redis() -> None:
+    """Start every run from an empty test Redis database (no stale sessions,
+    caches or rate-limit buckets from a previous run). Refuses db 0, which is
+    the dev stack's database. Skips silently when Redis is down; the app
+    fails open/degrades without it, and tests that need it fail on their own."""
+    from urllib.parse import urlparse
+
+    import redis
+
+    url = os.environ["REDIS_URL"]
+    db = (urlparse(url).path or "/0").lstrip("/") or "0"
+    if db == "0":
+        raise RuntimeError(f"Refusing to flush Redis db 0 for tests ({url}); set TEST_REDIS_URL")
+    try:
+        client = redis.Redis.from_url(url)
+        client.flushdb()
+        client.close()
+    except redis.ConnectionError:
+        pass
 TEST_TENANT_SLUG = "test-tenant"
 
 # ── structlog: silence during tests unless DEBUG ──────────────────────────────

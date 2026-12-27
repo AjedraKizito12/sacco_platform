@@ -17,7 +17,10 @@ def test_settings_load_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@db/d")
     monkeypatch.setenv("APP_SECRET_KEY", "s")
-    s = Settings()
+    # tests/conftest.py points REDIS_URL at the test db; check the real
+    # default (no env var, no .env file).
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    s = Settings(_env_file=None)
     assert s.app_env == "development"
     assert s.redis_url == "redis://localhost:6379/0"
     assert s.db_pool_size == 10
