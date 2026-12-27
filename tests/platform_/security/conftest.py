@@ -1,0 +1,59 @@
+"""Shared fixtures for the Phase 9 security module tests.
+
+Uses the `async_sessionmaker(test_engine)` + explicit commit + cleanup
+pattern (mirrors tests/platform_/ops/), NOT the shared rolled-back
+`platform_session` fixture, which breaks with asyncpg "another operation is
+in progress" once a test commits.
+"""
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from app.platform_.models import PlatformUser
+
+
+@pytest.fixture
+def session_factory(test_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(test_engine, expire_on_commit=False)
+
+
+@pytest.fixture
+async def platform_user_id(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[uuid.UUID, None]:
+    """Insert a minimal PlatformUser row and yield its id.
+
+    `SecurityIncident.created_by_platform_user_id` carries a real FK to
+    `platform.platform_users(id)` (unlike `BackupVerification.requested_by`,
+    which has no FK), so a random UUID won't satisfy the constraint — an
+    actual row is needed. Dependent incidents must be deleted by the test
+    before this fixture's teardown runs.
+    """
+    now = datetime.now(UTC)
+    async with session_factory() as s, s.begin():
+        await s.execute(text("SET LOCAL search_path TO platform"))
+        user = PlatformUser(
+            email=f"security-{uuid.uuid4().hex[:8]}@test.example",
+            full_name="Security Tester",
+            is_active=True,
+            role="support",
+            created_at=now,
+            updated_at=now,
+        )
+        s.add(user)
+        await s.flush()
+        user_id = user.id
+    try:
+        yield user_id
+    finally:
+        async with session_factory() as s, s.begin():
+            await s.execute(
+                text("DELETE FROM platform.platform_users WHERE id = :id"),
+                {"id": user_id},
+            )
