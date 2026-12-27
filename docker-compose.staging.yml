@@ -10,6 +10,7 @@ volumes:
   esdata_staging:
   caddy_data:
   caddy_config:
+  beat_schedule_staging:
 
 services:
   postgres:
@@ -121,7 +122,18 @@ services:
     env_file: .env.staging
     environment:
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
-    command: ["celery", "-A", "app.workers.celery_app", "beat", "--loglevel=info"]
+    # /app is root-owned, so beat can't write its default ./celerybeat-schedule.
+    # Keep the schedule on a volume (the image creates /var/lib/celerybeat as
+    # appuser): without it a recreate restarts every daily job's 24h timer.
+    command:
+      - celery
+      - -A
+      - app.workers.celery_app
+      - beat
+      - --loglevel=info
+      - --schedule=/var/lib/celerybeat/schedule
+    volumes:
+      - beat_schedule_staging:/var/lib/celerybeat
     depends_on:
       rabbitmq:
         condition: service_healthy
