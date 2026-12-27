@@ -706,6 +706,15 @@ the full design rationale.
   `system_debit`/`system_credit` from the credit module.
 - `CreditQueryService.find_loans_eligible_for_fee` is the only cross-module interface
   the fees engine may call into the credit module. No other direct calls between modules.
+- Disbursement payout account: `member_savings` credits the savings product's
+  liability GL and writes an `EXTERNAL_CREDIT` savings row in the same
+  transaction; `disbursement_account_id` is the borrower's savings account
+  (NULL → their only account; none/several → refused). The disbursing operator
+  may supply `disbursement_account_id` on `POST /credit/loans/{id}/disburse`
+  ONLY when the application has none (member-submitted applications never do);
+  an account approved with the application can never be changed there.
+  Repayment from savings must debit that product's liability GL, fit the
+  lien-aware available balance, and never take an overpayment.
 - Direct execution paths for `credit.write_off` (below `write_off_threshold`) and
   `credit.approve_application` are registered via `@approval_executor` in
   `app/modules/credit/executors.py`. Do not add alternate execution paths.

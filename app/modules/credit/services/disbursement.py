@@ -30,8 +30,15 @@ class LoanDisbursementService:
         loan_application_id: uuid.UUID,
         actor_id: uuid.UUID,
         idempotency_key: str,
+        disbursement_account_id: uuid.UUID | None = None,
     ) -> Loan:
-        """Disburse an approved loan application. All steps in one transaction."""
+        """Disburse an approved loan application. All steps in one transaction.
+
+        ``disbursement_account_id`` lets the disbursing operator name the payout
+        account when the application has none (member-submitted applications
+        never do). It cannot replace an account the application already carries —
+        that one was approved through maker-checker.
+        """
         from app.modules.ledger.service import LedgerService
 
         # Step 1: Idempotency guard (checked first so retries don't hit status guard).
@@ -58,6 +65,15 @@ class LoanDisbursementService:
                 f"Cannot disburse application with status '{application.status}' — "
                 f"must be 'approved'"
             )
+
+        # Operator-supplied payout account (only fills a gap, never overrides).
+        if disbursement_account_id is not None:
+            if application.disbursement_account_id not in (None, disbursement_account_id):
+                raise ValueError(
+                    "Application already has a disbursement account; it was approved "
+                    "with the application and cannot be changed at disbursement"
+                )
+            application.disbursement_account_id = disbursement_account_id
 
         # Fetch product for terms.
         from app.modules.credit.models import LoanProduct
@@ -131,7 +147,14 @@ class LoanDisbursementService:
                     "disbursement_account_id is required for 'cash' and "
                     "'internal_gl' destinations"
                 )
-            disbursement_account_id = application.disbursement_account_id
+            gl_account = await self._session.get(
+                ChartOfAccount, application.disbursement_account_id
+            )
+            if gl_account is None:
+                raise ValueError(
+                    f"GL account '{application.disbursement_account_id}' not found"
+                )
+            disbursement_account_id = gl_account.id
 
         # Step 4: Generate loan_reference from sequence.
         seq_val_result = await self._session.execute(

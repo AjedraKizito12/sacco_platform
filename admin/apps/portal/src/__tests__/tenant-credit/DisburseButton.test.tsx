@@ -13,13 +13,21 @@ vi.mock("@/auth/use-auth", () => ({
   useAuth: () => ({ resources: { credit: { disburse } } }),
 }));
 
-import { DisburseButton } from "../../../app/(tenant-authed)/credit/applications/[id]/_components/DisburseButton";
+import {
+  DisburseButton,
+  type DisbursementAccountChoice,
+} from "../../../app/(tenant-authed)/credit/applications/[id]/_components/DisburseButton";
 
-function renderButton() {
+const SAV = "550e8400-e29b-41d4-a716-446655440061";
+
+function renderButton(accountChoice?: DisbursementAccountChoice) {
   const qc = new QueryClient();
   return render(
     <QueryClientProvider client={qc}>
-      <DisburseButton applicationId="a1" />
+      <DisburseButton
+        applicationId="a1"
+        {...(accountChoice ? { accountChoice } : {})}
+      />
       <Toaster />
     </QueryClientProvider>,
   );
@@ -44,5 +52,54 @@ describe("DisburseButton", () => {
       expect.objectContaining({ idempotency_key: expect.any(String) }),
     );
     expect(push).toHaveBeenCalledWith("/credit/loans/l9");
+  });
+
+  it("asks for a payout account when the application has none", async () => {
+    disburse.mockResolvedValue({ data: { id: "l9" }, error: undefined });
+    renderButton({
+      label: "Savings account",
+      options: [
+        { id: SAV, label: "Ordinary Savings" },
+        { id: "550e8400-e29b-41d4-a716-446655440062", label: "Holiday Savings" },
+      ],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Disburse" }));
+    await userEvent.click(screen.getByLabelText(/savings account/i));
+    await userEvent.click(await screen.findByRole("option", { name: "Ordinary Savings" }));
+    await userEvent.click(screen.getByRole("button", { name: /disburse loan/i }));
+
+    expect(await screen.findByText(/loan disbursed/i)).toBeInTheDocument();
+    expect(disburse).toHaveBeenCalledWith(
+      "a1",
+      expect.objectContaining({ disbursement_account_id: SAV }),
+    );
+  });
+
+  it("pre-selects the only eligible account", async () => {
+    disburse.mockResolvedValue({ data: { id: "l9" }, error: undefined });
+    renderButton({ label: "Savings account", options: [{ id: SAV, label: "Ordinary Savings" }] });
+    await userEvent.click(screen.getByRole("button", { name: "Disburse" }));
+    await userEvent.click(screen.getByRole("button", { name: /disburse loan/i }));
+
+    expect(await screen.findByText(/loan disbursed/i)).toBeInTheDocument();
+    expect(disburse).toHaveBeenCalledWith(
+      "a1",
+      expect.objectContaining({ disbursement_account_id: SAV }),
+    );
+  });
+
+  it("will not disburse until a payout account is chosen", async () => {
+    renderButton({
+      label: "Savings account",
+      options: [
+        { id: SAV, label: "Ordinary Savings" },
+        { id: "550e8400-e29b-41d4-a716-446655440062", label: "Holiday Savings" },
+      ],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Disburse" }));
+    await userEvent.click(screen.getByRole("button", { name: /disburse loan/i }));
+
+    expect(await screen.findByText(/choose a payout account/i)).toBeInTheDocument();
+    expect(disburse).not.toHaveBeenCalled();
   });
 });

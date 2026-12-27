@@ -186,6 +186,10 @@ class LoanOut(BaseModel):
 
 class DisburseIn(BaseModel):
     idempotency_key: str
+    # Payout account chosen by the disbursing operator — only when the
+    # application has none (member-submitted applications never do). A savings
+    # account id for member_savings, a GL account id for cash/internal_gl.
+    disbursement_account_id: uuid.UUID | None = None
 
 
 # ── Repayment schemas ─────────────────────────────────────────────────────────

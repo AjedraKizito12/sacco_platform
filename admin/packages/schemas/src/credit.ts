@@ -52,6 +52,15 @@ export const disburseSchema = z.object({
   idempotency_key: idempotencyKey,
 });
 
+/** Disbursing an application that carries no payout account (member-submitted
+ * applications never do): the operator must choose one. A savings account id
+ * for member_savings, a GL account id for cash/internal_gl. The API refuses to
+ * change an account the application already has. */
+export const disburseWithAccountSchema = z.object({
+  idempotency_key: idempotencyKey,
+  disbursement_account_id: z.string().min(1, "Choose a payout account").pipe(uuid),
+});
+
 export const restructuringTypeSchema = z.enum([
   "term_extension",
   "payment_holiday",
@@ -131,6 +140,7 @@ export type LoanApplicationInput = z.infer<typeof loanApplicationSchema>;
 export type MemberLoanApplyInput = z.infer<typeof memberLoanApplySchema>;
 export type LoanRepaymentInput = z.infer<typeof loanRepaymentSchema>;
 export type DisburseInput = z.infer<typeof disburseSchema>;
+export type DisburseWithAccountInput = z.infer<typeof disburseWithAccountSchema>;
 export type LoanRestructureInput = z.infer<typeof loanRestructureSchema>;
 export type LoanWriteOffInput = z.infer<typeof loanWriteOffSchema>;
 export type LoanRecoveryInput = z.infer<typeof loanRecoverySchema>;

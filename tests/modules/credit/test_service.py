@@ -2760,3 +2760,173 @@ async def test_repay_from_savings_overpayment_raises(test_engine):
             )
     finally:
         await _cleanup(test_engine)
+
+
+# ── Operator chooses the payout account at disbursement ───────────────────────
+
+
+async def _disburse_choosing(engine, application_id, actor, account_id):
+    session = await _new_session(engine)
+    try:
+        loan = await LoanDisbursementService(session).disburse(
+            loan_application_id=application_id,
+            actor_id=actor,
+            idempotency_key=f"disb-{uuid.uuid4()}",
+            disbursement_account_id=account_id,
+        )
+        await session.commit()
+        return loan
+    finally:
+        await session.close()
+
+
+async def _application_account(engine, application_id) -> uuid.UUID | None:
+    session = await _new_session(engine)
+    try:
+        return (await session.get(LoanApplication, application_id)).disbursement_account_id
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_disburse_operator_picks_account_for_multi_account_member(test_engine):
+    """A member-submitted application (no account) for a member with two savings
+    accounts can be disbursed once the operator names one; the choice is
+    recorded on the application."""
+    from app.modules.savings.service import SavingsService
+
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        member_id, (first_id, second_id) = await _make_member_with_savings(
+            test_engine, accounts, n_accounts=2
+        )
+        application = await _approved_member_savings_app(test_engine, accounts, member_id, None)
+
+        loan = await _disburse_choosing(
+            test_engine, application.id, accounts["actor"], second_id
+        )
+
+        assert loan.disbursement_account_id == second_id
+        assert await _application_account(test_engine, application.id) == second_id
+        session = await _new_session(test_engine)
+        try:
+            svc = SavingsService(session)
+            assert await svc.get_balance(second_id) == Decimal("120000")
+            assert await svc.get_balance(first_id) == Decimal("0")
+        finally:
+            await session.close()
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_disburse_operator_pick_must_belong_to_borrower(test_engine):
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        member_id, _ = await _make_member_with_savings(test_engine, accounts, n_accounts=2)
+        _, (stranger_id,) = await _make_member_with_savings(test_engine, accounts)
+        application = await _approved_member_savings_app(test_engine, accounts, member_id, None)
+
+        with pytest.raises(ValueError, match="does not belong to the borrower"):
+            await _disburse_choosing(test_engine, application.id, accounts["actor"], stranger_id)
+        assert await _application_account(test_engine, application.id) is None
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_disburse_cannot_override_the_approved_account(test_engine):
+    """The account approved through maker-checker cannot be swapped at disbursement."""
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        member_id, (first_id, second_id) = await _make_member_with_savings(
+            test_engine, accounts, n_accounts=2
+        )
+        application = await _approved_member_savings_app(
+            test_engine, accounts, member_id, first_id
+        )
+
+        with pytest.raises(ValueError, match="already has a disbursement account"):
+            await _disburse_choosing(test_engine, application.id, accounts["actor"], second_id)
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_disburse_restating_the_approved_account_is_allowed(test_engine):
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        member_id, (first_id, _) = await _make_member_with_savings(
+            test_engine, accounts, n_accounts=2
+        )
+        application = await _approved_member_savings_app(
+            test_engine, accounts, member_id, first_id
+        )
+
+        loan = await _disburse_choosing(test_engine, application.id, accounts["actor"], first_id)
+        assert loan.disbursement_account_id == first_id
+    finally:
+        await _cleanup(test_engine)
+
+
+async def _approved_cash_app_without_account(engine, accounts) -> LoanApplication:
+    """What a member submits on a cash-only product: destination cash, no GL."""
+    product = await _make_product(
+        engine,
+        name=f"Cash only {uuid.uuid4().hex[:6]}",
+        interest_method="reducing_balance",
+        gl_principal_receivable_code=accounts["principal_recv_code"],
+        gl_interest_receivable_code=accounts["interest_recv_code"],
+        gl_interest_income_code=accounts["interest_income_code"],
+        disbursement_destinations=["cash"],
+        required_approvals=1,
+    )
+    session = await _new_session(engine)
+    try:
+        application = await LoanApplicationService(session).submit(
+            loan_product_id=product.id,
+            member_id=uuid.uuid4(),
+            requested_amount=Decimal("120000"),
+            requested_term_periods=12,
+            disbursement_destination="cash",
+            disbursement_account_id=None,
+            submitted_by=uuid.uuid4(),
+            idempotency_key=f"app-{uuid.uuid4()}",
+        )
+        await ApprovalService(session).approve(
+            request_id=application.approval_request_id, actor_user_id=uuid.uuid4()
+        )
+        await session.commit()
+        return application
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_disburse_cash_app_operator_supplies_gl_account(test_engine):
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        application = await _approved_cash_app_without_account(test_engine, accounts)
+
+        loan = await _disburse_choosing(
+            test_engine, application.id, accounts["actor"], accounts["cash_account_id"]
+        )
+
+        assert loan.gl_disbursement_account_id == accounts["cash_account_id"]
+        assert await _application_account(test_engine, application.id) == accounts[
+            "cash_account_id"
+        ]
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_disburse_cash_app_unknown_gl_account_raises(test_engine):
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        application = await _approved_cash_app_without_account(test_engine, accounts)
+
+        with pytest.raises(ValueError, match="GL account .* not found"):
+            await _disburse_choosing(test_engine, application.id, accounts["actor"], uuid.uuid4())
+    finally:
+        await _cleanup(test_engine)

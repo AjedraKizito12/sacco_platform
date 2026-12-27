@@ -8,6 +8,7 @@ import {
   loanRestructureSchema,
   loanWriteOffSchema,
   disbursementDestinationSchema,
+  disburseWithAccountSchema,
   guarantorNominateSchema,
   loanApplicationRejectSchema,
   payrollBatchSchema,
@@ -392,5 +393,23 @@ describe("memberLoanApplySchema", () => {
       "requested_amount",
       "requested_term_periods",
     ]);
+  });
+});
+
+describe("disburseWithAccountSchema", () => {
+  it("requires a payout account", () => {
+    const r = disburseWithAccountSchema.safeParse({
+      idempotency_key: "550e8400-e29b-41d4-a716-446655440070",
+      disbursement_account_id: "",
+    });
+    expect(r.success).toBe(false);
+  });
+
+  it("accepts a chosen account", () => {
+    const r = disburseWithAccountSchema.safeParse({
+      idempotency_key: "550e8400-e29b-41d4-a716-446655440070",
+      disbursement_account_id: "550e8400-e29b-41d4-a716-446655440071",
+    });
+    expect(r.success).toBe(true);
   });
 });

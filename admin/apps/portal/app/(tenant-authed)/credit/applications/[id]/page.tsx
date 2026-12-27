@@ -15,10 +15,14 @@ import type {
   LoanApplicationOut,
   LoanProductOut,
   MemberOut,
+  SavingsAccountOut,
 } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { ApplicationActions } from "./_components/ApplicationActions";
-import { DisburseButton } from "./_components/DisburseButton";
+import {
+  DisburseButton,
+  type DisbursementAccountChoice,
+} from "./_components/DisburseButton";
 import { GuarantorsSection } from "./_components/GuarantorsSection";
 
 export const metadata = { title: "Loan application" };
@@ -68,6 +72,33 @@ export default async function LoanApplicationDetailPage({
     approvalRequest = data;
   }
 
+  // Member-submitted applications carry no payout account; the disbursing
+  // operator picks one. member_savings → the borrower's savings accounts;
+  // cash / internal_gl → asset GL accounts.
+  let accountChoice: DisbursementAccountChoice | undefined;
+  if (application.status === "approved" && !application.disbursement_account_id) {
+    if (application.disbursement_destination === "member_savings") {
+      const { data: savings } = await (resources.savings.listAccounts({
+        member_id: application.member_id,
+      }) as Promise<{ data?: SavingsAccountOut[]; error?: unknown }>);
+      accountChoice = {
+        label: "Savings account",
+        options: (savings ?? []).map((a) => ({ id: a.id, label: a.product_name })),
+      };
+    } else {
+      const { data: gl } = await (resources.ledger.listAccounts({}) as Promise<{
+        data?: { id: string; code: string; name: string; account_type: string }[];
+        error?: unknown;
+      }>);
+      accountChoice = {
+        label: "Payout GL account",
+        options: (gl ?? [])
+          .filter((a) => a.account_type === "asset")
+          .map((a) => ({ id: a.id, label: `${a.code} — ${a.name}` })),
+      };
+    }
+  }
+
   const memberById = new Map((members ?? []).map((m) => [m.id, m]));
   const m = memberById.get(application.member_id);
   const memberLabel = m ? `${m.full_name} (${m.member_number})` : application.member_id;
@@ -86,7 +117,10 @@ export default async function LoanApplicationDetailPage({
         <div className="flex items-center gap-3">
           <StatusBadge entity="loan_application" status={application.status} />
           {application.status === "approved" ? (
-            <DisburseButton applicationId={id} />
+            <DisburseButton
+              applicationId={id}
+              {...(accountChoice ? { accountChoice } : {})}
+            />
           ) : null}
         </div>
       </div>

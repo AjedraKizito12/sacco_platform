@@ -366,6 +366,57 @@ async def test_disburse_loan_201(client, checker_id):
 
 
 @pytest.mark.asyncio
+async def test_disburse_with_operator_account_201(client, checker_id):
+    """An application submitted without a payout account (as members' are) is
+    disbursed once the operator names one in the request body."""
+    ids = await _setup_gl_and_product(client)
+    resp = await client.post(
+        "/credit/applications",
+        json={
+            "loan_product_id": ids["product_id"],
+            "member_id": ids["member_id"],
+            "requested_amount": "5000.0000",
+            "requested_term_periods": 12,
+            "disbursement_destination": "cash",
+            "idempotency_key": f"app-{uuid.uuid4()}",
+        },
+        headers=HEADERS,
+    )
+    assert resp.status_code == 201, resp.text
+    application_id = resp.json()["id"]
+    await _approve_application(client, application_id, checker_id)
+
+    resp = await client.post(
+        f"/credit/loans/{application_id}/disburse",
+        json={
+            "idempotency_key": f"disb-{uuid.uuid4()}",
+            "disbursement_account_id": ids["disbursement_acct_id"],
+        },
+        headers=HEADERS,
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["status"] == "disbursed"
+    app_resp = await client.get(f"/credit/applications/{application_id}", headers=HEADERS)
+    assert app_resp.json()["disbursement_account_id"] == ids["disbursement_acct_id"]
+
+
+@pytest.mark.asyncio
+async def test_disburse_cannot_change_approved_account_400(client, checker_id):
+    ids = await _setup_gl_and_product(client)
+    application_id = await _submit_application(client, ids)  # names a GL account
+    await _approve_application(client, application_id, checker_id)
+    other_gl = await _create_gl_account(client, "CASH-OTHER", "Other Cash", "asset")
+
+    resp = await client.post(
+        f"/credit/loans/{application_id}/disburse",
+        json={"idempotency_key": f"disb-{uuid.uuid4()}", "disbursement_account_id": other_gl},
+        headers=HEADERS,
+    )
+    assert resp.status_code == 400
+    assert "already has a disbursement account" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_list_loans_200(client, checker_id):
     """GET /credit/loans → 200, list."""
     ids = await _setup_gl_and_product(client)

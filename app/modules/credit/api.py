@@ -459,6 +459,7 @@ async def disburse_loan(
             loan_application_id=application_id,
             actor_id=user.id,
             idempotency_key=body.idempotency_key,
+            disbursement_account_id=body.disbursement_account_id,
         )
         await session.commit()
     except ValueError as exc:
