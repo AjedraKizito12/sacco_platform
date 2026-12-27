@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { TenantCurrencyProvider } from "@sacco/ui";
 import {
   ApplicationProgress,
@@ -29,8 +29,14 @@ function renderProgress(application: ApplicationDetail) {
 describe("ApplicationProgress", () => {
   it("renders the progress stepper for an in-flight application", () => {
     renderProgress(base);
-    expect(screen.getByRole("list", { name: /progress/i })).toBeInTheDocument();
-    expect(screen.getByText(/under review/i)).toBeInTheDocument();
+    // "Under review" appears twice by design: the status badge next to the
+    // heading and the stepper's step label. Assert each one where it lives.
+    const progress = screen.getByRole("list", { name: /progress/i });
+    const current = progress.querySelector('[aria-current="step"]');
+    expect(current).not.toBeNull();
+    expect(within(current as HTMLElement).getByText("Under review")).toBeInTheDocument();
+    const heading = screen.getByRole("heading", { name: /loan application/i });
+    expect(within(heading.parentElement as HTMLElement).getByText("Under Review")).toBeInTheDocument();
   });
 
   it("shows the rejection reason for a rejected application", () => {
