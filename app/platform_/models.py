@@ -68,7 +68,10 @@ class Tenant(Base):
     provisioning_completed_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
-    seed_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # server_default mirrors migration 002 (see lifecycle_state below).
+    seed_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
     # Phase 7 — tenant offboarding lifecycle (owned solely by OffboardingService).
     # server_default mirrors migration 015 so create_all (the test DB) matches
     # migrated databases for raw-SQL inserts.

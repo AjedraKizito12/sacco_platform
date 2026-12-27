@@ -46,7 +46,9 @@ async def _db_ready(engine) -> bool:
 
 
 @pytest.mark.asyncio
-async def test_reconcile_indexes_a_tenant_and_advances_watermark():
+async def test_reconcile_indexes_a_tenant_and_advances_watermark(test_engine):
+    # test_engine (tests/conftest.py) builds the platform tables; without it
+    # this test sees an empty DB when run on its own.
     if not await _es_ready():
         pytest.skip("Elasticsearch unreachable")
 
