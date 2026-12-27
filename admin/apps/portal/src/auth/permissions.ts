@@ -58,6 +58,11 @@ export const PERMISSION_MIN_ROLE: Record<
   "impersonation.revoke_other": "admin",
   // JWT keys
   "platform.security.jwt_keys.read": "superuser",
+  // Security hardening (Phase 9) — API gates: CurrentSupport reads,
+  // CurrentAdmin incident writes (app/platform_/security/api.py).
+  "platform.security.dependencies.read": "support",
+  "platform.security.incidents.read": "support",
+  "platform.security.incidents.write": "admin",
 };
 
 export function userHasPermission(

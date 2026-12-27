@@ -182,4 +182,13 @@ export const queryKeys = {
     memberDetail: (id: string) =>
       ["exports", "member", "detail", id] as const,
   },
+  security: {
+    root: () => ["security"] as const,
+    dependencyScans: (filters?: Record<string, unknown>) =>
+      ["security", "dependencyScans", filters ?? {}] as const,
+    incidents: (filters?: Record<string, unknown>) =>
+      ["security", "incidents", filters ?? {}] as const,
+    incidentDetail: (id: string) =>
+      ["security", "incidents", "detail", id] as const,
+  },
 } as const;

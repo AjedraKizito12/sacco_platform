@@ -41,6 +41,20 @@ const support = {
 };
 
 describe("userHasPermission", () => {
+  it("mirrors the /platform/security API gates (support reads, admin writes)", () => {
+    for (const p of [
+      "platform.security.dependencies.read",
+      "platform.security.incidents.read",
+    ]) {
+      expect(userHasPermission(support, p)).toBe(true);
+      expect(userHasPermission(finance, p)).toBe(true);
+    }
+    expect(userHasPermission(support, "platform.security.incidents.write")).toBe(false);
+    expect(userHasPermission(finance, "platform.security.incidents.write")).toBe(false);
+    expect(userHasPermission(admin, "platform.security.incidents.write")).toBe(true);
+    expect(userHasPermission(superuser, "platform.security.incidents.write")).toBe(true);
+  });
+
   it("grants superuser everything", () => {
     expect(userHasPermission(superuser, "billing.write")).toBe(true);
     expect(userHasPermission(superuser, "platform.security.jwt_keys.read")).toBe(
