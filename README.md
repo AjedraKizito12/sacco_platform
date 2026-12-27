@@ -202,3 +202,8 @@ scripts/
 tests/
   ...
 ```
+
+## Git Commits
+- Commit changes strictly as the local Git user (`git config user.name` and `user.email`).
+- Do NOT add `Co-Authored-By`, `Generated with Claude Code`, or any AI attribution trailers to commit messages.
+- Do NOT pass the `--author` flag when running `git commit`.
