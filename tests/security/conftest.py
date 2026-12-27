@@ -297,3 +297,165 @@ async def _seed_member_data(
         for obj in (sa, sh, app_row, je, loan, fee, export):
             seeded.track(obj)
         return MemberData(member_id, sa.id, sh.id, loan.id, fee.id, export.id)
+
+
+# ── Task 7: tenants, platform/tenant users, session overrides ────────────────
+
+
+@dataclass
+class TenantInfo:
+    id: uuid.UUID
+    slug: str
+    schema: str
+
+
+async def _seed_tenant(
+    engine: AsyncEngine, *, seeded: Seeded, schema: str | None = None
+) -> TenantInfo:
+    """Insert a platform.tenants row (direct insert, not the provisioning flow).
+
+    With no `schema`, the row points at a schema that does not exist — enough
+    for platform-side surfaces (billing) that key on tenant_id only.
+    """
+    from app.platform_.models import Tenant
+
+    now = datetime.now(UTC)
+    async with _tenant_session(engine, TEST_TENANT_SCHEMA) as s:
+        t = Tenant(
+            slug=f"iso-{uuid.uuid4().hex[:8]}",
+            schema_name=schema or f"tenant_iso{uuid.uuid4().hex[:8]}",
+            name="Isolation Tenant",
+            is_active=True,
+            created_at=now,
+            updated_at=now,
+        )
+        s.add(t)
+        await s.flush()
+        seeded.track(t)
+        return TenantInfo(t.id, t.slug, t.schema_name)
+
+
+async def _ensure_test_tenant(engine: AsyncEngine, *, seeded: Seeded) -> TenantInfo:
+    """The platform.tenants row for the suite's real schema (`test-tenant`).
+
+    Reused when another suite already created it (then NOT tracked, so we
+    never delete a row we didn't create).
+    """
+    from sqlalchemy import select
+
+    from app.platform_.models import Tenant
+
+    async with _tenant_session(engine, TEST_TENANT_SCHEMA) as s:
+        existing = await s.scalar(select(Tenant).where(Tenant.slug == TEST_TENANT_SLUG))
+        if existing is not None:
+            return TenantInfo(existing.id, existing.slug, existing.schema_name)
+        now = datetime.now(UTC)
+        t = Tenant(
+            slug=TEST_TENANT_SLUG,
+            schema_name=TEST_TENANT_SCHEMA,
+            name="Test Tenant",
+            is_active=True,
+            created_at=now,
+            updated_at=now,
+        )
+        s.add(t)
+        await s.flush()
+        seeded.track(t)
+        return TenantInfo(t.id, t.slug, t.schema_name)
+
+
+async def _seed_platform_user(
+    engine: AsyncEngine, *, role: str, seeded: Seeded
+) -> uuid.UUID:
+    from app.platform_.models import PlatformUser
+
+    now = datetime.now(UTC)
+    async with _tenant_session(engine, TEST_TENANT_SCHEMA) as s:
+        u = PlatformUser(
+            email=f"iso-{role}-{uuid.uuid4().hex[:8]}@test.example",
+            full_name="Isolation Platform User",
+            is_active=True,
+            is_superuser=role == "superuser",
+            role=role,
+            created_at=now,
+            updated_at=now,
+        )
+        s.add(u)
+        await s.flush()
+        return seeded.track(u)
+
+
+async def _seed_tenant_user(
+    engine: AsyncEngine,
+    schema: str,
+    *,
+    seeded: Seeded,
+    impersonation_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    from app.modules.iam.tenant_users.models import TenantUser
+
+    now = datetime.now(UTC)
+    async with _tenant_session(engine, schema) as s:
+        u = TenantUser(
+            email=f"iso-op-{uuid.uuid4().hex[:8]}@test.example",
+            full_name="Isolation Operator",
+            is_active=True,
+            is_admin=True,
+            impersonation_id=impersonation_id,
+            created_at=now,
+            updated_at=now,
+        )
+        s.add(u)
+        await s.flush()
+        return seeded.track(u)
+
+
+def operator_headers(user_id: uuid.UUID, slug: str = TEST_TENANT_SLUG) -> dict[str, str]:
+    return {"X-Tenant-Actor-ID": str(user_id), "X-Tenant-Slug": slug}
+
+
+def platform_headers(user_id: uuid.UUID) -> dict[str, str]:
+    return {"X-Platform-Actor-ID": str(user_id)}
+
+
+@asynccontextmanager
+async def platform_db_override(engine: AsyncEngine) -> AsyncIterator[None]:
+    """Point get_platform_session and get_session_for_tenant_schema at the test engine.
+
+    The per-tenant-schema session always binds `tenant_test` (the only schema
+    with tables in this suite), whatever tenant_id the route receives.
+    """
+    from app.core.db import get_platform_session, get_session_for_tenant_schema
+
+    factory = _factory(engine)
+
+    async def _platform() -> AsyncGenerator[AsyncSession, None]:
+        async with factory() as session:
+            await session.execute(text("SET LOCAL search_path TO platform"))
+            session.sync_session.info["is_platform"] = True
+            try:
+                yield session
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
+
+    async def _tenant_schema(tenant_id: uuid.UUID) -> AsyncGenerator[AsyncSession, None]:
+        async with factory() as session:
+            await session.execute(
+                text(f"SET LOCAL search_path TO {TEST_TENANT_SCHEMA}, platform")
+            )
+            try:
+                yield session
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                raise
+
+    app.dependency_overrides[get_platform_session] = _platform
+    app.dependency_overrides[get_session_for_tenant_schema] = _tenant_schema
+    try:
+        yield
+    finally:
+        app.dependency_overrides.pop(get_platform_session, None)
+        app.dependency_overrides.pop(get_session_for_tenant_schema, None)
