@@ -155,3 +155,49 @@ async def test_migration_021_installs_and_removes_lock(test_engine: AsyncEngine)
     finally:
         async with test_engine.begin() as conn:
             await conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+
+
+async def test_install_covers_only_the_tables_given(test_engine: AsyncEngine) -> None:
+    schema = f"tenant_ao_sub_{uuid.uuid4().hex[:8]}"
+    async with test_engine.begin() as conn:
+        await conn.execute(text(f"CREATE SCHEMA {schema}"))
+    try:
+        await _run(
+            test_engine,
+            schema,
+            "CREATE TABLE journal_entries (id int)",
+            *install_statements(("journal_entries",)),
+        )
+        assert await _lock_trigger_count(test_engine, schema) == 2
+        await _run(test_engine, schema, *uninstall_statements(("journal_entries",)))
+        assert await _lock_trigger_count(test_engine, schema) == 0
+    finally:
+        async with test_engine.begin() as conn:
+            await conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+
+
+def test_migration_021_passes_its_own_frozen_table_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    """021 must not follow later edits to APPEND_ONLY_TABLES; a new table needs a new migration."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "migration_021", _REPO_ROOT / "alembic/tenant/versions/021_ledger_append_only.py"
+    )
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    calls: list[tuple[str, tuple[object, ...]]] = []
+    monkeypatch.setattr(migration, "install_statements", lambda *a: calls.append(("install", a)) or [])
+    monkeypatch.setattr(migration, "uninstall_statements", lambda *a: calls.append(("uninstall", a)) or [])
+    migration.upgrade()
+    migration.downgrade()
+
+    frozen = (
+        "journal_entries",
+        "journal_lines",
+        "savings_transactions",
+        "share_transactions",
+        "loan_repayments",
+    )
+    assert calls == [("install", (frozen,)), ("uninstall", (frozen,))]

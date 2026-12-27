@@ -1,8 +1,9 @@
 """Tenant money tables become append-only at the database level (CLAUDE.md rule 4).
 
 Installs ``reject_append_only_mutation()`` in the tenant schema plus a row
-(UPDATE/DELETE) and a TRUNCATE trigger on each table in
-``app.modules.ledger.append_only.APPEND_ONLY_TABLES``. INSERT is unaffected.
+(UPDATE/DELETE) and a TRUNCATE trigger on each table in ``_TABLES``. INSERT is
+unaffected. ``_TABLES`` is frozen here on purpose: locking another table later
+is a new migration, so this revision means the same thing on every tenant.
 
 Revision: 021
 Depends on: 020
@@ -17,12 +18,20 @@ down_revision = "020"
 branch_labels = None
 depends_on = None
 
+_TABLES = (
+    "journal_entries",
+    "journal_lines",
+    "savings_transactions",
+    "share_transactions",
+    "loan_repayments",
+)
+
 
 def upgrade() -> None:
-    for statement in install_statements():
+    for statement in install_statements(_TABLES):
         op.execute(statement)
 
 
 def downgrade() -> None:
-    for statement in uninstall_statements():
+    for statement in uninstall_statements(_TABLES):
         op.execute(statement)

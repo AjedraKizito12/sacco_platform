@@ -2,8 +2,10 @@
 
 CLAUDE.md rule 4: financial rows are never updated or deleted; a reversal is a
 new entry. Application code already behaves that way; these triggers make
-Postgres refuse anything else, so a bug, a hand-run statement or a
-compromised code path cannot rewrite financial history.
+Postgres refuse anything else, so a bug or a hand-run statement cannot rewrite
+financial history. A role that is a superuser or owns the tables can still
+disable triggers, so against an attacker running arbitrary SQL this holds only
+once the app's runtime DB role is neither (see docs/security/threat-model.md).
 
 For each table in ``APPEND_ONLY_TABLES`` a row-level ``BEFORE UPDATE OR
 DELETE`` trigger and a statement-level ``BEFORE TRUNCATE`` trigger call one
@@ -19,6 +21,9 @@ The SQL is unqualified, so every object is created in the tenant schema that
 """
 from __future__ import annotations
 
+# The tables locked today. Migration 021 keeps its own frozen copy of this
+# list: adding a table here means writing a new tenant migration that installs
+# the lock on it, never editing 021.
 APPEND_ONLY_TABLES: tuple[str, ...] = (
     "journal_entries",
     "journal_lines",
@@ -49,10 +54,10 @@ def _truncate_trigger(table: str) -> str:
     return f"{table}_append_only_truncate"
 
 
-def install_statements() -> list[str]:
-    """SQL that installs the lock. Idempotent; one statement per item."""
+def install_statements(tables: tuple[str, ...] = APPEND_ONLY_TABLES) -> list[str]:
+    """SQL that installs the lock on ``tables``. Idempotent; one statement per item."""
     statements = [_CREATE_FUNCTION]
-    for table in APPEND_ONLY_TABLES:
+    for table in tables:
         statements += [
             f"DROP TRIGGER IF EXISTS {_row_trigger(table)} ON {table}",
             f"CREATE TRIGGER {_row_trigger(table)} BEFORE UPDATE OR DELETE ON {table} "
@@ -64,10 +69,14 @@ def install_statements() -> list[str]:
     return statements
 
 
-def uninstall_statements() -> list[str]:
-    """SQL that removes the lock. Idempotent; one statement per item."""
+def uninstall_statements(tables: tuple[str, ...] = APPEND_ONLY_TABLES) -> list[str]:
+    """SQL that removes the lock from ``tables`` and drops the function.
+
+    Idempotent; one statement per item. Drop the function only once no table
+    still uses it — a later migration that unlocks a subset must not call this.
+    """
     statements: list[str] = []
-    for table in APPEND_ONLY_TABLES:
+    for table in tables:
         statements += [
             f"DROP TRIGGER IF EXISTS {_row_trigger(table)} ON {table}",
             f"DROP TRIGGER IF EXISTS {_truncate_trigger(table)} ON {table}",
