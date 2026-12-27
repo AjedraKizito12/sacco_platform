@@ -14,6 +14,7 @@ blocks the others — same pattern as `app/core/notifications/beat.py`.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any
 
 import logfire
@@ -70,6 +71,11 @@ backup_age_gauge = logfire.metric_gauge(
     "sacco_backup_age_seconds",
     unit="s",
     description="Seconds since the last succeeded backup run finished",
+)
+wal_archive_failing_gauge = logfire.metric_gauge(
+    "sacco_wal_archive_failing",
+    unit="1",
+    description="1 if Postgres's most recent WAL archive attempt failed (pg_stat_archiver), else 0",
 )
 outbox_queue_depth_gauge = logfire.metric_gauge(
     "sacco_outbox_queue_depth",
@@ -129,6 +135,25 @@ rate_limit_redis_health = logfire.metric_gauge(
     unit="1",
     description="1 if the last rate-limit bucket check reached Redis, 0 if it failed (fail-open)",
 )
+
+
+def wal_archive_failing(
+    last_archived: datetime | None, last_failed: datetime | None
+) -> int:
+    """1 when the latest WAL archive attempt failed, else 0.
+
+    Failing means a failure is on record and no archive has succeeded since
+    (or ever). This flags a broken ``archive_command`` (e.g. a missing
+    pgBackRest stanza) even before any segment has been archived, and it
+    clears as soon as one segment archives. It deliberately does not look at
+    how long ago the last success was: with no ``archive_timeout`` an idle
+    database can go hours between WAL switches while archiving is healthy.
+    """
+    if last_failed is None:
+        return 0
+    if last_archived is None:
+        return 1
+    return int(last_failed > last_archived)
 
 
 async def compute_business_gauges(session: AsyncSession) -> BusinessGauges:
@@ -194,6 +219,17 @@ async def compute_business_gauges(session: AsyncSession) -> BusinessGauges:
     # so a missing backup trips the age alert instead of reading as healthy.
     result["sacco_backup_age_seconds"] = [
         ({}, float(backup_age) if backup_age is not None else NO_BACKUP_AGE_SENTINEL)
+    ]
+
+    # pg_stat_archiver is cluster-wide and readable by any role. Under
+    # archive_mode=off nothing is ever attempted, so it reads 0.
+    archiver = (
+        await session.execute(
+            text("SELECT last_archived_time, last_failed_time FROM pg_stat_archiver")
+        )
+    ).one()
+    result["sacco_wal_archive_failing"] = [
+        ({}, wal_archive_failing(archiver.last_archived_time, archiver.last_failed_time))
     ]
 
     outbox_count = (
@@ -288,6 +324,7 @@ async def record_business_gauges() -> None:
         _apply(subscriptions_mrr_gauge, platform_gauges["sacco_subscriptions_mrr"])
         _apply(invoices_outstanding_gauge, platform_gauges["sacco_invoices_outstanding"])
         _apply(backup_age_gauge, platform_gauges["sacco_backup_age_seconds"])
+        _apply(wal_archive_failing_gauge, platform_gauges["sacco_wal_archive_failing"])
         _apply(outbox_queue_depth_gauge, platform_gauges["sacco_outbox_queue_depth"])
 
         per_schema_loans: list[dict[str, int]] = []

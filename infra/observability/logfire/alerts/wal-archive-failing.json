@@ -1,0 +1,10 @@
+{
+  "name": "WAL archiving failing",
+  "severity": "critical",
+  "source": "metric",
+  "query": "sacco_wal_archive_failing — take MIN() of the gauge's readings over the last 5 minutes; alert when that minimum = 1 (every reading in the window was failing).",
+  "threshold": "= 1 sustained for 5m (MIN over the window = 1)",
+  "window": "5m (the gauge is emitted every 60s by the business-gauge beat, so ~5 readings)",
+  "channel": "email",
+  "notes": "Emitted by record_business_gauges (app/core/observability/metrics.py) from pg_stat_archiver: 1 when a failure is on record and no WAL segment has archived since (or ever). This catches a broken archive_command — e.g. a missing pgBackRest stanza after the repo was wiped — within minutes, long before backup-age.json's 36h threshold trips, and while point-in-time recovery is silently impossible. It does NOT alert on archive age: with no archive_timeout an idle database can go hours between WAL switches while archiving is healthy. The 5m MIN() guard absorbs a single transient failure that the next archive_command retry clears. Under archive_mode=off the gauge reads 0 (nothing is ever attempted), so this alert cannot detect archiving being switched off entirely."
+}

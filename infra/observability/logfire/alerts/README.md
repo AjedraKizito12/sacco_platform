@@ -84,6 +84,7 @@ Field notes:
 | `p99-latency.json` | critical | spans | HTTP p99 duration > 5s over 10m |
 | `outbox-dead-letter-growth.json` | critical | metric | `sacco_outbox_dead_lettered_total` grew in the trailing hour |
 | `backup-age.json` | critical | metric | `sacco_backup_age_seconds` > 36h |
+| `wal-archive-failing.json` | critical | metric | `sacco_wal_archive_failing` = 1 for every reading over 5m (WAL not reaching the backup repo) |
 | `reporting-beat-missed.json` | critical | metric | `sacco_report_last_run_timestamp` stale by > 2x a report type's schedule |
 | `overdue-invoices-growth.json` | warning | metric | `sacco_invoices_outstanding{status="overdue"}` grew > 10% in 24h |
 | `single-tenant-traffic-share.json` | warning | spans | one `tenant_schema` > 10% of tenant-scoped request volume |
@@ -94,8 +95,9 @@ Field notes:
 | `approvals-pending-age.json` | warning | **unavailable** | oldest pending approval > 24h — needs a pending-age gauge, not a decision counter |
 | `offboarding-archive-stuck.json` | warning | **unavailable** | tenant in `archived` with `archive_checksum IS NULL` > 24h — needs a backlog gauge or a systemd OnFailure hook |
 
-Eight of thirteen alerts are backed by telemetry the platform actually
-emits (Phase 5 metrics/spans + the Phase 6 rate-limit metric); five are
+Nine of fourteen alerts are backed by telemetry the platform actually
+emits (Phase 5 metrics/spans, the Phase 6 rate-limit metric, and the
+WAL-archiving gauge); five are
 staged placeholders documenting exactly what future instrumentation would
 be needed to make them real. See
 `docs/metrics-catalogue.md` for the full metric catalogue and

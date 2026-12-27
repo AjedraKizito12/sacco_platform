@@ -30,6 +30,7 @@ from app.core.observability.metrics import (
     NO_BACKUP_AGE_SENTINEL,
     _accumulate_loan_counts,
     compute_business_gauges,
+    wal_archive_failing,
 )
 from app.platform_.billing.models import Invoice, Subscription, SubscriptionPlan
 from app.platform_.models import Tenant
@@ -41,6 +42,7 @@ EXPECTED_KEYS = {
     "sacco_invoices_outstanding",
     "sacco_backup_age_seconds",
     "sacco_outbox_queue_depth",
+    "sacco_wal_archive_failing",
 }
 
 
@@ -305,3 +307,47 @@ async def test_compute_business_gauges_reflects_seeded_data(test_engine: AsyncEn
         assert "issued" in invoice_statuses
     finally:
         await _cleanup(factory)
+
+
+# ── WAL archiving health ──────────────────────────────────────────────────────
+
+_T0 = datetime(2026, 12, 27, 12, 0, tzinfo=UTC)
+_T1 = datetime(2026, 12, 27, 12, 5, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("last_archived", "last_failed", "expected"),
+    [
+        (None, None, 0),  # nothing attempted yet (or archive_mode=off)
+        (_T0, None, 0),  # archiving, never failed
+        (_T1, _T0, 0),  # failed once, then recovered
+        (_T0, _T1, 1),  # latest attempt failed after the last success
+        (None, _T0, 1),  # has never archived, and is failing (the stanza-missing case)
+        (_T0, _T0, 0),  # same instant: not newer than the success, so not failing
+    ],
+)
+def test_wal_archive_failing(
+    last_archived: datetime | None, last_failed: datetime | None, expected: int
+) -> None:
+    assert wal_archive_failing(last_archived, last_failed) == expected
+
+
+@pytest.mark.asyncio
+async def test_compute_business_gauges_wal_archive_failing_reads_pg_stat_archiver(
+    test_engine: AsyncEngine,
+):
+    """The test cluster runs with archive_mode=off: nothing has ever been
+    attempted, so the gauge is present and reads 0 (healthy)."""
+    factory = _factory(test_engine)
+    async with factory() as session:
+        await _platform(session)
+        row = (
+            await session.execute(
+                text("SELECT last_archived_time, last_failed_time FROM pg_stat_archiver")
+            )
+        ).one()
+        result = await compute_business_gauges(session)
+
+    assert result["sacco_wal_archive_failing"] == [
+        ({}, wal_archive_failing(row.last_archived_time, row.last_failed_time))
+    ]

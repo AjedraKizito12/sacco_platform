@@ -968,7 +968,8 @@ the full design rationale.
   member ids, or emails. Business gauges (`sacco_tenants_total`,
   `sacco_subscriptions_total`, `sacco_subscriptions_mrr`,
   `sacco_invoices_outstanding`, `sacco_backup_age_seconds`,
-  `sacco_outbox_queue_depth`, `sacco_loans_total`) are emitted ONLY by
+  `sacco_wal_archive_failing`, `sacco_outbox_queue_depth`,
+  `sacco_loans_total`) are emitted ONLY by
   `emit_business_metrics_gauges` / `record_business_gauges` on the
   observability beat schedule — no other code path pushes these gauges.
   `sacco_subscriptions_mrr` counts only `active`+`trialing` subscriptions,
@@ -989,14 +990,16 @@ the full design rationale.
 - Dashboards and alerts live in Logfire, not the admin portal. Committed
   in-repo definitions are the source of truth for what to (re)create in a
   live Logfire project at deploy time: `infra/observability/logfire/dashboards/`
-  (8 dashboards) and `infra/observability/logfire/alerts/` (13 alert
-  definitions, 8 backed by real telemetry + 5 staged/`"source":
+  (8 dashboards) and `infra/observability/logfire/alerts/` (14 alert
+  definitions, 9 backed by real telemetry + 5 staged/`"source":
   "unavailable"` placeholders documenting exactly what instrumentation is
   missing — `/readyz` 503 detection, DB connection-pool exhaustion, a
   general non-reporting beat-task-missed heartbeat, approval pending-age,
   and the Phase 7 offboarding-archive-stuck backlog). The 8th
   real-telemetry alert is the Phase 6
-  `rate-limit-block-rate.json` (`sacco_rate_limit_blocks_total`). Alerts are
+  `rate-limit-block-rate.json` (`sacco_rate_limit_blocks_total`); the 9th
+  is `wal-archive-failing.json` (`sacco_wal_archive_failing`, read from
+  `pg_stat_archiver` — a failing state, never an archive age). Alerts are
   **email-only** in v1 — no Slack/Discord/Opsgenie
   channel. Applying these definitions to a live Logfire project (via the
   Logfire MCP or web UI) happens at deploy time; it is NOT wired into the
