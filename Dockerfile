@@ -26,6 +26,11 @@ COPY --from=builder /install /usr/local
 RUN groupadd --gid 1000 appgroup && \
     useradd --uid 1000 --gid 1000 --no-create-home --shell /bin/false appuser
 
+# Celery beat's schedule file. /app is root-owned, so beat cannot write its
+# default ./celerybeat-schedule there. A named volume mounted here inherits
+# this ownership on first use, so the schedule survives container recreates.
+RUN mkdir -p /var/lib/celerybeat && chown appuser:appgroup /var/lib/celerybeat
+
 WORKDIR /app
 
 COPY --chown=appuser:appgroup . .

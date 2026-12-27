@@ -12,6 +12,7 @@ volumes:
   admin_node_modules:
   miniodata:
   minio_certs:
+  beat_schedule:
 
 services:
   postgres:
@@ -213,10 +214,10 @@ services:
         condition: service_healthy
 
   worker:
-    # Celery worker (no beat): runs everything the api enqueues with .delay(),
-    # e.g. tenant provisioning. Same image as api — rebuild both after backend
-    # changes (`docker compose build api worker`). Beat stays opt-in locally
-    # (`make beat`) so periodic jobs don't fire against dev data on their own.
+    # Celery worker: runs everything the api enqueues with .delay() (e.g. tenant
+    # provisioning) and every task the `beat` service schedules. Same image as
+    # api — rebuild all three after backend changes
+    # (`docker compose build api worker beat`).
     build: .
     image: sacco-platform-api
     restart: unless-stopped
@@ -248,6 +249,50 @@ services:
       rabbitmq:
         condition: service_healthy
       elasticsearch:
+        condition: service_healthy
+
+  beat:
+    # Celery beat: the scheduler only — it enqueues the periodic jobs in
+    # app/workers/celery_app.py (beat_schedule) and the `worker` service runs
+    # them. Run exactly one beat, and don't also run `make beat` on the host,
+    # or every job fires twice. These jobs act on dev data: interest accrual,
+    # arrears, fee assessment, invoicing, subscription transitions, offboarding
+    # sweeps, key rotation. Celery counts a new interval entry's last run as
+    # "now", so a daily job first fires 24h after beat first starts. The
+    # schedule lives on the beat_schedule volume: without it every container
+    # recreate would restart those timers, and daily jobs would never run.
+    build: .
+    image: sacco-platform-api
+    restart: unless-stopped
+    networks: [sacco_net]
+    env_file: .env
+    environment:
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgresql+asyncpg://sacco:sacco@postgres:5432/sacco
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+    command:
+      - celery
+      - -A
+      - app.workers.celery_app
+      - beat
+      - --loglevel=info
+      - --schedule=/var/lib/celerybeat/schedule
+    volumes:
+      - beat_schedule:/var/lib/celerybeat
+    healthcheck:
+      # The image's HEALTHCHECK probes the api's :8000/healthz. Beat serves
+      # nothing and can't be pinged over the broker; restart: unless-stopped
+      # covers a crash.
+      disable: true
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      worker:
         condition: service_healthy
 
   admin:
