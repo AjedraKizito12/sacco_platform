@@ -1,0 +1,84 @@
+# Launch-readiness security review (go/no-go template)
+
+Copy this checklist into the launch decision record and fill it in. Launch
+is **no-go** while any item marked **[blocking]** is open, unless a named
+owner records an explicit risk acceptance next to it.
+
+Review date: ______  Reviewers: ______  Decision: GO / NO-GO
+
+## A. External work (Phase 9 out-of-scope items, still open)
+
+- [ ] **[blocking]** External penetration test complete. Engagement
+      booked, report received, every critical/high finding fixed or
+      formally accepted. Scope should include: tenant/member isolation
+      (seed: `tests/security/`), JWT audience handling, impersonation,
+      maker-checker bypass, exports download, search isolation.
+- [ ] **[blocking]** Tabletop exercise run against
+      `incident-response-plan.md`, and the gaps it found are fixed in the
+      plan.
+- [ ] **[blocking]** Escalation contacts and the regulator-notification
+      deadline filled in (`incident-response-plan.md` tables).
+- [ ] Secrets-management vendor chosen and provisioned (Vault / AWS / GCP),
+      with secrets migrated out of `.env` files (`secrets-management.md`).
+      If deferred: record the risk acceptance and confirm the host-hardening
+      controls (file mode 600, restricted SSH).
+- [ ] Field-level encryption decision for `members.national_id_number` /
+      `id_document_number`, made from the pentest findings. Record the
+      decision either way.
+
+## B. CI gates
+
+- [ ] `security-scan.yml` `python-audit` job flipped from report-only
+      (`|| true`) to blocking, **after** the pre-existing findings are
+      triaged. At the 2026-12 baseline the local venv had 19 vulnerable
+      packages / 249 advisories.
+- [ ] `security-scan.yml` `portal-audit` (`pnpm audit`) job flipped to
+      blocking after triage.
+- [ ] `dependency-review` (PRs) confirmed active. It already fails PRs that
+      introduce vulnerable dependencies.
+- [ ] Lint, mypy and test jobs actually run and pass on the release commit
+      (a job that never starts is not a pass).
+
+## C. Hardening gaps from `threat-model.md`
+
+- [ ] Ledger append-only enforced at DB level (trigger rejecting
+      UPDATE/DELETE on `journal_entries` / `journal_lines`), or accepted
+      with a reason.
+- [ ] Signing-key emergency revoke: a committed, tested script for
+      emergency rotation, and a decision on whether the 75-min retiring
+      window needs an "immediate retire" path.
+- [ ] `JWT_KEK` rotation procedure rehearsed on staging.
+- [ ] `COOKIE_SECRET` either wired up or removed (it is unused today).
+
+## D. Configuration on the production host
+
+- [ ] `APP_ENV=production` (enables HSTS, disables `/docs`, `/redoc`,
+      `/openapi.json`, refuses stub auth modes).
+- [ ] `PLATFORM_AUTH_MODE` / `TENANT_AUTH_MODE` / `MEMBER_AUTH_MODE` = `jwt`.
+- [ ] `RATE_LIMIT_ENABLED=true`, with `RATE_LIMIT_TRUSTED_PROXY` matching
+      the real proxy topology.
+- [ ] Security headers present on a live response (`curl -I`):
+      `Strict-Transport-Security`, `Content-Security-Policy`,
+      `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+      `Permissions-Policy`.
+- [ ] Backups verified: a recent `passed` restore drill on
+      `/platform/operations/backups`.
+- [ ] Logfire alerts applied to the live project (`docs/observability-runbook.md`).
+- [ ] Every secret on the host freshly generated for production (no staging
+      reuse).
+
+## E. In-app verification
+
+- [ ] `/platform/settings/security`: the latest dependency scan is under
+      24 h old, and the vulnerability count has been reviewed.
+- [ ] `/platform/security/incidents`: no `open` / `investigating`
+      incidents at high or critical severity.
+- [ ] `make test-fast T=tests/security/` green on the release commit.
+
+## Sign-off
+
+| Role | Name | Date | GO / NO-GO |
+|---|---|---|---|
+| Engineering lead | | | |
+| Platform superuser / founder | | | |
+| Security reviewer (external) | | | |

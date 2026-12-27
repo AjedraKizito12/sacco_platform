@@ -64,7 +64,7 @@ Full spec: `docs/superpowers/plans/saas-launch-roadmap.md`
 | 6 | Rate Limiting & Abuse Protection | S — 1 wk | production launch (needs P5) | **Done** |
 | 7 | Tenant Offboarding & Retention | M — 2 wk | public launch (needs P1, P3) | **Done** |
 | 8 | Data Portability & Member Exports | M — 2 wk | public launch (needs P3) | **Done** |
-| 9 | External Security Assessment & Hardening | L — 3 wk | public launch (needs P1,P2,P4,P6) | Not started |
+| 9 | External Security Assessment & Hardening | L — 3 wk | public launch (needs P1,P2,P4,P6) | **Internal slice done** — external pentest, tabletop, secrets vendor, field-encryption decision and CI gate flips open in `docs/security/launch-readiness-review.md` |
 
 Sequential total: ~24 weeks. Parallel (5-person team): ~16 weeks.
 
@@ -152,6 +152,19 @@ N. Do NOT modify anything outside `admin/` except: `docker-compose.yml` (add adm
      types + the `platform.tenants.offboard` permission),
      `infra/observability/logfire/alerts/` (the archive-stuck alert), and
      `docs/`. See "Tenant offboarding contracts" below.
+   - **Scope exception (Phase 9 — Security Hardening, internal slice):**
+     Phase 9 is a sanctioned exception. It adds `app/core/security/headers.py`
+     and `app/platform_/security/` (models/schemas/service/api/beat), touches
+     `app/main.py` (middleware + router + prod docs lockdown),
+     `app/workers/celery_app.py` (the `scan-dependencies` beat),
+     `pyproject.toml` (`pip-audit`), `alembic/platform/016`,
+     `.github/workflows/security-scan.yml`, `tests/security/`, the admin portal
+     (`/platform/settings/security` dependency section,
+     `/platform/security/incidents`, `@sacco/schemas`/`@sacco/api-client`
+     security types/resource, the `security_incident` status map,
+     `useTableUrlState`'s `paramPrefix`, three `platform.security.*`
+     permissions), and `docs/security/`. See "Security module contracts"
+     below.
 O. The notification bell is LIVE (Phase 3 increment 3): `NotificationBell`
    (@sacco/ui, presentational) fed by `AppShellNotificationBell`, which polls
    the audience's `/…/notifications/me` feed every 60s via TanStack Query (the
@@ -213,7 +226,9 @@ S. Domain statuses (loan, member, tenant, savings account, fee assessment,
 T. Every list screen in the portal renders through `<DataTable>` from
    `@sacco/ui`. Server-side pagination, sort, and filter; URL-synced
    state via `useTableUrlState` (page, pageSize, sort, dir, density,
-   plus `f_<key>` per filter). Hand-rolling a `<table>` for a list of
+   plus `f_<key>` per filter). When several tables share one page, give
+   each a distinct `paramPrefix` (e.g. `findings_` → `findings_page`,
+   `findings_f_<key>`); unprefixed keys are the default. Hand-rolling a `<table>` for a list of
    records is a contract violation. The five visual states
    (data / loading / empty / filter-empty / error / permission-denied)
    are handled by the component; consumers configure them via props.
@@ -1102,3 +1117,73 @@ the full design rationale.
   carry no PII/secrets — context is `{export_type, export_id, status_path}` only.
 - Artifacts are retained `RETENTION_DAYS` (30); expiry nulls the payload but keeps
   the row + audit trail. Full reference: `docs/data-portability.md`.
+
+## Security module contracts (Phase 9 — do not violate)
+
+- `SecurityHeadersMiddleware` (`app/core/security/headers.py`) is the ONLY
+  place response security headers are set, and it stays OUTERMOST in the
+  middleware stack (registered last in `app/main.py`) so 429s, errors and
+  every other response carry them. Always: `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Permissions-Policy` (geolocation/camera/
+  microphone/payment off), CSP. `Strict-Transport-Security` only when
+  `APP_ENV=production`.
+- The CSP is `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors
+  'none'; base-uri 'none'`. The `style-src 'unsafe-inline'` carve-out exists
+  because the API's own HTML (WeasyPrint/HTML report and statement renders
+  viewed directly) uses inline styles. The API serves no scripts, so it
+  stays low-risk. CSP is skipped ONLY on the exact `/docs`, `/redoc`,
+  `/openapi.json` paths outside production. In production those three
+  routes are disabled entirely (`docs_url`/`redoc_url`/`openapi_url=None`).
+  Do not re-enable them in production or widen the CSP skip.
+- `scan_dependencies` (`app/platform_/security/beat.py`, daily 03:00 UTC) is
+  the ONLY writer of `platform.dependency_scan_results`, and it is
+  **Python-only** (`pip-audit` run in-process via `sys.executable -m
+  pip_audit`). npm/pnpm scanning stays CI-only and is never mirrored into the
+  app. Adding a Node toolchain to the backend image needs a deliberate new
+  decision, not a quiet addition. `pip-audit` exits 1 when it finds
+  vulnerabilities: exit 0 or 1 with valid JSON is a successful scan;
+  anything else raises `ScanToolFailed` and records NO row (a failed scan
+  never looks like a clean one).
+- `pip-audit` findings carry no severity, so `dependency_scan_results` tracks
+  a raw `vulnerability_count` + flattened `findings` JSONB only, never a
+  severity breakdown, unless a future phase adds a secondary CVSS lookup.
+  Advisory `description` text is external data: the portal renders it as
+  plain text only (contract E).
+- `/platform/security/*` (`app/platform_/security/api.py`): dependency scans
+  and incident reads are `CurrentSupport`; incident create/update are
+  `CurrentAdmin`, and `created_by_platform_user_id` always comes from the
+  caller, never the body. Incident CRUD has NO maker-checker (it is a record,
+  not a risky operation) but `SecurityIncident` uses `AuditableMixin`, so
+  every change is audited. `SecurityService` is the only writer of
+  `platform.security_incidents`. Severity (`low|medium|high|critical`) and
+  status (`open|investigating|resolved|closed`) are DB CHECK constraints
+  mirrored in `@sacco/schemas` and the `security_incident` StatusBadge map.
+  The API cannot clear `resolved_at` (null = unchanged). The list endpoint
+  is unpaginated (the portal pages client-side).
+- `security-scan.yml`'s `python-audit` / `portal-audit` jobs are
+  intentionally NON-blocking (`|| true`, report artifacts) until the
+  pre-existing findings found during this phase are triaged. Do not
+  silently flip them to blocking without that triage.
+  `dependency-review-action` on PRs is already the gate for NEW vulnerable
+  dependencies.
+- `tests/security/test_cross_tenant_isolation.py` is the canonical
+  isolation-regression suite (cross-tenant, cross-member, cross-audience:
+  member self-service, exports, billing, search, notifications, approvals,
+  impersonation shadows). New cross-tenant/cross-member surfaces add a case
+  THERE, not just in their own module's tests, with a positive control so a
+  404 can't pass because the route is broken. JWT-audience rejection cases
+  live in `tests/modules/iam/test_dependencies.py`.
+- Portal surfaces: `/platform/settings/security` is gated PER SECTION
+  (signing keys = superuser via `platform.security.jwt_keys.read`, dependency
+  scans = support+ via `platform.security.dependencies.read`);
+  `/platform/security/incidents` (+ `[id]`) is support+ to read, and the
+  create/update forms render only with `platform.security.incidents.write`
+  (admin). Incident date/times are entered as a date + 24-h time in UTC;
+  the form ↔ API conversion lives in `@sacco/schemas`.
+- Security documentation lives in `docs/security/`: `threat-model.md` (STRIDE
+  per bounded context + known gaps), `secrets-management.md` (inventory +
+  manual rotation, including `JWT_KEK`; no vault yet), `incident-response-plan.md`
+  (the incident log is the system of record), `launch-readiness-review.md`
+  (go/no-go; the external pentest, tabletop, secrets vendor,
+  field-encryption decision and CI gate flips are OPEN items there). Update
+  the threat model when a new bounded context or trust boundary is added.
