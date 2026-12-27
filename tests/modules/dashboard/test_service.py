@@ -64,8 +64,21 @@ async def _cleanup(engine: AsyncEngine) -> None:
         await session.execute(delete(LoanApplication))
         await session.execute(delete(LoanProduct))
         await session.execute(delete(JournalEntry))
+        # Approval rows: actions reference requests, so actions first.
+        await session.execute(text("DELETE FROM approval_actions"))  # noqa: S608
+        await session.execute(text("DELETE FROM approval_requests"))  # noqa: S608
         await session.execute(delete(Member))
         await session.commit()
+
+
+@pytest.fixture(autouse=True)
+async def _start_from_empty_schema(test_engine: AsyncEngine) -> None:
+    """These tests assert absolute counts over the shared tenant_test schema,
+    which other suites leave rows in (e.g. pending approval requests), so
+    each test empties the tables it counts BEFORE running instead of
+    assuming a clean start. Not a yield fixture: the clean-up finishes
+    before the test body (yield-fixture teardown races the session loop)."""
+    await _cleanup(test_engine)
 
 
 def _member_kwargs(**overrides) -> dict:

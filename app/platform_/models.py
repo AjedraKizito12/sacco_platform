@@ -70,7 +70,11 @@ class Tenant(Base):
     )
     seed_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     # Phase 7 — tenant offboarding lifecycle (owned solely by OffboardingService).
-    lifecycle_state: Mapped[str] = mapped_column(Text, nullable=False, default="active")
+    # server_default mirrors migration 015 so create_all (the test DB) matches
+    # migrated databases for raw-SQL inserts.
+    lifecycle_state: Mapped[str] = mapped_column(
+        Text, nullable=False, default="active", server_default="active"
+    )
     cancelled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     read_only_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     archived_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
