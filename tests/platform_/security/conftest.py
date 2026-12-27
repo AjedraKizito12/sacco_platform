@@ -8,7 +8,8 @@ in progress" once a test commits.
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 import pytest
@@ -57,3 +58,26 @@ async def platform_user_id(
                 text("DELETE FROM platform.platform_users WHERE id = :id"),
                 {"id": user_id},
             )
+
+
+
+@asynccontextmanager
+async def rolled_back_session(
+    factory: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[AsyncSession]:
+    """A platform session in one transaction, rolled back on exit.
+
+    Deliberately a context manager opened INSIDE the test body, not a yield
+    fixture: async fixtures run on the session event loop while tests run on
+    their own, so a connection opened in a fixture and used in the test hits
+    asyncpg's "another operation is in progress". Service methods only flush,
+    so the rollback leaves no rows behind.
+    """
+    async with factory() as s:
+        await s.begin()
+        await s.execute(text("SET LOCAL search_path TO platform"))
+        s.sync_session.info["is_platform"] = True
+        try:
+            yield s
+        finally:
+            await s.rollback()

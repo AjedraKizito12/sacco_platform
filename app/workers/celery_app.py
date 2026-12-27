@@ -31,6 +31,7 @@ celery_app = Celery(
         "app.modules.members.consumer",
         "app.modules.reporting.beat",
         "app.modules.exports.beat",
+        "app.platform_.security.beat",
         "app.modules.maker_checker.service",
     ],
 )
@@ -194,6 +195,10 @@ celery_app.conf.update(
         "exports-expire-old": {
             "task": "app.modules.exports.beat.expire_old_exports",
             "schedule": crontab(hour=2, minute=0),  # daily 02:00 UTC
+        },
+        "scan-dependencies": {
+            "task": "app.platform_.security.beat.scan_dependencies",
+            "schedule": crontab(hour=3, minute=0),  # daily 03:00 UTC
         },
     },
 )
