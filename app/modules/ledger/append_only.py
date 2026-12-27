@@ -1,0 +1,76 @@
+"""Database-level append-only enforcement for the tenant money tables.
+
+CLAUDE.md rule 4: financial rows are never updated or deleted; a reversal is a
+new entry. Application code already behaves that way; these triggers make
+Postgres refuse anything else, so a bug, a hand-run statement or a
+compromised code path cannot rewrite financial history.
+
+For each table in ``APPEND_ONLY_TABLES`` a row-level ``BEFORE UPDATE OR
+DELETE`` trigger and a statement-level ``BEFORE TRUNCATE`` trigger call one
+shared function that always raises. ``INSERT`` is untouched. There is no
+bypass in the trigger itself: the only way past it is Postgres's own
+superuser-only replication-role switch, which only test cleanup uses
+(``tests/ledger_lock.py``). Application code must never use it — a guard
+test fails if the setting's name appears anywhere under ``app/``.
+
+The SQL is unqualified, so every object is created in the tenant schema that
+``search_path`` resolves to (tenant migration 021, and the test schema in
+``tests/conftest.py``), never in ``public``.
+"""
+from __future__ import annotations
+
+APPEND_ONLY_TABLES: tuple[str, ...] = (
+    "journal_entries",
+    "journal_lines",
+    "savings_transactions",
+    "share_transactions",
+    "loan_repayments",
+)
+
+_FUNCTION = "reject_append_only_mutation"
+
+_CREATE_FUNCTION = f"""
+CREATE OR REPLACE FUNCTION {_FUNCTION}() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION '% is append-only: % is not allowed', TG_TABLE_NAME, TG_OP
+        USING ERRCODE = '42501',
+              HINT = 'Financial rows are never changed; post a reversing entry instead.';
+END;
+$$
+"""
+
+
+def _row_trigger(table: str) -> str:
+    return f"{table}_append_only_row"
+
+
+def _truncate_trigger(table: str) -> str:
+    return f"{table}_append_only_truncate"
+
+
+def install_statements() -> list[str]:
+    """SQL that installs the lock. Idempotent; one statement per item."""
+    statements = [_CREATE_FUNCTION]
+    for table in APPEND_ONLY_TABLES:
+        statements += [
+            f"DROP TRIGGER IF EXISTS {_row_trigger(table)} ON {table}",
+            f"CREATE TRIGGER {_row_trigger(table)} BEFORE UPDATE OR DELETE ON {table} "
+            f"FOR EACH ROW EXECUTE FUNCTION {_FUNCTION}()",
+            f"DROP TRIGGER IF EXISTS {_truncate_trigger(table)} ON {table}",
+            f"CREATE TRIGGER {_truncate_trigger(table)} BEFORE TRUNCATE ON {table} "
+            f"FOR EACH STATEMENT EXECUTE FUNCTION {_FUNCTION}()",
+        ]
+    return statements
+
+
+def uninstall_statements() -> list[str]:
+    """SQL that removes the lock. Idempotent; one statement per item."""
+    statements: list[str] = []
+    for table in APPEND_ONLY_TABLES:
+        statements += [
+            f"DROP TRIGGER IF EXISTS {_row_trigger(table)} ON {table}",
+            f"DROP TRIGGER IF EXISTS {_truncate_trigger(table)} ON {table}",
+        ]
+    statements.append(f"DROP FUNCTION IF EXISTS {_FUNCTION}()")
+    return statements
