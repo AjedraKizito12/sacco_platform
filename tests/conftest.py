@@ -21,6 +21,12 @@ os.environ.setdefault("PLATFORM_BOOTSTRAP_EMAIL", "admin@test.example")
 os.environ["PLATFORM_AUTH_MODE"] = "stub"
 os.environ["TENANT_AUTH_MODE"] = "stub"
 os.environ["MEMBER_AUTH_MODE"] = "stub"
+# Force the rate limiter off. Stub auth sends no JWT, so every test request
+# is "anonymous from 127.0.0.1" and would share ONE 60/min bucket
+# (rl:anonymous_default:ip:127.0.0.1) that also persists in Redis between
+# runs, so request-heavy suites 429 depending on what ran before them.
+# tests/core/rate_limit/test_middleware.py opts back in per test.
+os.environ["RATE_LIMIT_ENABLED"] = "false"
 os.environ.setdefault("JWT_KEK", base64.b64encode(b"\x01" * 32).decode())
 
 TEST_TENANT_SCHEMA = "tenant_test"

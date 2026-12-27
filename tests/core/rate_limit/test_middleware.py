@@ -28,8 +28,10 @@ from tests.conftest import TEST_TENANT_SLUG
 
 
 @pytest.fixture(autouse=True)
-def _clear_settings_cache():
-    """RATE_LIMIT_ENABLED monkeypatching requires a fresh Settings() build."""
+def _clear_settings_cache(monkeypatch):
+    """Enable the limiter (tests/conftest.py disables it suite-wide) and force
+    a fresh Settings() build so RATE_LIMIT_ENABLED monkeypatching applies."""
+    monkeypatch.setenv("RATE_LIMIT_ENABLED", "true")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
