@@ -15,6 +15,28 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://sacco:sacco@localhost:5433/sacco_test")
+
+
+def _assert_test_database(url: str) -> None:
+    """Refuse to run against anything but a ``*_test`` database.
+
+    The session teardown DROPs the ``platform`` schema, so a DATABASE_URL
+    exported in the shell (e.g. the dev DB) would be wiped. ``make test``
+    strips it; a bare ``pytest`` does not.
+    """
+    from sqlalchemy.engine import make_url
+
+    database = make_url(url).database or ""
+    if not database.endswith("_test"):
+        pytest.exit(
+            f"Refusing to run tests against database {database!r}: DATABASE_URL must "
+            "name a *_test database (the suite drops the platform schema). Use "
+            "`make test` or `env -u DATABASE_URL pytest`.",
+            returncode=2,
+        )
+
+
+_assert_test_database(os.environ["DATABASE_URL"])
 os.environ.setdefault("APP_SECRET_KEY", "test-secret-key-not-used-in-production")
 os.environ.setdefault("PLATFORM_BOOTSTRAP_EMAIL", "admin@test.example")
 # Force stub mode regardless of shell env or .env file — tests are written for stub auth.
@@ -101,6 +123,7 @@ async def test_engine() -> AsyncGenerator[AsyncEngine, None]:
     from app.core.db import Base  # noqa: F401 — triggers metadata registration
 
     url = os.environ["DATABASE_URL"]
+    _assert_test_database(url)
     engine = create_async_engine(url, echo=False, poolclass=NullPool)
 
     async with engine.begin() as conn:
