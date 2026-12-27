@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.security import HTTPAuthorizationCredentials
 
 from app.modules.iam.dependencies import (
+    get_current_member_jwt,
     get_current_platform_user_jwt,
     get_current_tenant_user_jwt,
 )
@@ -85,6 +86,44 @@ def _make_tenant_token(
         algorithm="RS256",
         ttl_seconds=ttl_seconds,
     )
+
+
+def _make_member_token(
+    private_pem: bytes,
+    member_id: uuid.UUID,
+    session_id: uuid.UUID,
+    slug: str = "test-sacco",
+) -> str:
+    from app.modules.iam.tokens.service import encode_access_token
+
+    return encode_access_token(
+        sub=str(member_id),
+        audience=f"member:{slug}",
+        session_id=str(session_id),
+        actor_type="member",
+        kid="test-tenant-kid",
+        private_key_pem=private_pem,
+        algorithm="RS256",
+        ttl_seconds=900,
+    )
+
+
+def _make_mock_member(*, active: bool = True, portal_enabled: bool = True) -> MagicMock:
+    member = MagicMock()
+    member.id = uuid.uuid4()
+    member.email = "m@sacco.org"
+    member.member_number = "M-0001"
+    member.status = "active" if active else "suspended"
+    member.portal_enabled = portal_enabled
+    return member
+
+
+def _db_returning(obj: object) -> AsyncMock:
+    db = AsyncMock()
+    db.execute = AsyncMock(
+        return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=obj))
+    )
+    return db
 
 
 def _make_mock_key_service(public_pem: bytes, audience: str = "platform") -> MagicMock:
@@ -273,3 +312,231 @@ async def test_tenant_jwt_dep_raises_401_for_wrong_audience(rsa_keypair):
             request=_mock_request("tenant-b"),
         )
     assert exc_info.value.status_code == 401
+
+
+@pytest.mark.anyio
+async def test_platform_jwt_dep_raises_401_for_wrong_audience(rsa_keypair):
+    """A tenant-audience token must never authenticate a platform request."""
+    from fastapi import HTTPException
+
+    private_pem, public_pem = rsa_keypair
+    token = _make_tenant_token(private_pem, uuid.uuid4(), uuid.uuid4(), "some-slug")
+    mock_key_service = _make_mock_key_service(public_pem, "tenant")
+
+    with (
+        patch("app.modules.iam.dependencies.KeyService", return_value=mock_key_service),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        await get_current_platform_user_jwt(
+            credentials=_credentials(token),
+            session=AsyncMock(),
+            request=_mock_request(),
+        )
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Invalid or expired token"
+
+
+@pytest.mark.anyio
+async def test_tenant_jwt_dep_raises_401_for_revoked_session(rsa_keypair):
+    from fastapi import HTTPException
+
+    private_pem, public_pem = rsa_keypair
+    slug = "test-sacco"
+    token = _make_tenant_token(private_pem, uuid.uuid4(), uuid.uuid4(), slug)
+    mock_key_service = _make_mock_key_service(public_pem, "tenant")
+
+    with patch("app.modules.iam.dependencies.KeyService", return_value=mock_key_service), \
+         patch("app.modules.iam.dependencies.SessionService") as MockSvc:
+        mock_svc_instance = AsyncMock()
+        mock_svc_instance.get_by_session_id = AsyncMock(
+            return_value=_make_mock_session_row(revoked=True)
+        )
+        MockSvc.return_value = mock_svc_instance
+
+        with pytest.raises(HTTPException) as exc_info:
+            await get_current_tenant_user_jwt(
+                credentials=_credentials(token),
+                tenant_db=_db_returning(_make_mock_tenant_user()),
+                platform_db=AsyncMock(),
+                request=_mock_request(slug),
+            )
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Session not found or revoked"
+
+
+@pytest.mark.anyio
+async def test_tenant_jwt_dep_raises_401_for_member_token(rsa_keypair):
+    """A member token (aud=member:<slug>) must not authenticate an operator route."""
+    from fastapi import HTTPException
+
+    private_pem, public_pem = rsa_keypair
+    slug = "test-sacco"
+    token = _make_member_token(private_pem, uuid.uuid4(), uuid.uuid4(), slug)
+    mock_key_service = _make_mock_key_service(public_pem, "tenant")
+
+    with (
+        patch("app.modules.iam.dependencies.KeyService", return_value=mock_key_service),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        await get_current_tenant_user_jwt(
+            credentials=_credentials(token),
+            tenant_db=AsyncMock(),
+            platform_db=AsyncMock(),
+            request=_mock_request(slug),
+        )
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Invalid or expired token"
+
+
+# ── get_current_member_jwt ────────────────────────────────────────────────────
+
+
+@pytest.mark.anyio
+async def test_member_jwt_dep_returns_user_for_valid_token(rsa_keypair):
+    private_pem, public_pem = rsa_keypair
+    slug = "test-sacco"
+    token = _make_member_token(private_pem, uuid.uuid4(), uuid.uuid4(), slug)
+    mock_member = _make_mock_member()
+    mock_key_service = _make_mock_key_service(public_pem, "tenant")
+
+    with patch("app.modules.iam.dependencies.KeyService", return_value=mock_key_service), \
+         patch("app.modules.iam.dependencies.SessionService") as MockSvc:
+        mock_svc_instance = AsyncMock()
+        mock_svc_instance.get_by_session_id = AsyncMock(
+            return_value=_make_mock_session_row()
+        )
+        MockSvc.return_value = mock_svc_instance
+
+        result = await get_current_member_jwt(
+            credentials=_credentials(token),
+            tenant_db=_db_returning(mock_member),
+            platform_db=AsyncMock(),
+            request=_mock_request(slug),
+        )
+    assert result is mock_member
+
+
+@pytest.mark.anyio
+async def test_member_jwt_dep_raises_401_for_wrong_audience(rsa_keypair):
+    """An operator token (aud=tenant:<slug>) must not authenticate a member route."""
+    from fastapi import HTTPException
+
+    private_pem, public_pem = rsa_keypair
+    slug = "test-sacco"
+    token = _make_tenant_token(private_pem, uuid.uuid4(), uuid.uuid4(), slug)
+    mock_key_service = _make_mock_key_service(public_pem, "tenant")
+
+    with (
+        patch("app.modules.iam.dependencies.KeyService", return_value=mock_key_service),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        await get_current_member_jwt(
+            credentials=_credentials(token),
+            tenant_db=AsyncMock(),
+            platform_db=AsyncMock(),
+            request=_mock_request(slug),
+        )
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Invalid or expired token"
+
+
+@pytest.mark.anyio
+async def test_member_jwt_dep_raises_401_for_other_tenants_member_token(rsa_keypair):
+    """A member token for tenant-a must be rejected on tenant-b's member routes."""
+    from fastapi import HTTPException
+
+    private_pem, public_pem = rsa_keypair
+    token = _make_member_token(private_pem, uuid.uuid4(), uuid.uuid4(), "tenant-a")
+    mock_key_service = _make_mock_key_service(public_pem, "tenant")
+
+    with (
+        patch("app.modules.iam.dependencies.KeyService", return_value=mock_key_service),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        await get_current_member_jwt(
+            credentials=_credentials(token),
+            tenant_db=AsyncMock(),
+            platform_db=AsyncMock(),
+            request=_mock_request("tenant-b"),
+        )
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Invalid or expired token"
+
+
+@pytest.mark.anyio
+async def test_member_jwt_dep_raises_401_for_garbage_token(rsa_keypair):
+    from fastapi import HTTPException
+
+    _, public_pem = rsa_keypair
+    mock_key_service = _make_mock_key_service(public_pem, "tenant")
+
+    with (
+        patch("app.modules.iam.dependencies.KeyService", return_value=mock_key_service),
+        pytest.raises(HTTPException) as exc_info,
+    ):
+        await get_current_member_jwt(
+            credentials=_credentials("not.a.jwt"),
+            tenant_db=AsyncMock(),
+            platform_db=AsyncMock(),
+            request=_mock_request(),
+        )
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Invalid or expired token"
+
+
+@pytest.mark.anyio
+async def test_member_jwt_dep_raises_401_for_revoked_session(rsa_keypair):
+    from fastapi import HTTPException
+
+    private_pem, public_pem = rsa_keypair
+    slug = "test-sacco"
+    token = _make_member_token(private_pem, uuid.uuid4(), uuid.uuid4(), slug)
+    mock_key_service = _make_mock_key_service(public_pem, "tenant")
+
+    with patch("app.modules.iam.dependencies.KeyService", return_value=mock_key_service), \
+         patch("app.modules.iam.dependencies.SessionService") as MockSvc:
+        mock_svc_instance = AsyncMock()
+        mock_svc_instance.get_by_session_id = AsyncMock(
+            return_value=_make_mock_session_row(revoked=True)
+        )
+        MockSvc.return_value = mock_svc_instance
+
+        with pytest.raises(HTTPException) as exc_info:
+            await get_current_member_jwt(
+                credentials=_credentials(token),
+                tenant_db=_db_returning(_make_mock_member()),
+                platform_db=AsyncMock(),
+                request=_mock_request(slug),
+            )
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "Session not found or revoked"
+
+
+@pytest.mark.anyio
+async def test_member_jwt_dep_raises_403_for_inactive_member(rsa_keypair):
+    """A valid token for a member whose portal access was disabled must be refused."""
+    from fastapi import HTTPException
+
+    private_pem, public_pem = rsa_keypair
+    slug = "test-sacco"
+    token = _make_member_token(private_pem, uuid.uuid4(), uuid.uuid4(), slug)
+    mock_key_service = _make_mock_key_service(public_pem, "tenant")
+
+    for member in (_make_mock_member(active=False), _make_mock_member(portal_enabled=False)):
+        with patch("app.modules.iam.dependencies.KeyService", return_value=mock_key_service), \
+             patch("app.modules.iam.dependencies.SessionService") as MockSvc:
+            mock_svc_instance = AsyncMock()
+            mock_svc_instance.get_by_session_id = AsyncMock(
+                return_value=_make_mock_session_row()
+            )
+            MockSvc.return_value = mock_svc_instance
+
+            with pytest.raises(HTTPException) as exc_info:
+                await get_current_member_jwt(
+                    credentials=_credentials(token),
+                    tenant_db=_db_returning(member),
+                    platform_db=AsyncMock(),
+                    request=_mock_request(slug),
+                )
+        assert exc_info.value.status_code == 403
+        assert exc_info.value.detail == "Member portal access is not active"
