@@ -48,6 +48,11 @@ Review date: ______  Reviewers: ______  Decision: GO / NO-GO
       812fd15). **Rollout:** an environment is covered only once its tenants
       are migrated to 021 with `scripts/migrate_all_tenants.py`;
       `scripts/deploy.sh` does not run tenant migrations yet.
+- [ ] Separate DB roles: migrations run as a role that owns the tenant
+      tables; the app runs as a non-owner, non-superuser role with DML only.
+      Until then the ledger triggers stop bugs and stray statements, but SQL
+      running as the app's role (today a superuser that owns the tables) can
+      still disable them.
 - [ ] Signing-key emergency revoke: a committed, tested script for
       emergency rotation, and a decision on whether the 75-min retiring
       window needs an "immediate retire" path.
