@@ -440,7 +440,9 @@ async def test_monthly_net_movements(test_engine):
             session, account.id, "withdrawal", Decimal("200"),
             posted_at=datetime(2026, 5, 20, tzinfo=UTC),
         )
-        # June: +500 deposit; EXTERNAL_CREDIT excluded (mirrors balance formula)
+        # June: +500 deposit, +999 EXTERNAL_CREDIT (loan payout), -99
+        # EXTERNAL_DEBIT (repayment from savings) => +1400 — same definition as
+        # get_balance, so the series reconciles with per-account balances.
         await _insert_txn(
             session, account.id, "deposit", Decimal("500"),
             posted_at=datetime(2026, 6, 5, tzinfo=UTC),
@@ -449,12 +451,16 @@ async def test_monthly_net_movements(test_engine):
             session, account.id, "EXTERNAL_CREDIT", Decimal("999"),
             posted_at=datetime(2026, 6, 6, tzinfo=UTC),
         )
+        await _insert_txn(
+            session, account.id, "EXTERNAL_DEBIT", Decimal("99"),
+            posted_at=datetime(2026, 6, 7, tzinfo=UTC),
+        )
         await session.commit()
 
         movements = await SavingsService(session).monthly_net_movements(
             since=datetime(2026, 5, 1, tzinfo=UTC)
         )
-        assert movements == {"2026-05": Decimal("800"), "2026-06": Decimal("500")}
+        assert movements == {"2026-05": Decimal("800"), "2026-06": Decimal("1400")}
     finally:
         await session.close()
         await _cleanup(test_engine)
@@ -469,13 +475,14 @@ async def test_total_balance_all_accounts(test_engine):
         await _insert_txn(session, account.id, "deposit", Decimal("1000"))
         await _insert_txn(session, account.id, "SYSTEM_CREDIT", Decimal("500"))
         await _insert_txn(session, account.id, "withdrawal", Decimal("200"))
-        # EXTERNAL_CREDIT is NOT counted by get_balance, so it must NOT be
-        # counted here either (consistency with per-account balances).
+        # EXTERNAL_* rows (credit-module movements) count exactly as they do
+        # in get_balance, so the total equals the sum of per-account balances.
         await _insert_txn(session, account.id, "EXTERNAL_CREDIT", Decimal("999"))
+        await _insert_txn(session, account.id, "EXTERNAL_DEBIT", Decimal("99"))
         await session.commit()
 
         total = await SavingsService(session).total_balance_all_accounts()
-        assert total == Decimal("1300")  # 1000 + 500 - 200
+        assert total == Decimal("2200")  # 1000 + 500 - 200 + 999 - 99
     finally:
         await session.close()
         await _cleanup(test_engine)

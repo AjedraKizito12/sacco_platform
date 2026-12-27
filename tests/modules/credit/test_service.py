@@ -2433,3 +2433,330 @@ async def test_reconciliation_skips_closed_loans(test_engine):
     assert drifted == 0, "Closed loan should not be checked"
 
     await _cleanup(test_engine)
+
+
+# ── Disbursement into member savings ──────────────────────────────────────────
+
+
+async def _make_member_with_savings(
+    engine: AsyncEngine, accounts: dict, n_accounts: int = 1
+) -> tuple[uuid.UUID, list[uuid.UUID]]:
+    """Register a member and open ``n_accounts`` savings accounts for them."""
+    from app.modules.members.service import MemberService
+    from app.modules.savings.service import SavingsService
+
+    session = await _new_session(engine)
+    try:
+        member = await MemberService(session).register_member(
+            full_name="Payout Member",
+            date_of_birth=date(1990, 1, 1),
+            gender="female",
+            created_by=accounts["actor"],
+        )
+        svc = SavingsService(session)
+        ids = []
+        for i in range(n_accounts):
+            # One account per member per product, so extra accounts need extra products.
+            product_id = accounts["savings_product_id"]
+            if i > 0:
+                product_id = (await svc.create_product(
+                    name=f"Extra Savings {uuid.uuid4().hex[:6]}",
+                    interest_rate=Decimal("5"),
+                    liability_account_id=accounts["savings_liability_id"],
+                )).id
+            acct = await svc.open_account(member_id=member.id, savings_product_id=product_id)
+            ids.append(acct.id)
+        await session.commit()
+        return member.id, ids
+    finally:
+        await session.close()
+
+
+async def _approved_member_savings_app(
+    engine: AsyncEngine,
+    accounts: dict,
+    member_id: uuid.UUID,
+    disbursement_account_id: uuid.UUID | None,
+) -> LoanApplication:
+    product = await _make_product(
+        engine,
+        name=f"Savings payout {uuid.uuid4().hex[:6]}",
+        interest_method="reducing_balance",
+        gl_principal_receivable_code=accounts["principal_recv_code"],
+        gl_interest_receivable_code=accounts["interest_recv_code"],
+        gl_interest_income_code=accounts["interest_income_code"],
+        disbursement_destinations=["member_savings"],
+        required_approvals=1,
+    )
+    session = await _new_session(engine)
+    try:
+        application = await LoanApplicationService(session).submit(
+            loan_product_id=product.id,
+            member_id=member_id,
+            requested_amount=Decimal("120000"),
+            requested_term_periods=12,
+            disbursement_destination="member_savings",
+            disbursement_account_id=disbursement_account_id,
+            submitted_by=uuid.uuid4(),
+            idempotency_key=f"app-{uuid.uuid4()}",
+        )
+        await ApprovalService(session).approve(
+            request_id=application.approval_request_id, actor_user_id=uuid.uuid4()
+        )
+        await session.commit()
+        return application
+    finally:
+        await session.close()
+
+
+async def _disburse(engine: AsyncEngine, application_id: uuid.UUID, actor: uuid.UUID) -> Loan:
+    session = await _new_session(engine)
+    try:
+        loan = await LoanDisbursementService(session).disburse(
+            loan_application_id=application_id,
+            actor_id=actor,
+            idempotency_key=f"disb-{uuid.uuid4()}",
+        )
+        await session.commit()
+        return loan
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_disburse_member_savings_credits_the_members_only_account(test_engine):
+    """A member-submitted application (no account chosen) pays into the member's
+    single savings account: GL Dr receivable / Cr savings liability, plus an
+    EXTERNAL_CREDIT statement row, so the member's balance rises by the principal."""
+    from app.modules.savings.service import SavingsService
+
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        member_id, (savings_id,) = await _make_member_with_savings(test_engine, accounts)
+        application = await _approved_member_savings_app(test_engine, accounts, member_id, None)
+
+        loan = await _disburse(test_engine, application.id, accounts["actor"])
+
+        session = await _new_session(test_engine)
+        try:
+            assert loan.status == "disbursed"
+            assert loan.disbursement_account_id == savings_id
+            assert loan.gl_disbursement_account_id == accounts["savings_liability_id"]
+
+            lines = (await session.execute(
+                sa_select(JournalLine).where(JournalLine.sub_ledger_id == loan.id)
+            )).scalars().all()
+            by_account = {ln.account_id: ln for ln in lines}
+            assert by_account[accounts["principal_recv_id"]].debit_amount == Decimal("120000")
+            assert by_account[accounts["savings_liability_id"]].credit_amount == Decimal("120000")
+            assert all(ln.sub_ledger_type == "loan" for ln in lines)
+
+            txn = await session.scalar(
+                sa_select(SavingsTransaction).where(
+                    SavingsTransaction.savings_account_id == savings_id
+                )
+            )
+            assert txn is not None
+            assert txn.transaction_type == "EXTERNAL_CREDIT"
+            assert txn.amount == Decimal("120000")
+            assert txn.source_module == "credit"
+            assert txn.source_id == loan.id
+            assert txn.journal_entry_id == by_account[accounts["savings_liability_id"]].journal_entry_id
+
+            assert await SavingsService(session).get_balance(savings_id) == Decimal("120000")
+        finally:
+            await session.close()
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_disburse_member_savings_uses_the_chosen_account(test_engine):
+    """When the application names one of the member's accounts, that one is paid."""
+    from app.modules.savings.service import SavingsService
+
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        member_id, (first_id, second_id) = await _make_member_with_savings(
+            test_engine, accounts, n_accounts=2
+        )
+        application = await _approved_member_savings_app(
+            test_engine, accounts, member_id, second_id
+        )
+
+        loan = await _disburse(test_engine, application.id, accounts["actor"])
+
+        session = await _new_session(test_engine)
+        try:
+            assert loan.disbursement_account_id == second_id
+            svc = SavingsService(session)
+            assert await svc.get_balance(second_id) == Decimal("120000")
+            assert await svc.get_balance(first_id) == Decimal("0")
+        finally:
+            await session.close()
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_disburse_member_savings_rejects_another_members_account(test_engine):
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        member_id, _ = await _make_member_with_savings(test_engine, accounts)
+        _, (other_savings_id,) = await _make_member_with_savings(test_engine, accounts)
+        application = await _approved_member_savings_app(
+            test_engine, accounts, member_id, other_savings_id
+        )
+
+        with pytest.raises(ValueError, match="does not belong to the borrower"):
+            await _disburse(test_engine, application.id, accounts["actor"])
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_disburse_member_savings_without_an_account_raises(test_engine):
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        member_id, _ = await _make_member_with_savings(test_engine, accounts, n_accounts=0)
+        application = await _approved_member_savings_app(test_engine, accounts, member_id, None)
+
+        with pytest.raises(ValueError, match="has no savings account"):
+            await _disburse(test_engine, application.id, accounts["actor"])
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_disburse_member_savings_ambiguous_account_raises(test_engine):
+    """Two accounts and none chosen: refuse rather than guess."""
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        member_id, _ = await _make_member_with_savings(test_engine, accounts, n_accounts=2)
+        application = await _approved_member_savings_app(test_engine, accounts, member_id, None)
+
+        with pytest.raises(ValueError, match="more than one savings account"):
+            await _disburse(test_engine, application.id, accounts["actor"])
+    finally:
+        await _cleanup(test_engine)
+
+
+# ── Repayment from member savings ─────────────────────────────────────────────
+
+
+async def _savings_funded_loan(engine: AsyncEngine, accounts: dict):
+    """Borrower with two savings accounts; the loan (120000) is paid into the
+    second, so the first stays empty. Returns (loan, empty_id, funded_id)."""
+    member_id, (empty_id, funded_id) = await _make_member_with_savings(
+        engine, accounts, n_accounts=2
+    )
+    application = await _approved_member_savings_app(engine, accounts, member_id, funded_id)
+    loan = await _disburse(engine, application.id, accounts["actor"])
+    return loan, empty_id, funded_id
+
+
+async def _repay(engine, loan_id, amount, payment_account_id, savings_account_id):
+    session = await _new_session(engine)
+    try:
+        repayment = await LoanRepaymentService(session).apply_repayment(
+            loan_id=loan_id,
+            amount=Decimal(amount),
+            payment_account_id=payment_account_id,
+            posted_by=uuid.uuid4(),
+            idempotency_key=f"rpy-{uuid.uuid4()}",
+            savings_account_id=savings_account_id,
+        )
+        await session.commit()
+        return repayment
+    finally:
+        await session.close()
+
+
+@pytest.mark.asyncio
+async def test_repay_from_savings_debits_balance_and_liability(test_engine):
+    from app.modules.savings.service import SavingsService
+
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        loan, _, funded_id = await _savings_funded_loan(test_engine, accounts)
+
+        await _repay(test_engine, loan.id, "20000", accounts["savings_liability_id"], funded_id)
+
+        session = await _new_session(test_engine)
+        try:
+            assert await SavingsService(session).get_balance(funded_id) == Decimal("100000")
+            refreshed = await session.get(Loan, loan.id)
+            assert refreshed.outstanding_principal == Decimal("100000")
+        finally:
+            await session.close()
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_repay_from_savings_insufficient_available_balance_raises(test_engine):
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        loan, empty_id, _ = await _savings_funded_loan(test_engine, accounts)
+
+        with pytest.raises(ValueError, match="Insufficient available balance"):
+            await _repay(test_engine, loan.id, "1000", accounts["savings_liability_id"], empty_id)
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_repay_from_savings_requires_the_savings_liability_gl(test_engine):
+    """The GL debit must hit the savings product's liability account, not e.g.
+    cash, or the ledger and the member's statement disagree."""
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        loan, _, funded_id = await _savings_funded_loan(test_engine, accounts)
+
+        with pytest.raises(ValueError, match="liability account"):
+            await _repay(test_engine, loan.id, "20000", accounts["cash_account_id"], funded_id)
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_repay_from_another_members_savings_raises(test_engine):
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        loan, _, _ = await _savings_funded_loan(test_engine, accounts)
+        _, (stranger_id,) = await _make_member_with_savings(test_engine, accounts)
+
+        with pytest.raises(ValueError, match="does not belong to the borrower"):
+            await _repay(
+                test_engine, loan.id, "1000", accounts["savings_liability_id"], stranger_id
+            )
+    finally:
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_repay_from_savings_overpayment_raises(test_engine):
+    """Overpayments are not posted to the GL, so taking them from savings would
+    debit the member's statement without a matching ledger entry."""
+    try:
+        accounts = await _setup_disbursement_accounts(test_engine)
+        loan, _, funded_id = await _savings_funded_loan(test_engine, accounts)
+        session = await _new_session(test_engine)
+        try:  # extra money in the account so only the overpayment rule can fire
+            from app.modules.savings.service import SavingsService
+
+            await SavingsService(session).deposit(
+                savings_account_id=funded_id, amount=Decimal("50000"),
+                payment_account_id=accounts["cash_account_id"], posted_by=uuid.uuid4(),
+                idempotency_key=f"dep-{uuid.uuid4()}",
+            )
+            await session.commit()
+        finally:
+            await session.close()
+
+        with pytest.raises(ValueError, match="exceeds the amount owed"):
+            await _repay(
+                test_engine, loan.id, "130000", accounts["savings_liability_id"], funded_id
+            )
+    finally:
+        await _cleanup(test_engine)

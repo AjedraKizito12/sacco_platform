@@ -114,17 +114,24 @@ class LoanDisbursementService:
             if loan_loss_acct:
                 loan_loss_id = loan_loss_acct.id
 
-        # Resolve disbursement account ID.
+        # Resolve the account credited by the disbursement.
+        # - cash / internal_gl: disbursement_account_id IS the GL account.
+        # - member_savings: disbursement_account_id is the member's savings
+        #   account (or NULL → their only account); the GL credit goes to that
+        #   savings product's liability account and a savings statement row is
+        #   written below, in this same transaction.
+        savings_account_id: uuid.UUID | None = None
         if application.disbursement_destination == "member_savings":
-            raise ValueError(
-                "member_savings disbursement requires a savings account — "
-                "not supported in this version"
+            savings_account_id, disbursement_account_id = (
+                await self._resolve_member_savings_account(application)
             )
-        if application.disbursement_account_id is None:
-            raise ValueError(
-                "disbursement_account_id is required for 'cash' and 'internal_gl' destinations"
-            )
-        disbursement_account_id = application.disbursement_account_id
+        else:
+            if application.disbursement_account_id is None:
+                raise ValueError(
+                    "disbursement_account_id is required for 'cash' and "
+                    "'internal_gl' destinations"
+                )
+            disbursement_account_id = application.disbursement_account_id
 
         # Step 4: Generate loan_reference from sequence.
         seq_val_result = await self._session.execute(
@@ -148,7 +155,7 @@ class LoanDisbursementService:
             term_periods=term_periods,
             repayment_allocation=product.repayment_allocation,
             disbursement_destination=application.disbursement_destination,
-            disbursement_account_id=application.disbursement_account_id,
+            disbursement_account_id=savings_account_id or application.disbursement_account_id,
             gl_principal_receivable_id=principal_recv.id,
             gl_interest_receivable_id=interest_recv.id,
             gl_interest_income_id=interest_income.id,
@@ -173,7 +180,7 @@ class LoanDisbursementService:
 
         # Step 7: Post disbursement GL entry (principal).
         ledger_svc = LedgerService(self._session)
-        await ledger_svc.post_journal_entry(
+        disbursement_entry = await ledger_svc.post_journal_entry(
             reference=f"LOAN-DISB-{loan.id}",
             description=f"Loan disbursement: {loan_reference}",
             posted_by=actor_id,
@@ -195,6 +202,20 @@ class LoanDisbursementService:
                 },
             ],
         )
+
+        # Step 7b: member_savings — the savings statement row for the GL credit.
+        if savings_account_id is not None:
+            from app.modules.savings.service import SavingsService  # noqa: PLC0415
+
+            await SavingsService(self._session).record_external_credit(
+                savings_account_id=savings_account_id,
+                amount=principal,
+                journal_entry_id=disbursement_entry.id,
+                source_module="credit",
+                source_id=loan.id,
+                narration=f"Loan disbursement: {loan_reference}",
+                idempotency_key=f"loan-disb-savings-{idempotency_key}",
+            )
 
         # Step 8: Write installments.
         first_due = schedule[0].due_date
@@ -267,3 +288,35 @@ class LoanDisbursementService:
             destination=application.disbursement_destination,
         )
         return loan
+
+    async def _resolve_member_savings_account(
+        self, application: LoanApplication
+    ) -> tuple[uuid.UUID, uuid.UUID]:
+        """Return (savings_account_id, savings liability GL account id).
+
+        Uses the application's chosen account when set (it must belong to the
+        borrower); otherwise the borrower's only savings account. Refuses to
+        guess when the member has none or several.
+        """
+        from app.modules.savings.service import SavingsService  # noqa: PLC0415
+
+        savings_svc = SavingsService(self._session)
+        if application.disbursement_account_id is not None:
+            account = await savings_svc.get_account(application.disbursement_account_id)
+            if account.member_id != application.member_id:
+                raise ValueError(
+                    f"Savings account '{account.id}' does not belong to the borrower"
+                )
+        else:
+            member_accounts = await savings_svc.list_accounts(member_id=application.member_id)
+            if not member_accounts:
+                raise ValueError(
+                    "Cannot disburse to member savings: the member has no savings account"
+                )
+            if len(member_accounts) > 1:
+                raise ValueError(
+                    "Cannot disburse to member savings: the member has more than one "
+                    "savings account and the application does not name one"
+                )
+            account = member_accounts[0]
+        return account.id, account.liability_account_id

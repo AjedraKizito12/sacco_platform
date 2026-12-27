@@ -29,6 +29,14 @@ class SystemDebitResult:
 
 _log = structlog.get_logger(__name__)
 
+# The single definition of which savings_transactions rows add to / subtract
+# from a balance. EXTERNAL_* rows are written by the credit module (loan payout
+# into savings, loan repayment from savings) and move the member's money just
+# like a deposit/withdrawal. Every balance query in this module uses these two
+# sets, matching the reporting statements' definition.
+_CREDIT_TYPES: tuple[str, ...] = ("deposit", "SYSTEM_CREDIT", "EXTERNAL_CREDIT")
+_DEBIT_TYPES: tuple[str, ...] = ("withdrawal", "SYSTEM_DEBIT", "EXTERNAL_DEBIT")
+
 
 class SavingsService:
     def __init__(self, session: AsyncSession) -> None:
@@ -140,29 +148,22 @@ class SavingsService:
     async def get_balance(self, savings_account_id: uuid.UUID) -> Decimal:
         """Derive balance from savings_transactions. Never stored.
 
-        balance = SUM(deposit amounts) - SUM(withdrawal amounts)
+        balance = SUM(credit-type amounts) - SUM(debit-type amounts), using
+        ``_CREDIT_TYPES`` / ``_DEBIT_TYPES``.
         """
         await self.get_account(savings_account_id)
-
-        from sqlalchemy import or_
 
         deposits = await self._session.scalar(
             select(func.coalesce(func.sum(SavingsTransaction.amount), Decimal("0"))).where(
                 SavingsTransaction.savings_account_id == savings_account_id,
-                or_(
-                    SavingsTransaction.transaction_type == "deposit",
-                    SavingsTransaction.transaction_type == "SYSTEM_CREDIT",
-                ),
+                SavingsTransaction.transaction_type.in_(_CREDIT_TYPES),
             )
         ) or Decimal("0")
 
         withdrawals = await self._session.scalar(
             select(func.coalesce(func.sum(SavingsTransaction.amount), Decimal("0"))).where(
                 SavingsTransaction.savings_account_id == savings_account_id,
-                or_(
-                    SavingsTransaction.transaction_type == "withdrawal",
-                    SavingsTransaction.transaction_type == "SYSTEM_DEBIT",
-                ),
+                SavingsTransaction.transaction_type.in_(_DEBIT_TYPES),
             )
         ) or Decimal("0")
 
@@ -172,24 +173,20 @@ class SavingsService:
         """Net savings balance across every account in the tenant.
 
         Read-only aggregate for the tenant dashboard. Uses the same
-        credit/debit transaction-type definition as ``get_balance`` so the
-        total equals the sum of the per-account balances shown elsewhere:
-        SUM(deposit + SYSTEM_CREDIT) - SUM(withdrawal + SYSTEM_DEBIT).
+        credit/debit transaction-type definition as ``get_balance``
+        (``_CREDIT_TYPES`` / ``_DEBIT_TYPES``) so the total equals the sum of
+        the per-account balances shown elsewhere.
         """
         from sqlalchemy import case
 
         signed = func.sum(
             case(
                 (
-                    SavingsTransaction.transaction_type.in_(
-                        ("deposit", "SYSTEM_CREDIT")
-                    ),
+                    SavingsTransaction.transaction_type.in_(_CREDIT_TYPES),
                     SavingsTransaction.amount,
                 ),
                 (
-                    SavingsTransaction.transaction_type.in_(
-                        ("withdrawal", "SYSTEM_DEBIT")
-                    ),
+                    SavingsTransaction.transaction_type.in_(_DEBIT_TYPES),
                     -SavingsTransaction.amount,
                 ),
                 else_=Decimal("0"),
@@ -206,8 +203,7 @@ class SavingsService:
         """Net savings movement per calendar month, keyed ``YYYY-MM``.
 
         Uses the same credit/debit definition as ``total_balance_all_accounts``
-        (deposit + SYSTEM_CREDIT credit; withdrawal + SYSTEM_DEBIT debit;
-        EXTERNAL_* excluded) so the running balance derived from these months
+        (``_CREDIT_TYPES`` / ``_DEBIT_TYPES``) so the running balance derived from these months
         reconciles with the dashboard's headline total. Only transactions with
         ``posted_at >= since`` are counted.
         """
@@ -219,11 +215,11 @@ class SavingsService:
         signed = func.sum(
             case(
                 (
-                    SavingsTransaction.transaction_type.in_(("deposit", "SYSTEM_CREDIT")),
+                    SavingsTransaction.transaction_type.in_(_CREDIT_TYPES),
                     SavingsTransaction.amount,
                 ),
                 (
-                    SavingsTransaction.transaction_type.in_(("withdrawal", "SYSTEM_DEBIT")),
+                    SavingsTransaction.transaction_type.in_(_DEBIT_TYPES),
                     -SavingsTransaction.amount,
                 ),
                 else_=Decimal("0"),

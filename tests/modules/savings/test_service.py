@@ -968,3 +968,52 @@ async def test_get_available_balance_subtracts_active_liens(test_engine: AsyncEn
     finally:
         await session.close()
         await _cleanup(test_engine)
+
+
+# ── External (credit-module) movements count toward balances ─────────────────
+
+
+async def test_external_credit_and_debit_move_balance_and_tenant_total(test_engine):
+    """Loan payouts (EXTERNAL_CREDIT) and repayments from savings (EXTERNAL_DEBIT)
+    change the member's money, so the derived balance and the tenant-wide total
+    must include them — the same definition the savings statement uses."""
+    cash_id, liability_id = await _setup_gl_accounts(test_engine)
+    product_id = await _setup_product(test_engine, liability_id)
+    account_id = await _setup_account(test_engine, product_id)
+    actor = uuid.uuid4()
+    session = await _new_session(test_engine)
+    try:
+        svc = SavingsService(session)
+        await svc.deposit(
+            savings_account_id=account_id, amount=Decimal("1000"),
+            payment_account_id=cash_id, posted_by=actor, idempotency_key="ext-bal-dep",
+        )
+        # The credit module posts its own GL entry first; reuse one for both rows.
+        entry = await LedgerService(session).post_journal_entry(
+            reference="EXT-BAL", description="loan movement", posted_by=actor,
+            idempotency_key="ext-bal-gl",
+            lines=[
+                {"account_id": cash_id, "debit_amount": Decimal("400"),
+                 "credit_amount": Decimal("0")},
+                {"account_id": liability_id, "debit_amount": Decimal("0"),
+                 "credit_amount": Decimal("400")},
+            ],
+        )
+        await svc.record_external_credit(
+            savings_account_id=account_id, amount=Decimal("400"),
+            journal_entry_id=entry.id, source_module="credit", source_id=uuid.uuid4(),
+            idempotency_key="ext-bal-cr",
+        )
+        await svc.record_external_debit(
+            savings_account_id=account_id, amount=Decimal("150"),
+            journal_entry_id=entry.id, source_module="credit", source_id=uuid.uuid4(),
+            idempotency_key="ext-bal-dr",
+        )
+        await session.commit()
+
+        assert await svc.get_balance(account_id) == Decimal("1250")
+        assert await svc.get_available_balance(account_id) == Decimal("1250")
+        assert await svc.total_balance_all_accounts() == Decimal("1250")
+    finally:
+        await session.close()
+        await _cleanup(test_engine)

@@ -95,6 +95,16 @@ class LoanRepaymentService:
         # Total actually applied to loan (excluding overpayment)
         total_applied = interest_applied + principal_applied + penalties_applied
 
+        # ── Step 4b: Repayment from member savings — validate before posting ──
+        if savings_account_id is not None:
+            await self._validate_savings_source(
+                loan=loan,
+                amount=amount,
+                overpayment=overpayment,
+                payment_account_id=payment_account_id,
+                savings_account_id=savings_account_id,
+            )
+
         # ── Step 5: Post GL entry ─────────────────────────────────────────────
         # Only post GL for what was actually applied (not overpayment).
         # Dr payment_account (cash/bank) for the total applied.
@@ -268,6 +278,44 @@ class LoanRepaymentService:
             closed=is_closed,
         )
         return repayment
+
+    async def _validate_savings_source(
+        self,
+        *,
+        loan: Loan,
+        amount: Decimal,
+        overpayment: Decimal,
+        payment_account_id: uuid.UUID,
+        savings_account_id: uuid.UUID,
+    ) -> None:
+        """A repayment taken from savings must keep the GL and the member's
+        savings statement in step: the account is the borrower's, the GL debit
+        is that product's liability account, the lien-aware available balance
+        covers it, and nothing is left over as an (unposted) overpayment."""
+        from app.modules.savings.service import SavingsService  # noqa: PLC0415
+
+        savings_svc = SavingsService(self._session)
+        account = await savings_svc.get_account(savings_account_id)
+        if account.member_id != loan.member_id:
+            raise ValueError(
+                f"Savings account '{savings_account_id}' does not belong to the borrower"
+            )
+        if payment_account_id != account.liability_account_id:
+            raise ValueError(
+                "A repayment from savings must debit the savings product's "
+                "liability account"
+            )
+        if overpayment > Decimal("0"):
+            raise ValueError(
+                f"Repayment from savings of {amount} exceeds the amount owed "
+                f"by {overpayment}"
+            )
+        available = await savings_svc.get_available_balance(savings_account_id)
+        if amount > available:
+            raise ValueError(
+                f"Insufficient available balance in savings account "
+                f"'{savings_account_id}': {available} < {amount}"
+            )
 
     async def _update_installments(
         self,
