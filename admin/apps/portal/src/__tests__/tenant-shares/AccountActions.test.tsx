@@ -1,5 +1,5 @@
 // admin/apps/portal/src/__tests__/tenant-shares/AccountActions.test.tsx
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,5 +77,30 @@ describe("AccountActions", () => {
       "a1",
       expect.objectContaining({ quantity: "3", payment_account_id: GL_ID }),
     );
+  });
+
+  it.each([
+    ["Purchase", purchase, /post purchase/i],
+    ["Redeem", redeem, /request redemption/i],
+  ])("%s: a second transaction after a success gets its own key", async (open, mock, submit) => {
+    mock.mockResolvedValue({ data: { id: "t1" }, error: undefined });
+    renderActions();
+    for (const quantity of ["1", "2"]) {
+      await userEvent.click(screen.getByRole("button", { name: open }));
+      await userEvent.type(screen.getByLabelText(/quantity/i), quantity);
+      await userEvent.click(screen.getByLabelText(/cash \/ payment gl account/i));
+      await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
+      await userEvent.click(screen.getByRole("button", { name: submit }));
+      if (open === "Redeem") {
+        await userEvent.click(await screen.findByRole("button", { name: /create approval request/i }));
+      }
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+    expect(mock).toHaveBeenCalledTimes(2);
+    const keys = mock.mock.calls.map(
+      (c) => (c[1] as { idempotency_key: string }).idempotency_key,
+    );
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
   });
 });

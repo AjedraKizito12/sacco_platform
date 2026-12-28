@@ -1,5 +1,5 @@
 // admin/apps/portal/src/__tests__/tenant-credit/RecordRepaymentButton.test.tsx
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -55,5 +55,24 @@ describe("RecordRepaymentButton", () => {
       "l1",
       expect.objectContaining({ amount: "95000", payment_account_id: GL }),
     );
+  });
+
+  it("gives a second repayment its own key", async () => {
+    recordRepayment.mockResolvedValue({ data: { id: "r1" }, error: undefined });
+    renderButton();
+    for (const amount of ["1000", "2000"]) {
+      await userEvent.click(screen.getByRole("button", { name: /record repayment/i }));
+      await userEvent.type(screen.getByLabelText(/amount/i), amount);
+      await userEvent.click(screen.getByLabelText(/payment.*account/i));
+      await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
+      await userEvent.click(screen.getByRole("button", { name: /post repayment/i }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+    expect(recordRepayment).toHaveBeenCalledTimes(2);
+    const keys = recordRepayment.mock.calls.map(
+      (c) => (c[1] as { idempotency_key: string }).idempotency_key,
+    );
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
   });
 });

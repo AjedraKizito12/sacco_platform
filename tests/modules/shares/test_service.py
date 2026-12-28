@@ -566,3 +566,42 @@ async def test_list_accounts_returns_holdings_and_filters_by_member(test_engine)
     finally:
         await session.close()
         await _cleanup(test_engine)
+
+
+async def test_reused_key_with_other_details_is_refused(test_engine):
+    from app.core.idempotency import IdempotencyConflict
+
+    cash_id, equity_id = await _setup_gl_accounts(test_engine)
+    product_id = await _setup_product(test_engine, equity_id)
+    account_id = await _setup_account(test_engine, product_id)
+    session = await _new_session(test_engine)
+    try:
+        svc = ShareService(session)
+
+        async def buy(quantity: int, payment: uuid.UUID) -> uuid.UUID:
+            txn = await svc.purchase_shares(
+                share_account_id=account_id, quantity=quantity, payment_account_id=payment,
+                posted_by=uuid.uuid4(), idempotency_key="conflict-buy",
+            )
+            return txn.id
+
+        async def redeem(quantity: int) -> uuid.UUID:
+            return await svc.submit_redemption(
+                share_account_id=account_id, quantity=quantity, payment_account_id=cash_id,
+                submitted_by=uuid.uuid4(), idempotency_key="conflict-redeem",
+            )
+
+        assert await buy(5, cash_id) == await buy(5, cash_id)
+        with pytest.raises(IdempotencyConflict):
+            await buy(6, cash_id)
+        with pytest.raises(IdempotencyConflict):
+            await buy(5, equity_id)
+        assert await redeem(1) == await redeem(1)
+        with pytest.raises(IdempotencyConflict):
+            await redeem(2)
+        held, _ = await svc.get_balance(account_id)
+        assert held == 5
+    finally:
+        await session.rollback()
+        await session.close()
+        await _cleanup(test_engine)

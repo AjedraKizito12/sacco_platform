@@ -11,6 +11,7 @@ from sqlalchemy import select
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.idempotency import ensure_same_request
 from app.modules.fees.models import FeeAssessment, FeeCollection, FeeType
 
 _log = structlog.get_logger(__name__)
@@ -241,10 +242,20 @@ class FeeCollectionService:
         contra_account_id: uuid.UUID,
     ) -> FeeCollection:
         """Manual collection (cash or journal_voucher). Called from API."""
+        from app.modules.ledger.models import ChartOfAccount
+        from app.modules.ledger.service import LedgerService
+
         existing = await self._session.scalar(
             select(FeeCollection).where(FeeCollection.idempotency_key == idempotency_key)
         )
         if existing is not None:
+            debit = await LedgerService(self._session).get_debit_line(existing.journal_entry_id)
+            ensure_same_request(
+                (existing.fee_assessment_id, assessment_id),
+                (existing.amount, amount),
+                (existing.method, method),
+                (debit.account_id, contra_account_id),
+            )
             return existing
 
         assessment_svc = FeeAssessmentService(self._session)
@@ -256,9 +267,6 @@ class FeeCollectionService:
             )
 
         # Resolve receivable account.
-        from app.modules.ledger.models import ChartOfAccount
-        from app.modules.ledger.service import LedgerService
-
         ft = await self._session.get(FeeType, assessment.fee_type_id)
         if ft is None:
             raise ValueError(f"FeeType for assessment '{assessment_id}' not found")

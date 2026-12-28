@@ -292,6 +292,15 @@ X. Long forms (loan applications, member onboarding) wire
 - All tenant model tables declare NO schema; resolved at runtime via search_path.
 - Platform tables: __table_args__ = {"schema": "platform"}.
 - Idempotency keys on any operation that could be retried.
+- A reused idempotency key must repeat the original request. Money services compare
+  the recorded details with `ensure_same_request` (`app/core/idempotency.py`) and
+  raise `IdempotencyConflict` (409, `code: "idempotency_conflict"`) when they differ;
+  never return the old result for a different amount or account.
+- Portal forms that post money get their key from `useIdempotencyKey`
+  (`admin/apps/portal/src/lib/idempotency.ts`): keep it while the outcome is
+  unknown, renew it after a success or a conflict, and report failures with
+  `toastPostError`. A key held in `useState` for the life of the page makes the
+  second transaction look posted when it was not.
 
 ## What NOT to do
 - Do not introduce ORMs other than SQLAlchemy.

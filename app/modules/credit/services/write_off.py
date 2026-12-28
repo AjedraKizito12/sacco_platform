@@ -12,6 +12,7 @@ from sqlalchemy import select
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.idempotency import ensure_same_request
 from app.core.outbox.publisher import EventPublisher
 from app.modules.credit.models import Loan, LoanProduct
 from app.modules.ledger.models import ChartOfAccount, JournalEntry
@@ -54,6 +55,8 @@ class LoanWriteOffService:
             select(JournalEntry).where(JournalEntry.idempotency_key == idem_key)
         )
         if existing_entry is not None:
+            debit = await LedgerService(self._session).get_debit_line(existing_entry.id)
+            ensure_same_request((debit.sub_ledger_id, loan_id), (debit.debit_amount, amount))
             _log.info("credit.write_off.idempotent_hit", idempotency_key=idempotency_key)
             return {
                 "direct": True,
@@ -228,6 +231,8 @@ class LoanWriteOffService:
             select(JournalEntry).where(JournalEntry.idempotency_key == idem_key)
         )
         if existing_entry is not None:
+            debit = await LedgerService(self._session).get_debit_line(existing_entry.id)
+            ensure_same_request((debit.sub_ledger_id, loan_id), (debit.debit_amount, amount))
             _log.info("credit.recover.idempotent_hit", idempotency_key=idempotency_key)
             return {"journal_entry_id": existing_entry.id}
 

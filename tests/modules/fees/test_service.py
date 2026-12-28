@@ -5,6 +5,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -335,5 +336,39 @@ async def test_auto_collect_no_savings_account_leaves_assessed(test_engine):
 
         assert assessment.status == "assessed"
     finally:
+        await session.close()
+        await _cleanup(test_engine)
+
+
+async def test_collect_key_reused_with_other_details_is_refused(test_engine):
+    from app.core.idempotency import IdempotencyConflict
+    from app.modules.fees.service import FeeAssessmentService, FeeCollectionService
+
+    gl = await _setup_gl(test_engine)
+    fee_type_id = await _setup_fee_type(test_engine)
+    member_id = await _setup_member(test_engine)
+    session = await _new_session(test_engine)
+    try:
+        assessment = await FeeAssessmentService(session).assess(
+            fee_type=await session.get(FeeType, fee_type_id), target_type="member",
+            target_id=member_id, period_start=date(2026, 1, 1), period_end=None,
+            triggered_by_event_id=None, actor=uuid.uuid4(), idempotency_key="conflict-assess",
+        )
+
+        async def collect(amount: str, contra: uuid.UUID) -> uuid.UUID:
+            row = await FeeCollectionService(session).collect(
+                assessment_id=assessment.id, amount=Decimal(amount), method="cash",
+                collected_by=uuid.uuid4(), idempotency_key="conflict-collect",
+                contra_account_id=contra,
+            )
+            return row.id
+
+        assert await collect("1000", gl["cash"]) == await collect("1000", gl["cash"])
+        with pytest.raises(IdempotencyConflict):
+            await collect("2000", gl["cash"])
+        with pytest.raises(IdempotencyConflict):
+            await collect("1000", gl["savings_liab"])
+    finally:
+        await session.rollback()
         await session.close()
         await _cleanup(test_engine)

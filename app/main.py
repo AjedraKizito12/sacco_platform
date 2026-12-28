@@ -15,6 +15,7 @@ from redis.asyncio import Redis
 
 from app.core.config import get_settings
 from app.core.db import engine
+from app.core.idempotency import IdempotencyConflict
 from app.core.notifications.api import (
     member_self_router as notifications_member_router,
 )
@@ -251,6 +252,14 @@ app.include_router(
     key_mgmt_router,
     dependencies=[Depends(get_current_superuser)],
 )
+
+
+@app.exception_handler(IdempotencyConflict)
+async def idempotency_conflict_handler(
+    _request: Request, exc: IdempotencyConflict
+) -> JSONResponse:
+    # `code` lets the portal tell this apart from other 409s.
+    return JSONResponse(status_code=409, content={"detail": str(exc), "code": exc.code})
 
 
 @app.exception_handler(Exception)

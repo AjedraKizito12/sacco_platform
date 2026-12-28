@@ -27,7 +27,7 @@ import {
   type WithdrawInput,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
-import { apiErrorMessage } from "@/lib/api-error";
+import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
 
 export interface GlAccountOption {
   id: string;
@@ -51,9 +51,8 @@ export function AccountActions({
   const [withdrawConfirm, setWithdrawConfirm] = useState(false);
   const [pendingWithdraw, setPendingWithdraw] = useState<WithdrawInput | null>(null);
 
-  // Fresh idempotency keys per form instance; persist across confirm retries.
-  const [depositKey] = useState(() => crypto.randomUUID());
-  const [withdrawKey] = useState(() => crypto.randomUUID());
+  const [depositKey, renewDepositKey] = useIdempotencyKey();
+  const [withdrawKey, renewWithdrawKey] = useIdempotencyKey();
 
   const depositForm = useForm<DepositInput>({
     resolver: zodResolver(depositSchema),
@@ -63,6 +62,20 @@ export function AccountActions({
     resolver: zodResolver(withdrawSchema),
     defaultValues: { amount: "", payment_account_id: "", idempotency_key: withdrawKey, narration: "" },
   });
+
+  // The transaction is settled: close the form and give the next one a new key.
+  const finishDeposit = () => {
+    setDepositOpen(false);
+    depositForm.reset({ amount: "", payment_account_id: "", idempotency_key: renewDepositKey(), narration: "" });
+    router.refresh();
+  };
+  const finishWithdraw = () => {
+    setWithdrawConfirm(false);
+    setWithdrawOpen(false);
+    setPendingWithdraw(null);
+    withdrawForm.reset({ amount: "", payment_account_id: "", idempotency_key: renewWithdrawKey(), narration: "" });
+    router.refresh();
+  };
 
   const depositMutation = useTypedMutation<unknown, DepositInput>(
     async (vars) => {
@@ -78,14 +91,10 @@ export function AccountActions({
     {
       onSuccess: () => {
         toast.success("Deposit posted");
-        setDepositOpen(false);
-        depositForm.reset({ amount: "", payment_account_id: "", idempotency_key: depositKey, narration: "" });
-        router.refresh();
+        finishDeposit();
       },
       onError: (error) => {
-        toast.error("The deposit was not posted", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The deposit was not posted", onConflict: finishDeposit });
       },
     },
   );
@@ -104,16 +113,10 @@ export function AccountActions({
     {
       onSuccess: () => {
         toast.success("Withdrawal requested — pending approval");
-        setWithdrawConfirm(false);
-        setWithdrawOpen(false);
-        setPendingWithdraw(null);
-        withdrawForm.reset({ amount: "", payment_account_id: "", idempotency_key: withdrawKey, narration: "" });
-        router.refresh();
+        finishWithdraw();
       },
       onError: (error) => {
-        toast.error("The withdrawal was not requested", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The withdrawal was not requested", onConflict: finishWithdraw });
       },
     },
   );

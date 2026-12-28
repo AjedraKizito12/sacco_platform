@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.idempotency import ensure_same_request
 from app.platform_.billing.exceptions import (
     OverpaymentRejected,
     PaymentConflict,
@@ -28,6 +29,21 @@ from app.platform_.billing.exceptions import (
 from app.platform_.billing.models import Invoice, Payment
 
 _log = structlog.get_logger(__name__)
+
+
+def _ensure_same_payment(
+    existing: Payment,
+    invoice_id: uuid.UUID,
+    amount: Decimal,
+    currency: str,
+    payment_method: str,
+) -> None:
+    ensure_same_request(
+        (existing.invoice_id, invoice_id),
+        (existing.amount, amount),
+        (existing.currency, currency),
+        (existing.payment_method, payment_method),
+    )
 
 
 class PaymentService:
@@ -72,6 +88,7 @@ class PaymentService:
         # Idempotency: check before insert.
         existing = await self.get_by_idempotency_key(idempotency_key)
         if existing is not None:
+            _ensure_same_payment(existing, invoice_id, amount, currency, payment_method)
             return existing
 
         invoice = cast(
@@ -107,6 +124,7 @@ class PaymentService:
             existing = await self.get_by_idempotency_key(idempotency_key)
             if existing is None:  # pragma: no cover — defensive
                 raise
+            _ensure_same_payment(existing, invoice_id, amount, currency, payment_method)
             return existing
 
         _log.info(

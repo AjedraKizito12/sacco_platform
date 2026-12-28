@@ -31,7 +31,7 @@ import {
   type WriteOffOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
-import { apiErrorMessage } from "@/lib/api-error";
+import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
 
 export interface GlAccountOption {
   id: string;
@@ -57,9 +57,9 @@ export function LoanWorkoutActions({
   const [restructureOpen, setRestructureOpen] = useState(false);
   const [recoverOpen, setRecoverOpen] = useState(false);
 
-  const [writeOffKey] = useState(() => crypto.randomUUID());
-  const [restructureKey] = useState(() => crypto.randomUUID());
-  const [recoverKey] = useState(() => crypto.randomUUID());
+  const [writeOffKey, renewWriteOffKey] = useIdempotencyKey();
+  const [restructureKey, renewRestructureKey] = useIdempotencyKey();
+  const [recoverKey, renewRecoverKey] = useIdempotencyKey();
 
   const writeOffForm = useForm<LoanWriteOffInput>({
     resolver: zodResolver(loanWriteOffSchema),
@@ -73,6 +73,23 @@ export function LoanWorkoutActions({
     resolver: zodResolver(loanRecoverySchema),
     defaultValues: { amount: "", reason: "", idempotency_key: recoverKey },
   });
+
+  // Settled: close the form and give the next one a new key.
+  const finishWriteOff = () => {
+    setWriteOffOpen(false);
+    writeOffForm.reset({ amount: "", reason: "", loan_loss_account_code: "", idempotency_key: renewWriteOffKey() });
+    router.refresh();
+  };
+  const finishRestructure = () => {
+    setRestructureOpen(false);
+    restructureForm.reset({ restructuring_type: "term_extension", periods_added: "", reason: "", idempotency_key: renewRestructureKey() });
+    router.refresh();
+  };
+  const finishRecover = () => {
+    setRecoverOpen(false);
+    recoverForm.reset({ amount: "", reason: "", idempotency_key: renewRecoverKey() });
+    router.refresh();
+  };
 
   const writeOffMutation = useTypedMutation<WriteOffOut, LoanWriteOffInput>(
     async (vars) => {
@@ -89,13 +106,10 @@ export function LoanWorkoutActions({
         toast.success(
           data.direct ? "Loan written off" : "Write-off requested — pending approval (2 required)",
         );
-        setWriteOffOpen(false);
-        router.refresh();
+        finishWriteOff();
       },
       onError: (error) => {
-        toast.error("The write-off failed", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The write-off failed", onConflict: finishWriteOff });
       },
     },
   );
@@ -111,13 +125,10 @@ export function LoanWorkoutActions({
     {
       onSuccess: () => {
         toast.success("Restructuring requested — pending approval (2 required)");
-        setRestructureOpen(false);
-        router.refresh();
+        finishRestructure();
       },
       onError: (error) => {
-        toast.error("The restructuring failed", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The restructuring failed", onConflict: finishRestructure });
       },
     },
   );
@@ -133,13 +144,10 @@ export function LoanWorkoutActions({
     {
       onSuccess: () => {
         toast.success("Recovery posted");
-        setRecoverOpen(false);
-        router.refresh();
+        finishRecover();
       },
       onError: (error) => {
-        toast.error("The recovery failed", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The recovery failed", onConflict: finishRecover });
       },
     },
   );

@@ -216,6 +216,20 @@ class LedgerService:
         )
         return request.id
 
+    async def get_debit_line(self, entry_id: uuid.UUID) -> JournalLine:
+        """The debit side of an entry that has exactly one debit line.
+
+        Lets other modules check a repeated request against what was posted.
+        """
+        return (
+            await self._session.scalars(
+                select(JournalLine).where(
+                    JournalLine.journal_entry_id == entry_id,
+                    JournalLine.debit_amount > 0,
+                )
+            )
+        ).one()
+
     async def get_account_balance(self, account_id: uuid.UUID) -> Decimal:
         """Derive balance from journal_lines. Never stored — computed on demand.
 

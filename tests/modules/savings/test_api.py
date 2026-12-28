@@ -335,3 +335,63 @@ async def test_list_accounts_returns_200_and_filters(client):
     data = resp_a.json()
     assert len(data) == 1
     assert data[0]["member_id"] == member_a
+
+
+async def _setup_funded_account(client) -> tuple[str, str, str, dict[str, str]]:
+    """Returns (cash GL, second cash GL, account, the deposit body that funded it)."""
+    cash = await _create_gl_account(client, f"1-{uuid.uuid4().hex[:6]}", "Cash", "asset")
+    bank = await _create_gl_account(client, f"1-{uuid.uuid4().hex[:6]}", "Bank", "asset")
+    liability = await _create_gl_account(
+        client, f"2-{uuid.uuid4().hex[:6]}", "Member Savings", "liability"
+    )
+    product = await _create_product(client, liability)
+    account = await _open_account(client, product)
+    body = {
+        "amount": "5000.00",
+        "payment_account_id": cash,
+        "idempotency_key": f"dep-{uuid.uuid4()}",
+    }
+    resp = await client.post(f"/savings/accounts/{account}/deposit", json=body, headers=HEADERS)
+    assert resp.status_code == 201, resp.text
+    return cash, bank, account, body
+
+
+async def test_deposit_key_reused_with_other_details_is_refused(client):
+    _, bank, account, body = await _setup_funded_account(client)
+    url = f"/savings/accounts/{account}/deposit"
+
+    # An exact retry (also with an edited narration) is still answered normally.
+    retry = await client.post(url, json={**body, "narration": "again"}, headers=HEADERS)
+    assert retry.status_code == 201, retry.text
+
+    for change in ({"amount": "5001.00"}, {"payment_account_id": bank}):
+        resp = await client.post(url, json={**body, **change}, headers=HEADERS)
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["code"] == "idempotency_conflict"
+
+    # The key belongs to one account; it can't answer for another.
+    _, _, other, _ = await _setup_funded_account(client)
+    resp = await client.post(f"/savings/accounts/{other}/deposit", json=body, headers=HEADERS)
+    assert resp.status_code == 409, resp.text
+
+    account_now = await client.get(f"/savings/accounts/{account}", headers=HEADERS)
+    assert Decimal(account_now.json()["balance"]) == Decimal("5000")
+
+
+async def test_withdrawal_key_reused_with_other_details_is_refused(client):
+    cash, bank, account, _ = await _setup_funded_account(client)
+    url = f"/savings/accounts/{account}/withdraw"
+    body = {
+        "amount": "1000.00",
+        "payment_account_id": cash,
+        "idempotency_key": f"wd-{uuid.uuid4()}",
+    }
+    first = await client.post(url, json=body, headers=HEADERS)
+    assert first.status_code == 202, first.text
+    retry = await client.post(url, json=body, headers=HEADERS)
+    assert retry.json() == first.json()
+
+    for change in ({"amount": "1500.00"}, {"payment_account_id": bank}):
+        resp = await client.post(url, json={**body, **change}, headers=HEADERS)
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["code"] == "idempotency_conflict"

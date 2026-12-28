@@ -1,5 +1,5 @@
 // admin/apps/portal/src/__tests__/tenant-savings/AccountActions.test.tsx
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,5 +77,85 @@ describe("AccountActions", () => {
       "a1",
       expect.objectContaining({ amount: "10000", payment_account_id: GL_ID }),
     );
+  });
+
+  async function fillAndSubmit(kind: "Deposit" | "Withdraw", amount: string) {
+    await userEvent.type(screen.getByLabelText(/amount/i), amount);
+    await userEvent.click(screen.getByLabelText(/cash \/ payment gl account/i));
+    await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
+    if (kind === "Deposit") {
+      await userEvent.click(screen.getByRole("button", { name: /post deposit/i }));
+    } else {
+      await userEvent.click(screen.getByRole("button", { name: /request withdrawal/i }));
+      await userEvent.click(await screen.findByRole("button", { name: /create approval request/i }));
+    }
+  }
+
+  const keyOf = (mock: typeof deposit, call: number) =>
+    (mock.mock.calls[call]?.[1] as { idempotency_key: string }).idempotency_key;
+
+  it.each([
+    ["Deposit" as const, deposit],
+    ["Withdraw" as const, withdraw],
+  ])("%s: a second transaction after a success gets its own key", async (kind, mock) => {
+    mock.mockResolvedValue({ data: { id: "t1" }, error: undefined });
+    renderActions();
+    for (const amount of ["1000", "2000"]) {
+      await userEvent.click(screen.getByRole("button", { name: kind }));
+      await fillAndSubmit(kind, amount);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+    expect(mock).toHaveBeenCalledTimes(2);
+    expect(keyOf(mock, 0)).toBeTruthy();
+    expect(keyOf(mock, 1)).not.toBe(keyOf(mock, 0));
+  });
+
+  it("keeps the key after an unclear failure, so a retry can't post twice", async () => {
+    deposit.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    deposit.mockResolvedValue({ data: { id: "t1" }, error: undefined });
+    renderActions();
+    await userEvent.click(screen.getByRole("button", { name: "Deposit" }));
+    await fillAndSubmit("Deposit", "1000");
+    expect(await screen.findByText(/couldn't confirm whether this was recorded/i)).toBeInTheDocument();
+    expect(screen.queryByText(/was not posted/i)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /post deposit/i }));
+    expect(await screen.findByText(/deposit posted/i)).toBeInTheDocument();
+    expect(keyOf(deposit, 1)).toBe(keyOf(deposit, 0));
+  });
+
+  it("closes the form and renews the key when an edited retry is refused", async () => {
+    deposit.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    deposit.mockResolvedValueOnce({
+      data: undefined,
+      error: { detail: "Already recorded", code: "idempotency_conflict" },
+    });
+    deposit.mockResolvedValue({ data: { id: "t2" }, error: undefined });
+    renderActions();
+    await userEvent.click(screen.getByRole("button", { name: "Deposit" }));
+    await fillAndSubmit("Deposit", "1000");
+    await screen.findByText(/couldn't confirm/i);
+    await userEvent.type(screen.getByLabelText(/amount/i), "5");
+    await userEvent.click(screen.getByRole("button", { name: /post deposit/i }));
+
+    expect(await screen.findByText(/earlier entry was already recorded/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(refresh).toHaveBeenCalled();
+    expect(deposit).toHaveBeenCalledTimes(2); // nothing is posted without the user
+
+    await userEvent.click(screen.getByRole("button", { name: "Deposit" }));
+    await fillAndSubmit("Deposit", "2000");
+    await waitFor(() => expect(deposit).toHaveBeenCalledTimes(3));
+    expect(keyOf(deposit, 1)).toBe(keyOf(deposit, 0));
+    expect(keyOf(deposit, 2)).not.toBe(keyOf(deposit, 0));
+  });
+
+  it("sends one request for a double click", async () => {
+    deposit.mockReturnValue(new Promise(() => {}));
+    renderActions();
+    await userEvent.click(screen.getByRole("button", { name: "Deposit" }));
+    await fillAndSubmit("Deposit", "1000");
+    await userEvent.click(screen.getByRole("button", { name: /post deposit/i }));
+    expect(deposit).toHaveBeenCalledTimes(1);
   });
 });

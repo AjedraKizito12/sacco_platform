@@ -30,6 +30,7 @@ import {
   type RecordPaymentInput,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
 import { apiErrorMessage } from "@/lib/api-error";
 
 export function InvoiceActions({
@@ -53,8 +54,7 @@ export function InvoiceActions({
 
   const invalidates = [queryKeys.billing.invoices(), queryKeys.billing.invoice(invoice.id)];
 
-  // Fresh idempotency key per form instance; persists across confirm retries.
-  const [idemKey] = useState(() => crypto.randomUUID());
+  const [idemKey, renewKey] = useIdempotencyKey();
   const payForm = useForm<RecordPaymentInput>({
     resolver: zodResolver(recordPaymentSchema),
     defaultValues: {
@@ -71,6 +71,22 @@ export function InvoiceActions({
     resolver: zodResolver(invoiceVoidSchema),
     defaultValues: { reason: "" },
   });
+
+  // The payment is settled: close the form and give the next one a new key.
+  const finishPayment = () => {
+    setPayConfirm(false);
+    setPayOpen(false);
+    setPendingPayment(null);
+    payForm.reset({
+      amount: "",
+      currency: invoice.currency,
+      payment_method: "bank_transfer",
+      external_reference: "",
+      notes: "",
+      idempotency_key: renewKey(),
+    });
+    router.refresh();
+  };
 
   const payMutation = useTypedMutation<unknown, RecordPaymentInput>(
     async (vars) => {
@@ -90,16 +106,10 @@ export function InvoiceActions({
         toast.success("Payment recorded", {
           description: "It will apply to the invoice once another platform user approves it.",
         });
-        setPayConfirm(false);
-        setPayOpen(false);
-        setPendingPayment(null);
-        payForm.reset();
-        router.refresh();
+        finishPayment();
       },
       onError: (error) => {
-        toast.error("The payment was not recorded", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The payment was not recorded", onConflict: finishPayment });
       },
     },
   );

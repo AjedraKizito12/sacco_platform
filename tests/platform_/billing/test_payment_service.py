@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
 )
 
+from app.core.idempotency import IdempotencyConflict
 from app.platform_.billing.exceptions import OverpaymentRejected, PaymentConflict
 from app.platform_.billing.models import (
     Invoice,
@@ -187,6 +188,19 @@ async def test_record_is_idempotent_on_same_key(factory) -> None:
             )
             await s.commit()
         assert a.id == b.id
+
+        # Same key, another amount: a different payment, so it is refused.
+        async with factory() as s:
+            await _set_platform(s)
+            with pytest.raises(IdempotencyConflict):
+                await PaymentService(s).record(
+                    invoice_id=invoice_id,
+                    amount=Decimal("60000"),
+                    currency="UGX",
+                    payment_method="cash",
+                    recorded_by=user.id,
+                    idempotency_key="key-bbbbb-001",
+                )
     finally:
         await _cleanup(factory)
 

@@ -27,7 +27,7 @@ import {
   type RedeemSharesInput,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
-import { apiErrorMessage } from "@/lib/api-error";
+import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
 
 export interface GlAccountOption {
   id: string;
@@ -51,9 +51,8 @@ export function AccountActions({
   const [redeemConfirm, setRedeemConfirm] = useState(false);
   const [pendingRedeem, setPendingRedeem] = useState<RedeemSharesInput | null>(null);
 
-  // Fresh idempotency keys per form instance; persist across confirm retries.
-  const [purchaseKey] = useState(() => crypto.randomUUID());
-  const [redeemKey] = useState(() => crypto.randomUUID());
+  const [purchaseKey, renewPurchaseKey] = useIdempotencyKey();
+  const [redeemKey, renewRedeemKey] = useIdempotencyKey();
 
   const purchaseForm = useForm<PurchaseSharesInput>({
     resolver: zodResolver(purchaseSharesSchema),
@@ -63,6 +62,20 @@ export function AccountActions({
     resolver: zodResolver(redeemSharesSchema),
     defaultValues: { quantity: "", payment_account_id: "", reason: "", idempotency_key: redeemKey },
   });
+
+  // The transaction is settled: close the form and give the next one a new key.
+  const finishPurchase = () => {
+    setPurchaseOpen(false);
+    purchaseForm.reset({ quantity: "", payment_account_id: "", idempotency_key: renewPurchaseKey() });
+    router.refresh();
+  };
+  const finishRedeem = () => {
+    setRedeemConfirm(false);
+    setRedeemOpen(false);
+    setPendingRedeem(null);
+    redeemForm.reset({ quantity: "", payment_account_id: "", reason: "", idempotency_key: renewRedeemKey() });
+    router.refresh();
+  };
 
   const purchaseMutation = useTypedMutation<unknown, PurchaseSharesInput>(
     async (vars) => {
@@ -78,14 +91,10 @@ export function AccountActions({
     {
       onSuccess: () => {
         toast.success("Shares purchased");
-        setPurchaseOpen(false);
-        purchaseForm.reset({ quantity: "", payment_account_id: "", idempotency_key: purchaseKey });
-        router.refresh();
+        finishPurchase();
       },
       onError: (error) => {
-        toast.error("The purchase was not posted", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The purchase was not posted", onConflict: finishPurchase });
       },
     },
   );
@@ -104,16 +113,10 @@ export function AccountActions({
     {
       onSuccess: () => {
         toast.success("Redemption requested — pending approval");
-        setRedeemConfirm(false);
-        setRedeemOpen(false);
-        setPendingRedeem(null);
-        redeemForm.reset({ quantity: "", payment_account_id: "", reason: "", idempotency_key: redeemKey });
-        router.refresh();
+        finishRedeem();
       },
       onError: (error) => {
-        toast.error("The redemption was not requested", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The redemption was not requested", onConflict: finishRedeem });
       },
     },
   );

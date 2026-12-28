@@ -97,4 +97,22 @@ describe("InvoiceActions", () => {
       "/api/billing/invoices/i1/pdf",
     );
   });
+
+  it("gives a second payment its own key", async () => {
+    recordPayment.mockResolvedValue({ data: { payment_id: "pay1" }, error: undefined });
+    renderActions(invoice({ status: "partial" }));
+    for (const amount of ["1000", "2000"]) {
+      await userEvent.click(screen.getByRole("button", { name: /record payment/i }));
+      await userEvent.type(screen.getByLabelText(/amount/i), amount);
+      await userEvent.click(screen.getByRole("button", { name: /^record$/i }));
+      await userEvent.click(await screen.findByRole("button", { name: /create approval request/i }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+    expect(recordPayment).toHaveBeenCalledTimes(2);
+    const keys = recordPayment.mock.calls.map(
+      (c) => (c[1] as { idempotency_key: string }).idempotency_key,
+    );
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
+  });
 });

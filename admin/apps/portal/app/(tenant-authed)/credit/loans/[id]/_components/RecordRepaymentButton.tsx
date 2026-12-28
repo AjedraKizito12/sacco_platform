@@ -25,7 +25,7 @@ import {
   type LoanRepaymentOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
-import { apiErrorMessage } from "@/lib/api-error";
+import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
 
 export interface GlAccountOption {
   id: string;
@@ -44,7 +44,7 @@ export function RecordRepaymentButton({
   const router = useRouter();
   const { resources } = useAuth();
   const [open, setOpen] = useState(false);
-  const [idemKey] = useState(() => crypto.randomUUID());
+  const [idemKey, renewKey] = useIdempotencyKey();
 
   const form = useForm<LoanRepaymentInput>({
     resolver: zodResolver(loanRepaymentSchema),
@@ -55,6 +55,13 @@ export function RecordRepaymentButton({
       idempotency_key: idemKey,
     },
   });
+
+  // The transaction is settled: close the form and give the next one a new key.
+  const finish = () => {
+    setOpen(false);
+    form.reset({ amount: "", payment_account_id: "", narration: "", idempotency_key: renewKey() });
+    router.refresh();
+  };
 
   const mutation = useTypedMutation<LoanRepaymentOut, LoanRepaymentInput>(
     async (vars) => {
@@ -70,14 +77,10 @@ export function RecordRepaymentButton({
     {
       onSuccess: () => {
         toast.success("Repayment recorded");
-        setOpen(false);
-        form.reset({ amount: "", payment_account_id: "", narration: "", idempotency_key: idemKey });
-        router.refresh();
+        finish();
       },
       onError: (error) => {
-        toast.error("The repayment was not recorded", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The repayment was not recorded", onConflict: finish });
       },
     },
   );

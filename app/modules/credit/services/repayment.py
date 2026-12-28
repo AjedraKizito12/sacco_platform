@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.idempotency import ensure_same_request
 from app.modules.credit.models import Loan, LoanInstallment, LoanRepayment
 
 _log = structlog.get_logger(__name__)
@@ -58,6 +59,11 @@ class LoanRepaymentService:
             select(LoanRepayment).where(LoanRepayment.idempotency_key == idempotency_key)
         )
         if existing is not None:
+            ensure_same_request(
+                (existing.loan_id, loan_id),
+                (existing.amount, amount),
+                (existing.payment_account_id, payment_account_id),
+            )
             _log.info("credit.repayment.idempotent_hit", idempotency_key=idempotency_key)
             return existing
 

@@ -1,6 +1,7 @@
 """Tests for LoanWriteOffService.recover()."""
 from __future__ import annotations
 
+import uuid
 from decimal import Decimal
 
 import pytest
@@ -234,5 +235,42 @@ async def test_recover_idempotent(test_engine: AsyncEngine) -> None:
         ).all()
         assert len(entries) == 1
     finally:
+        await session.close()
+        await _cleanup(test_engine)
+
+
+async def test_reused_key_with_other_details_is_refused(test_engine: AsyncEngine) -> None:
+    from app.core.idempotency import IdempotencyConflict
+    from app.modules.credit.services.repayment import LoanRepaymentService
+    from app.modules.credit.services.write_off import LoanWriteOffService
+
+    accounts = await _setup_disbursement_accounts(test_engine)
+    loan = await _make_written_off_loan(test_engine, accounts)
+    session = await _new_session(test_engine)
+    try:
+        async def recover(amount: str) -> uuid.UUID:
+            result = await LoanWriteOffService(session).recover(
+                loan_id=loan.id, amount=Decimal(amount), reason="cash received",
+                actor_id=accounts["actor"], idempotency_key="conflict-rec",
+            )
+            return result["journal_entry_id"]
+
+        async def repay(amount: str) -> uuid.UUID:
+            repayment = await LoanRepaymentService(session).apply_repayment(
+                loan_id=loan.id, amount=Decimal(amount),
+                payment_account_id=accounts["disbursement_account"],
+                posted_by=accounts["actor"], idempotency_key="conflict-rpy",
+            )
+            return repayment.id
+
+        assert await recover("50000") == await recover("50000")
+        with pytest.raises(IdempotencyConflict):
+            await recover("50001")
+        # Recovery reopened the loan, so it takes repayments again.
+        assert await repay("100") == await repay("100")
+        with pytest.raises(IdempotencyConflict):
+            await repay("200")
+    finally:
+        await session.rollback()
         await session.close()
         await _cleanup(test_engine)

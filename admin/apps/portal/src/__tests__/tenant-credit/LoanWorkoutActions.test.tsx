@@ -1,5 +1,5 @@
 // admin/apps/portal/src/__tests__/tenant-credit/LoanWorkoutActions.test.tsx
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -86,5 +86,27 @@ describe("LoanWorkoutActions", () => {
 
     expect(await screen.findByText(/recovery posted/i)).toBeInTheDocument();
     expect(recover).toHaveBeenCalledWith("l1", expect.objectContaining({ amount: "100000" }));
+  });
+
+  it.each([
+    ["disbursed", "Write off", writeOff, /post write-off/i, /amount/i],
+    ["disbursed", "Restructure", restructure, /request restructuring/i, /periods/i],
+    ["written_off", "Recover", recover, /post recovery/i, /amount/i],
+  ])("%s loan, %s: a second one gets its own key", async (status, open, mock, submit, field) => {
+    mock.mockResolvedValue({ data: { direct: true }, error: undefined });
+    renderActions(status);
+    for (const value of ["1", "2"]) {
+      await userEvent.click(screen.getByRole("button", { name: open }));
+      await userEvent.type(screen.getByLabelText(field), value);
+      await userEvent.type(screen.getByLabelText(/reason/i), "Agreed with the borrower at the branch");
+      await userEvent.click(screen.getByRole("button", { name: submit }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+    expect(mock).toHaveBeenCalledTimes(2);
+    const keys = mock.mock.calls.map(
+      (c) => (c[1] as { idempotency_key: string }).idempotency_key,
+    );
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
   });
 });

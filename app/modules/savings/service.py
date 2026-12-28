@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import structlog
 from sqlalchemy import func, select
 
+from app.core.idempotency import ensure_same_request
 from app.core.outbox.publisher import EventPublisher
 from app.modules.savings.models import SavingsAccount, SavingsProduct, SavingsTransaction
 
@@ -295,23 +296,32 @@ class SavingsService:
         """Deposit funds directly (no maker-checker). Posts a balanced GL entry.
 
         GL: DEBIT payment_account (cash/bank), CREDIT account.liability_account_id.
-        Idempotent: returns existing transaction if idempotency_key already used.
+        Idempotent: an exact repeat returns the existing transaction. The same key
+        with another account or amount raises IdempotencyConflict (the narration
+        is not compared: it doesn't change what was recorded).
         """
+        from app.modules.ledger.service import LedgerService
+
+        ledger_svc = LedgerService(self._session)
+        # Not filtered by account: the key is unique across all of them.
         existing = await self._session.scalar(
             select(SavingsTransaction).where(
-                SavingsTransaction.idempotency_key == idempotency_key,
-                SavingsTransaction.savings_account_id == savings_account_id,
+                SavingsTransaction.idempotency_key == idempotency_key
             )
         )
         if existing is not None:
+            debit = await ledger_svc.get_debit_line(existing.journal_entry_id)
+            ensure_same_request(
+                (existing.transaction_type, "deposit"),
+                (existing.savings_account_id, savings_account_id),
+                (existing.amount, amount),
+                (debit.account_id, payment_account_id),
+            )
             _log.info("savings.deposit.idempotent_hit", idempotency_key=idempotency_key)
             return existing
 
         account = await self.get_account(savings_account_id)
 
-        from app.modules.ledger.service import LedgerService
-
-        ledger_svc = LedgerService(self._session)
         entry = await ledger_svc.post_journal_entry(
             reference=f"SAV-DEP-{savings_account_id}",
             description=f"Savings deposit: {amount}",
@@ -377,7 +387,8 @@ class SavingsService:
 
         Validates that (current_balance - amount) >= account.minimum_balance.
         Returns the approval_request.id.
-        Idempotent: returns existing request.id if idempotency_key already used.
+        Idempotent: an exact repeat returns the existing request.id; the same key
+        with other details raises IdempotencyConflict.
         """
         account = await self.get_account(savings_account_id)
 
@@ -392,6 +403,12 @@ class SavingsService:
             )
         )
         if existing_req is not None:
+            recorded = existing_req.payload
+            ensure_same_request(
+                (recorded["savings_account_id"], str(savings_account_id)),
+                (Decimal(recorded["amount"]), amount),
+                (recorded["payment_account_id"], str(payment_account_id)),
+            )
             _log.info(
                 "savings.withdrawal.idempotent_hit", idempotency_key=idempotency_key
             )

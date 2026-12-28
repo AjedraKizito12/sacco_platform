@@ -9,6 +9,7 @@ import structlog
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.idempotency import ensure_same_request
 from app.modules.shares.models import MemberShareAccount, ShareProduct, ShareTransaction
 
 _log = structlog.get_logger(__name__)
@@ -228,14 +229,25 @@ class ShareService:
         """Buy shares directly (no maker-checker). Posts a balanced GL entry.
 
         GL: DEBIT payment_account (cash/bank), CREDIT share_capital_account (equity).
-        Idempotent: returns existing transaction if idempotency_key already used.
+        Idempotent: an exact repeat returns the existing transaction; the same key
+        with other details raises IdempotencyConflict.
         """
+        from app.modules.ledger.service import LedgerService
+
+        ledger_svc = LedgerService(self._session)
         existing = await self._session.scalar(
             select(ShareTransaction).where(
                 ShareTransaction.idempotency_key == idempotency_key
             )
         )
         if existing is not None:
+            debit = await ledger_svc.get_debit_line(existing.journal_entry_id)
+            ensure_same_request(
+                (existing.transaction_type, "purchase"),
+                (existing.share_account_id, share_account_id),
+                (existing.quantity, quantity),
+                (debit.account_id, payment_account_id),
+            )
             _log.info("shares.purchase.idempotent_hit", idempotency_key=idempotency_key)
             return existing
 
@@ -258,9 +270,6 @@ class ShareService:
 
         amount = Decimal(quantity) * product.par_value
 
-        from app.modules.ledger.service import LedgerService
-
-        ledger_svc = LedgerService(self._session)
         entry = await ledger_svc.post_journal_entry(
             reference=f"SHARES-{share_account_id}",
             description=f"Share purchase: {quantity} shares @ {product.par_value} each",
@@ -330,6 +339,12 @@ class ShareService:
             )
         )
         if existing_req is not None:
+            recorded = existing_req.payload
+            ensure_same_request(
+                (recorded["share_account_id"], str(share_account_id)),
+                (recorded["quantity"], quantity),
+                (recorded["payment_account_id"], str(payment_account_id)),
+            )
             _log.info(
                 "shares.redemption.idempotent_hit", idempotency_key=idempotency_key
             )

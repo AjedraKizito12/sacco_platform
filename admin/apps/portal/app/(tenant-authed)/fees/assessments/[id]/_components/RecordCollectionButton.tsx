@@ -24,7 +24,7 @@ import {
   type FeeCollectionOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
-import { apiErrorMessage } from "@/lib/api-error";
+import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
 
 export interface GlAccountOption {
   id: string;
@@ -47,7 +47,7 @@ export function RecordCollectionButton({
   const router = useRouter();
   const { resources } = useAuth();
   const [open, setOpen] = useState(false);
-  const [idemKey] = useState(() => crypto.randomUUID());
+  const [idemKey, renewKey] = useIdempotencyKey();
 
   const form = useForm<FeeCollectionInput>({
     resolver: zodResolver(feeCollectionSchema),
@@ -59,6 +59,19 @@ export function RecordCollectionButton({
       idempotency_key: idemKey,
     },
   });
+
+  // The transaction is settled: close the form and give the next one a new key.
+  const finish = () => {
+    setOpen(false);
+    form.reset({
+      fee_assessment_id: assessmentId,
+      amount: "",
+      method: "cash",
+      contra_account_id: "",
+      idempotency_key: renewKey(),
+    });
+    router.refresh();
+  };
 
   const mutation = useTypedMutation<FeeCollectionOut, FeeCollectionInput>(
     async (vars) => {
@@ -74,20 +87,10 @@ export function RecordCollectionButton({
     {
       onSuccess: () => {
         toast.success("Collection recorded");
-        setOpen(false);
-        form.reset({
-          fee_assessment_id: assessmentId,
-          amount: "",
-          method: "cash",
-          contra_account_id: "",
-          idempotency_key: idemKey,
-        });
-        router.refresh();
+        finish();
       },
       onError: (error) => {
-        toast.error("The collection was not recorded", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The collection was not recorded", onConflict: finish });
       },
     },
   );
