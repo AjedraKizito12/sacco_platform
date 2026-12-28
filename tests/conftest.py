@@ -57,6 +57,10 @@ os.environ["RATE_LIMIT_ENABLED"] = "false"
 os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ.setdefault("JWT_KEK", base64.b64encode(b"\x01" * 32).decode())
 
+# Never let a developer's .env turn on real email during tests.
+os.environ["NOTIFY_EMAIL_PROVIDER"] = "null"
+os.environ["NOTIFY_SMS_PROVIDER"] = "null"
+
 TEST_TENANT_SCHEMA = "tenant_test"
 
 

@@ -32,7 +32,8 @@ from app.modules.iam.lockout import is_locked, record_attempt
 from app.modules.iam.lockout import reset as reset_lockout
 from app.modules.iam.passwords.service import hash_password, needs_rehash, verify_password
 from app.modules.iam.platform_auth.schemas import PlatformTokenResponse
-from app.modules.iam.reset_tokens import make_reset_token, verify_reset_token
+from app.modules.iam.reset_links import consume, publish_reset_notice, require_unused
+from app.modules.iam.reset_tokens import verify_reset_token
 from app.modules.iam.sessions.models import PlatformSession
 from app.modules.iam.sessions.service import SessionService
 from app.modules.iam.tokens.service import (
@@ -403,14 +404,9 @@ class PlatformAuthService:
         Always returns None — never reveals whether the email exists
         (prevents user enumeration).
 
-        If the user exists:
-          1. Generates a signed HMAC token (15-minute expiry).
-          2. Stores the JTI in Redis for single-use enforcement.
-          3. Logs the token to structlog (replace with email notifier in prod).
-          4. Writes an audit event to platform.audit_log.
+        If the user exists, queues the reset email and writes an audit event.
+        The token itself is created when the email is sent (reset_links.py).
         """
-        settings = get_settings()
-
         result = await self._db.execute(
             select(PlatformUser).where(PlatformUser.email == email)
         )
@@ -418,18 +414,6 @@ class PlatformAuthService:
         if user is None:
             # Return silently — caller gets the same 204 regardless.
             return
-
-        token, jti = make_reset_token(str(user.id), settings.app_secret_key)
-
-        if self._redis is not None:
-            await self._redis.set(f"iam:pwreset:{jti}", "1", ex=900)
-
-        # Production: replace this log call with an email send.
-        _log.warning(
-            "PASSWORD RESET TOKEN — dev only, configure email notifier for production",
-            email=email,
-            reset_token=token,
-        )
 
         await write_platform_auth_event(
             db=self._db,
@@ -439,14 +423,8 @@ class PlatformAuthService:
             table_name="platform_users",
         )
 
-        from app.core.notifications.service import NotificationService  # noqa: PLC0415
-
-        await NotificationService(self._db, platform=True).publish(
-            event_code="password_reset",
-            recipient_kind="platform_user",
-            recipient_user_id=user.id,
-            recipient_email=user.email,
-            context={},
+        await publish_reset_notice(
+            self._db, kind="platform_user", user_id=user.id, email=user.email
         )
 
     # ── reset_confirm ─────────────────────────────────────────────────────
@@ -468,17 +446,10 @@ class PlatformAuthService:
                 status_code=400, detail=f"Invalid reset token: {exc}"
             ) from exc
 
-        jti = str(payload["jti"])
         user_id_str = str(payload["sub"])
 
         # 2. Check Redis: token must not have been consumed already.
-        if self._redis is not None:
-            exists = await self._redis.exists(f"iam:pwreset:{jti}")
-            if not exists:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Reset token has already been used or has expired",
-                )
+        await require_unused(self._redis, kind="platform_user", token=token, payload=payload)
 
         try:
             user_id = uuid.UUID(user_id_str)
@@ -502,8 +473,7 @@ class PlatformAuthService:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         # 5. Consume the JTI so the token cannot be reused.
-        if self._redis is not None:
-            await self._redis.delete(f"iam:pwreset:{jti}")
+        await consume(self._redis, kind="platform_user", token=token, payload=payload)
 
         # 6. Revoke all active sessions — forces re-login with new password.
         await self._session_svc.revoke_all_for_user(user_id)

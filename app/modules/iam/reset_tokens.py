@@ -7,13 +7,15 @@ Payload JSON fields:
     sub   : str  — user ID (UUID string)
     jti   : str  — unique token ID; caller stores in Redis for one-use enforcement
     exp   : int  — Unix timestamp of expiry
-    type  : str  — always "password_reset" (rejects tokens issued for other purposes)
+    type  : str  — "password_reset" (operator-issued) or "password_reset_link"
+                   (emailed link); anything else is rejected
 
 The signing key is passed explicitly so both platform and tenant callers can
 use the same secret (settings.app_secret_key) or different ones if needed.
 
 Redis tracking is NOT handled here — this module only creates and verifies
-tokens. The caller is responsible for:
+tokens. Emailed links: see reset_links.py. For operator-issued tokens the
+caller is responsible for:
   1. After make_reset_token: SET iam:pwreset:{jti} "1" EX <ttl> in Redis.
   2. Before consuming: EXISTS iam:pwreset:{jti} → reject if 0.
   3. After confirming: DEL iam:pwreset:{jti} in Redis.
@@ -28,12 +30,15 @@ import time
 import uuid
 
 _RESET_TTL_SECONDS = 900  # 15 minutes
+TOKEN_TYPE = "password_reset"  # noqa: S105 — a label, not a secret
+LINK_TOKEN_TYPE = "password_reset_link"  # noqa: S105 — a label, not a secret
 
 
 def make_reset_token(
     user_id: str,
     secret: str,
     ttl: int = _RESET_TTL_SECONDS,
+    token_type: str = TOKEN_TYPE,
 ) -> tuple[str, str]:
     """Create a signed password reset token.
 
@@ -52,7 +57,7 @@ def make_reset_token(
         "sub": user_id,
         "jti": jti,
         "exp": int(time.time()) + ttl,
-        "type": "password_reset",
+        "type": token_type,
     }
     payload_b64 = (
         base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode())
@@ -75,7 +80,7 @@ def verify_reset_token(token: str, secret: str) -> dict[str, str | int]:
 
     Raises:
         ValueError: token is malformed, signature is invalid, token has
-                    expired, or token type is not "password_reset".
+                    expired, or token type is not a password reset type.
     """
     parts = token.split(".", 1)
     if len(parts) != 2:
@@ -101,7 +106,7 @@ def verify_reset_token(token: str, secret: str) -> dict[str, str | int]:
     except Exception as exc:
         raise ValueError("malformed token payload") from exc
 
-    if payload.get("type") != "password_reset":
+    if payload.get("type") not in (TOKEN_TYPE, LINK_TOKEN_TYPE):
         raise ValueError("wrong token type")
 
     if int(payload["exp"]) < int(time.time()):

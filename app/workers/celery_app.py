@@ -24,11 +24,13 @@ celery_app = Celery(
         "app.platform_.billing.consumer",
         "app.platform_.tenants.beat",
         "app.modules.iam.beat",
+        "app.modules.iam.reset_links",  # registers the reset-email link builder
         "app.modules.fees.consumer",
         "app.modules.fees.beat",
         "app.modules.credit.beat",
         "app.modules.credit.consumer",
         "app.modules.members.consumer",
+        "app.modules.members.receipts",
         "app.modules.reporting.beat",
         "app.modules.exports.beat",
         "app.platform_.security.beat",
@@ -59,6 +61,10 @@ celery_app.conf.update(
         },
         "consume-member-notification-events": {
             "task": "app.modules.members.consumer.consume_member_notification_events",
+            "schedule": 60.0,  # every minute
+        },
+        "consume-receipt-events": {
+            "task": "app.modules.members.receipts.consume_receipt_events",
             "schedule": 60.0,  # every minute
         },
         "consume-billing-notification-events": {

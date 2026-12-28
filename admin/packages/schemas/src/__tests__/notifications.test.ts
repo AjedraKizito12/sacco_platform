@@ -25,6 +25,9 @@ const ALL_CODES = [
   "tenant_offboarding_restored",
   "member_export_ready",
   "member_export_failed",
+  "loan_repayment_receipt",
+  "savings_deposit_receipt",
+  "savings_withdrawal_receipt",
 ];
 
 describe("PORTAL_NOTIFICATION_CATALOG", () => {
@@ -53,6 +56,9 @@ describe("PORTAL_NOTIFICATION_CATALOG", () => {
       "loan_application_rejected",
       "member_export_ready",
       "member_export_failed",
+      "loan_repayment_receipt",
+      "savings_deposit_receipt",
+      "savings_withdrawal_receipt",
     ]);
   });
 });

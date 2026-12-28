@@ -1,7 +1,8 @@
 import base64
 from functools import lru_cache
+from urllib.parse import urlsplit
 
-from pydantic import field_validator, model_validator
+from pydantic import AwareDatetime, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +11,7 @@ class Settings(BaseSettings):
         env_file=".env",
         case_sensitive=False,
         extra="ignore",
+        hide_input_in_errors=True,  # a failed boot must not print secret values
     )
 
     # Database
@@ -45,9 +47,30 @@ class Settings(BaseSettings):
     # Outbox retention
     outbox_retention_days: int = 90
 
-    # Notifications (Phase 3). 'null' = no delivery (v1 default); 'log' = structlog.
+    # Notifications (Phase 3). 'null' = no delivery (v1 default); 'log' = structlog;
+    # 'smtp' (email only) = real delivery through the SMTP_* relay below.
     notify_email_provider: str = "null"
     notify_sms_provider: str = "null"
+    # Only these event codes may really leave as email (JSON array in the env).
+    # Everything else keeps its in-app notice only.
+    notify_email_event_codes: list[str] = [
+        "password_reset",
+        "loan_repayment_receipt",
+        "savings_deposit_receipt",
+        "savings_withdrawal_receipt",
+    ]
+    # Notices created before this moment are never emailed, so turning SMTP on
+    # cannot flush a backlog. ISO 8601 with offset; required for 'smtp'.
+    notify_email_start_at: AwareDatetime | None = None
+    smtp_host: str = ""
+    smtp_port: int = 587  # 465 = implicit TLS; any other port = STARTTLS
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_timeout_seconds: float = 10.0
+    email_from: str = ""
+    # Where the portal lives; links in emails are built from this and never
+    # from a request's Host header. https required except on localhost.
+    portal_base_url: str = ""
 
     # Platform auth
     platform_auth_mode: str = "jwt"  # "stub" | "jwt" — stub requires explicit opt-in
@@ -108,6 +131,52 @@ class Settings(BaseSettings):
                 f"JWT_KEK must decode to exactly 32 bytes; got {len(decoded)}"
             )
         return v
+
+    @field_validator("notify_email_event_codes")
+    @classmethod
+    def validate_email_event_codes(cls, v: list[str]) -> list[str]:
+        from app.core.notifications.catalog import BY_CODE  # noqa: PLC0415
+
+        unknown = sorted(set(v) - set(BY_CODE))
+        if unknown:
+            raise ValueError(f"Unknown NOTIFY_EMAIL_EVENT_CODES: {', '.join(unknown)}")
+        return v
+
+    @field_validator("portal_base_url")
+    @classmethod
+    def validate_portal_base_url(cls, v: str) -> str:
+        if not v:
+            return v
+        parts = urlsplit(v)
+        local = parts.hostname in ("localhost", "127.0.0.1", "::1")
+        if not parts.hostname or not (
+            parts.scheme == "https" or (parts.scheme == "http" and local)
+        ):
+            raise ValueError("PORTAL_BASE_URL must be an https:// address")
+        if parts.query or parts.fragment or parts.username:
+            raise ValueError("PORTAL_BASE_URL must be a plain address")
+        return v.rstrip("/")
+
+    @model_validator(mode="after")
+    def validate_smtp_settings(self) -> "Settings":
+        """Fail at boot, not on the first receipt, when SMTP is half-configured."""
+        if self.notify_email_provider != "smtp":
+            return self
+        required = {
+            "SMTP_HOST": self.smtp_host,
+            "SMTP_USERNAME": self.smtp_username,
+            "SMTP_PASSWORD": self.smtp_password.get_secret_value(),
+            "EMAIL_FROM": self.email_from,
+            "NOTIFY_EMAIL_START_AT": self.notify_email_start_at,
+        }
+        if "password_reset" in self.notify_email_event_codes:
+            required["PORTAL_BASE_URL"] = self.portal_base_url
+        missing = [name for name, value in required.items() if not value]
+        if missing:
+            raise ValueError(
+                f"NOTIFY_EMAIL_PROVIDER=smtp also needs: {', '.join(missing)}"
+            )
+        return self
 
     @model_validator(mode="after")
     def validate_kek_required_for_jwt_mode(self) -> "Settings":

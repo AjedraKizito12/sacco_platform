@@ -28,8 +28,9 @@ async def execute_withdraw(session: AsyncSession, payload: dict[str, Any]) -> di
         idempotency_key: str
     """
     # Import inside function to avoid circular imports at module load time.
+    from app.core.outbox.publisher import EventPublisher
     from app.modules.ledger.service import LedgerService
-    from app.modules.savings.models import SavingsTransaction
+    from app.modules.savings.models import SavingsAccount, SavingsTransaction
 
     savings_account_id = uuid.UUID(payload["savings_account_id"])
     amount = Decimal(payload["amount"])
@@ -86,6 +87,20 @@ async def execute_withdraw(session: AsyncSession, payload: dict[str, Any]) -> di
     )
     session.add(txn)
     await session.flush()
+
+    account = await session.get_one(SavingsAccount, savings_account_id)
+    await EventPublisher.publish(
+        session,
+        aggregate_type="savings_account",
+        aggregate_id=savings_account_id,
+        event_type="SavingsWithdrawalPosted",
+        payload={
+            "transaction_id": str(txn.id),
+            "member_id": str(account.member_id),
+            "product_name": account.product_name,
+            "amount": str(amount),
+        },
+    )
 
     return {
         "savings_account_id": str(savings_account_id),

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import structlog
 from sqlalchemy import func, select
 
+from app.core.outbox.publisher import EventPublisher
 from app.modules.savings.models import SavingsAccount, SavingsProduct, SavingsTransaction
 
 if TYPE_CHECKING:
@@ -341,6 +342,18 @@ class SavingsService:
         )
         self._session.add(txn)
         await self._session.flush()
+        await EventPublisher.publish(
+            self._session,
+            aggregate_type="savings_account",
+            aggregate_id=savings_account_id,
+            event_type="SavingsDepositPosted",
+            payload={
+                "transaction_id": str(txn.id),
+                "member_id": str(account.member_id),
+                "product_name": account.product_name,
+                "amount": str(amount),
+            },
+        )
         _log.info(
             "savings.deposited",
             savings_account_id=str(savings_account_id),

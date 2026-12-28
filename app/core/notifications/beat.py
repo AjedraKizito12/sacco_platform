@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -26,6 +27,8 @@ _log = structlog.get_logger(__name__)
 _SCHEMA_RE = re.compile(r"^tenant_[a-z0-9_]{1,40}$")
 
 _RETRY_BACKOFF_MINUTES = 5
+_DISPATCH_BATCH = 100
+_DISPATCH_BUDGET_SECONDS = 25.0  # under the 30s beat interval
 
 
 async def _schemas(engine: AsyncEngine) -> list[str]:
@@ -59,30 +62,37 @@ def _delivery_model(schema: str) -> Any:
 
 
 async def _dispatch_for_schema(engine: AsyncEngine, schema: str) -> int:
+    """Dispatch due events one per commit.
+
+    A real provider's send can't be rolled back, so each result is committed
+    before the next event is claimed: a crash can repeat at most one message.
+    The time budget stops a slow or dead relay from holding a worker; whatever
+    is left stays queued for the next run.
+    """
     from app.core.notifications.dispatcher import dispatch_event
 
     model = _event_model(schema)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     dispatched = 0
+    deadline = time.monotonic() + _DISPATCH_BUDGET_SECONDS
     async with factory() as session:
         if schema == "platform":
             session.sync_session.info["is_platform"] = True
-        await session.execute(text(f"SET LOCAL search_path TO {schema}, platform"))  # noqa: S608
-        events = list(
-            (
-                await session.execute(
-                    select(model)
-                    .where(model.status == "queued", model.scheduled_at <= func.now())
-                    .order_by(model.scheduled_at)
-                    .limit(100)
-                    .with_for_update(skip_locked=True)
-                )
-            ).scalars()
-        )
-        for event in events:
+        while dispatched < _DISPATCH_BATCH and time.monotonic() < deadline:
+            # SET LOCAL ends with each commit — reapply per event.
+            await session.execute(text(f"SET LOCAL search_path TO {schema}, platform"))  # noqa: S608
+            event = await session.scalar(
+                select(model)
+                .where(model.status == "queued", model.scheduled_at <= func.now())
+                .order_by(model.scheduled_at)
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            if event is None:
+                break
             await dispatch_event(session, event)
+            await session.commit()
             dispatched += 1
-        await session.commit()
     return dispatched
 
 

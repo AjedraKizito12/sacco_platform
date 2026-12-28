@@ -6,6 +6,9 @@ from abc import ABC, abstractmethod
 
 class EmailProvider(ABC):
     name: str
+    # True when messages really leave the system. The dispatcher then applies
+    # the NOTIFY_EMAIL_EVENT_CODES allow-list and the NOTIFY_EMAIL_START_AT cutoff.
+    delivers: bool = False
 
     @abstractmethod
     async def send(
@@ -15,6 +18,7 @@ class EmailProvider(ABC):
 
 class SMSProvider(ABC):
     name: str
+    delivers: bool = False
 
     @abstractmethod
     async def send(self, *, to: str, body: str) -> str | None: ...

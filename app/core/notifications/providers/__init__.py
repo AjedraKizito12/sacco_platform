@@ -5,8 +5,13 @@ from app.core.config import get_settings
 from app.core.notifications.providers.base import EmailProvider, SMSProvider
 from app.core.notifications.providers.log import LogEmailProvider, LogSMSProvider
 from app.core.notifications.providers.null import NullEmailProvider, NullSMSProvider
+from app.core.notifications.providers.smtp import SMTPEmailProvider
 
-_EMAIL: dict[str, type[EmailProvider]] = {"null": NullEmailProvider, "log": LogEmailProvider}
+_EMAIL: dict[str, type[EmailProvider]] = {
+    "null": NullEmailProvider,
+    "log": LogEmailProvider,
+    "smtp": SMTPEmailProvider,
+}
 _SMS: dict[str, type[SMSProvider]] = {"null": NullSMSProvider, "log": LogSMSProvider}
 
 

@@ -2,7 +2,9 @@
 
 Only the dispatcher/beat flips event.status. in_app succeeds by definition
 (the event row IS the feed item) and writes no delivery row. A channel with
-an existing 'sent' delivery is never re-sent.
+an existing 'sent' delivery is never re-sent. Email that would really leave the
+system is withheld (no delivery row, like a disabled preference) when the event
+code is not allow-listed or the event predates NOTIFY_EMAIL_START_AT.
 """
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.notifications.models import (
     NotificationTemplate,
     PlatformNotificationDelivery,
@@ -21,7 +24,10 @@ from app.core.notifications.models import (
     TenantNotificationPreference,
 )
 from app.core.notifications.providers import get_email_provider, get_sms_provider
+from app.core.notifications.providers.smtp import EmailSendError
 from app.core.notifications.renderer import render
+from app.core.notifications.send_time import SendTimeContextError
+from app.core.notifications.send_time import build as build_send_time_context
 
 _log = structlog.get_logger(__name__)
 
@@ -48,7 +54,11 @@ async def dispatch_event(session: AsyncSession, event: Any) -> str:
             )
         ).scalars()
     }
-    resolved = [c for c in event.channels if c not in disabled]
+    resolved = [
+        c
+        for c in event.channels
+        if c not in disabled and not (c == "email" and _email_withheld(event))
+    ]
 
     prior = list(
         (
@@ -100,6 +110,21 @@ async def dispatch_event(session: AsyncSession, event: Any) -> str:
     return status
 
 
+def _email_withheld(event: Any) -> bool:
+    if not get_email_provider().delivers:
+        return False
+    settings = get_settings()
+    start_at = settings.notify_email_start_at
+    if event.event_code not in settings.notify_email_event_codes:
+        reason = "event_code_not_allowed"
+    elif start_at is None or event.created_at < start_at:
+        reason = "created_before_start_at"
+    else:
+        return False
+    _log.info("notification.email_withheld", event_id=str(event.id), reason=reason)
+    return True
+
+
 async def _send_channel(session: AsyncSession, event: Any, channel: str) -> dict[str, Any]:
     template = await session.scalar(
         select(NotificationTemplate).where(
@@ -116,12 +141,16 @@ async def _send_channel(session: AsyncSession, event: Any, channel: str) -> dict
         if channel == "email":
             if not event.recipient_email:
                 return _failure(provider.name, "no recipient email")
+            # Values such as a reset link: used for this send, never stored or
+            # logged, and not built at all for providers that deliver nothing.
+            extra = await build_send_time_context(session, event) if provider.delivers else {}
+            context = {**event.context, **extra}
             external_id = await provider.send(
                 to=event.recipient_email,
-                subject=render(template.subject_template or "", event.context, html=False),
-                text=render(template.body_text or "", event.context, html=False),
+                subject=render(template.subject_template or "", context, html=False),
+                text=render(template.body_text or "", context, html=False),
                 html=(
-                    render(template.body_html, event.context, html=True)
+                    render(template.body_html, context, html=True)
                     if template.body_html
                     else None
                 ),
@@ -138,8 +167,12 @@ async def _send_channel(session: AsyncSession, event: Any, channel: str) -> dict
                 ),
             )
     except Exception as exc:  # provider or render failure — never crash the beat
-        _log.warning("notification.channel_failed", channel=channel, error=str(exc))
-        return _failure(provider.name, str(exc)[:500])
+        # Real sends handle addresses and reset links: keep only messages known
+        # to be free of them, else just the exception's type.
+        safe = not provider.delivers or isinstance(exc, EmailSendError | SendTimeContextError)
+        message = str(exc) if safe else type(exc).__name__
+        _log.warning("notification.channel_failed", channel=channel, error=message)
+        return _failure(provider.name, message[:500])
     return {
         "provider": provider.name,
         "status": "sent",

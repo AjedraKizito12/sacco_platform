@@ -8,7 +8,7 @@ import {
 import { Button, Card, Input, Label } from "@sacco/ui";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 
 type Variant = "platform" | "tenant" | "member";
@@ -22,10 +22,13 @@ export function ResetPasswordForm({ variant }: Props) {
   const initialToken = params.get("token") ?? "";
   const [serverError, setServerError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  // True once a token arrived in the URL fragment (emailed link).
+  const [fromLink, setFromLink] = useState(false);
 
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<PasswordResetConfirmInput>({
     resolver: zodResolver(passwordResetConfirmSchema),
@@ -36,8 +39,23 @@ export function ResetPasswordForm({ variant }: Props) {
     },
   });
 
+  // Emailed links carry the token in the fragment, which browsers never send to
+  // a server. Take it into the form, then drop it from the address bar/history.
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    if (!token) return;
+    setValue("token", token);
+    setFromLink(true);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      window.location.pathname + window.location.search,
+    );
+  }, [setValue]);
+
   async function onSubmit(values: PasswordResetConfirmInput) {
     setServerError(null);
+    const tenant = params.get("tenant");
     const r = await fetch(
       variant === "platform"
         ? "/api/auth/platform-reset-password"
@@ -46,10 +64,14 @@ export function ResetPasswordForm({ variant }: Props) {
           : "/api/auth/tenant-reset-password",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(tenant ? { "x-sacco-tenant-slug": tenant } : {}),
+        },
         body: JSON.stringify({
           token: values.token,
           new_password: values.new_password,
+          confirm_password: values.confirm_password,
         }),
         credentials: "include",
       },
@@ -105,17 +127,19 @@ export function ResetPasswordForm({ variant }: Props) {
         Choose a password of at least 12 characters.
       </p>
       <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
-        <div>
-          <Label htmlFor="token" required>
-            Reset token
-          </Label>
-          <Input id="token" type="text" {...register("token")} />
-          {errors.token && (
-            <p className="mt-1 text-xs text-[var(--text-danger)]">
-              {errors.token.message}
-            </p>
-          )}
-        </div>
+        {!fromLink && (
+          <div>
+            <Label htmlFor="token" required>
+              Reset token
+            </Label>
+            <Input id="token" type="text" {...register("token")} />
+            {errors.token && (
+              <p className="mt-1 text-xs text-[var(--text-danger)]">
+                {errors.token.message}
+              </p>
+            )}
+          </div>
+        )}
         <div>
           <Label htmlFor="new_password" required>
             New password

@@ -33,12 +33,31 @@ _TITLES: dict[str, str] = {
     "tenant_offboarding_restored": "Your SACCO account has been restored",
     "member_export_ready": "Your export is ready to download",
     "member_export_failed": "Your export could not be generated",
+    "loan_repayment_receipt": "Receipt: loan repayment of {{ currency }} {{ amount }}",
+    "savings_deposit_receipt": "Receipt: savings deposit of {{ currency }} {{ amount }}",
+    "savings_withdrawal_receipt": "Receipt: savings withdrawal of {{ currency }} {{ amount }}",
 }
 
+_RECEIPT_FOOTER = (
+    "Date: {{ posted_at }}\n"
+    "Receipt: {{ receipt_number }}\n\n"
+    "If you don't recognise this transaction, contact your SACCO."
+)
+
 _BODIES: dict[str, str] = {
+    # reset_url exists only while an email is being sent (send_time.py). It is
+    # deliberately absent from _VARIABLES, so publish() rejects it as context.
     "password_reset": (
+        "{% if reset_url %}"
+        "A password reset was requested for your account. "
+        "Open this link to choose a new password:\n\n"
+        "{{ reset_url }}\n\n"
+        "The link works once and expires in 15 minutes. If you didn't ask for "
+        "this, ignore this email and your password stays the same."
+        "{% else %}"
         "A password reset was requested for your account. "
         "If this wasn't you, contact support."
+        "{% endif %}"
     ),
     "maker_checker_pending": (
         "{{ operation_type }} requested by {{ requested_by_label }} "
@@ -89,6 +108,21 @@ _BODIES: dict[str, str] = {
         "We couldn't generate your {{ export_type }} export. "
         "Please try again or contact support."
     ),
+    "loan_repayment_receipt": (
+        "{{ sacco_name }} received your loan repayment.\n\n"
+        "Amount: {{ currency }} {{ amount }}\n"
+        "Loan: ending {{ loan_ending }}\n" + _RECEIPT_FOOTER
+    ),
+    "savings_deposit_receipt": (
+        "{{ sacco_name }} received your savings deposit.\n\n"
+        "Amount: {{ currency }} {{ amount }}\n"
+        "Savings product: {{ product_name }}\n" + _RECEIPT_FOOTER
+    ),
+    "savings_withdrawal_receipt": (
+        "{{ sacco_name }} paid out your savings withdrawal.\n\n"
+        "Amount: {{ currency }} {{ amount }}\n"
+        "Savings product: {{ product_name }}\n" + _RECEIPT_FOOTER
+    ),
 }
 
 # Shared allow-list for the four tenant offboarding notices.
@@ -107,6 +141,17 @@ _EXPORT_VARS: dict[str, str] = {
     "export_id": "export row id (UUID)",
     "status_path": "portal path to the export",
 }
+
+# Shared by the three receipts. No balances, member numbers or full loan
+# references: a receipt can be read by anyone who can open the mailbox.
+_RECEIPT_VARS: dict[str, str] = {
+    "sacco_name": "SACCO name",
+    "amount": "formatted amount",
+    "currency": "ISO code",
+    "posted_at": "e.g. 28 Dec 2026, 10:08 UTC",
+    "receipt_number": "short receipt reference",
+}
+_SAVINGS_RECEIPT_VARS = {**_RECEIPT_VARS, "product_name": "savings product name"}
 
 _VARIABLES: dict[str, dict[str, str]] = {
     "password_reset": {},
@@ -140,6 +185,9 @@ _VARIABLES: dict[str, dict[str, str]] = {
     "tenant_offboarding_restored": _OFFBOARDING_VARS,
     "member_export_ready": _EXPORT_VARS,
     "member_export_failed": _EXPORT_VARS,
+    "loan_repayment_receipt": {**_RECEIPT_VARS, "loan_ending": "last 4 digits of the loan reference"},
+    "savings_deposit_receipt": _SAVINGS_RECEIPT_VARS,
+    "savings_withdrawal_receipt": _SAVINGS_RECEIPT_VARS,
 }
 
 

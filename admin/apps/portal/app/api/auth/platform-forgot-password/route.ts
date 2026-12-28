@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { passwordResetRequestSchema } from "@sacco/schemas";
+import { resetProxyHeaders } from "@/auth/reset-proxy";
 
 // Server-to-server: prefer the in-network host (Docker: http://api:8000),
 // fall back to the public URL for local non-docker dev.
@@ -15,9 +16,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
   // Anti-enumeration: backend returns 204 regardless. We forward the status.
+  const headers = await resetProxyHeaders(request, { tenantScoped: false });
   const r = await fetch(`${API_BASE}/platform/auth/password-reset/request`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: headers ?? {},
     body: JSON.stringify(parsed.data),
   });
   // 204 No Content: empty body, status pass-through.

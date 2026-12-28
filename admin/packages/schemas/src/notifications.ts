@@ -39,6 +39,9 @@ export const PORTAL_NOTIFICATION_CATALOG: readonly NotificationCatalogRow[] = [
   { code: "tenant_offboarding_restored", label: "Account restored", audiences: TENANT, channels: BOTH },
   { code: "member_export_ready", label: "Export ready to download", audiences: ["tenant", "member"], channels: BOTH },
   { code: "member_export_failed", label: "Export could not be generated", audiences: ["tenant", "member"], channels: BOTH },
+  { code: "loan_repayment_receipt", label: "Loan repayment receipts", audiences: MEMBER, channels: BOTH },
+  { code: "savings_deposit_receipt", label: "Savings deposit receipts", audiences: MEMBER, channels: BOTH },
+  { code: "savings_withdrawal_receipt", label: "Savings withdrawal receipts", audiences: MEMBER, channels: BOTH },
 ];
 
 export function catalogForAudience(

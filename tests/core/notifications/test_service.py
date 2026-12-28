@@ -41,6 +41,9 @@ EXPECTED_CODES = (
     "tenant_offboarding_restored",
     "member_export_ready",
     "member_export_failed",
+    "loan_repayment_receipt",
+    "savings_deposit_receipt",
+    "savings_withdrawal_receipt",
 )
 
 

@@ -104,7 +104,7 @@ B. **Zero new API endpoints in Phase 2.** All backend additions ship in Phase 1.
 C. Access token in memory. Refresh token in httpOnly Secure SameSite=Strict cookie. Never `localStorage`, never `sessionStorage`, never plain cookies.
 D. UI permission gating is UX only. API enforces.
 E. Strict CSP. No `dangerouslySetInnerHTML`. No user-controlled HTML rendering.
-F. Password reset tokens displayed in one-time modal (until Phase 3 email is wired). Never in URLs, query strings, or logs.
+F. Password reset tokens displayed in one-time modal. Never in URLs, query strings, or logs. **One exception:** the self-service/admin reset EMAIL carries a 15-minute single-use link with the token in the URL **fragment** (`#token=`); `ResetPasswordForm` reads it and clears it from the address bar. See "Outgoing email contracts".
 G. Subscription-gate responses: 402 → "Subscription past due — payment required" screen with link to billing; 403 (from gate) → "Account suspended — contact platform admin". Platform admin context is NOT gated.
 H. Money via `<Money amount currency />`. Dates via `<FormattedDate>` / `<FormattedDateTime>` / `<AuditTimestamp>` / `<RelativeTime>`. Never raw `toLocaleString`.
 I. All tables: TanStack Table via `@sacco/ui` DataTable. Server-side pagination, sort, filter. URL state via nuqs.
@@ -347,7 +347,7 @@ X. Long forms (loan applications, member onboarding) wire
 - Session revocation is immediate: `SessionService.is_jti_valid` checks Redis on every token decode. Do not skip this check in auth dependencies.
 - Lockout is enforced only at the login endpoint (`PlatformAuthService.login`, `TenantAuthService.login`). Do not add lockout checks to the JWT dependency or to token refresh/logout.
 - `reset_request()` must always return `None` regardless of whether the email exists. Never reveal user existence via this endpoint (anti-enumeration).
-- Password reset tokens are single-use (15-minute TTL). The JTI is stored in Redis and consumed on `reset_confirm()`. Do not skip the Redis jti check when Redis is available.
+- Password reset tokens are single-use (15-minute TTL). `reset_confirm()` checks and atomically consumes them through `app/modules/iam/reset_links.py` (`require_unused` / `consume`); do not bypass it. Emailed-link tokens are kept only as a SHA-256 hash, one per person (a newer link invalidates earlier ones), and are refused outright when Redis is unavailable. Operator-issued tokens keep the per-JTI Redis key. `reset_request()` never creates or logs a token, and is capped at 5 requests per account per hour.
 - All auth operations write to `audit_log` via `write_platform_auth_event` / `write_tenant_auth_event`. Do not remove these calls. For failed login attempts, actor_id may be `None` (unknown user) — the nil UUID is used as record_id in that case.
 - JWT token audiences: platform tokens use `aud="platform"`, tenant tokens use `aud="tenant:<slug>"`. A token issued for one tenant is rejected by another tenant's endpoints.
 - `CurrentPlatformUser` is exported from `app.platform_.auth`. `CurrentTenantUser` is exported from `app.modules.iam.dependencies`. Do not import the underlying dependency functions directly into route handlers.
@@ -475,7 +475,7 @@ X. Long forms (loan applications, member onboarding) wire
   `/member/*` (public: login/set-password/forgot-password/reset-password)
   on `sacco_refresh_member`, checked before the tenant branch.
 - Set-password reuses the reset form (identical confirm endpoint); the token is
-  read from `?token=` only (contract F).
+  read from `?token=`, or from `#token=` for emailed reset links (contract F).
 
 ## KYC tracking contracts (do not violate)
 
@@ -524,8 +524,8 @@ X. Long forms (loan applications, member onboarding) wire
   `dispatch_pending_notifications` beat (30s, `FOR UPDATE SKIP LOCKED`).
 - Notifications never carry secrets (reset tokens, passwords) or sensitive PII.
   The template `variables` allow-list is enforced at publish time (unknown context
-  key → ValueError). The password_reset notification is a NOTICE — the token is
-  never in the context.
+  key → ValueError). The password_reset token is never in the context; only the
+  email itself carries it (see "Outgoing email contracts").
 - Recipient kinds: `platform_user | tenant_user | member`. Templates live in the
   PLATFORM schema only; events/deliveries/preferences exist in both schemas.
 - Providers are selected via `notify_email_provider` / `notify_sms_provider`
@@ -566,6 +566,33 @@ X. Long forms (loan applications, member onboarding) wire
   provider ships and renders on the platform templates/events/settings pages.
   Template edit sends a diff-based PATCH (only changed fields). Phase 3 is
   complete.
+
+## Outgoing email contracts (do not violate)
+
+- `NOTIFY_EMAIL_PROVIDER=smtp` (`providers/smtp.py`, stdlib `smtplib`, verified
+  TLS always) is the only provider that really delivers (`delivers = True`).
+  Default stays `null`. Boot fails if any `SMTP_*`, `EMAIL_FROM`,
+  `NOTIFY_EMAIL_START_AT` or (for resets) `PORTAL_BASE_URL` value is missing.
+- For a delivering provider the dispatcher withholds email, keeping the in-app
+  notice, when the code is not in `NOTIFY_EMAIL_EVENT_CODES` (default: password
+  resets + the three receipts) or the event predates `NOTIFY_EMAIL_START_AT`
+  (so switching SMTP on can't flush a backlog). Withheld = no delivery row.
+- The dispatch beat commits per event. Do not go back to one commit per batch:
+  a sent email can't be rolled back, so a crash would send the batch again.
+- **Reset link — the ONLY secret allowed in a message.** It is minted at send
+  time by the builder `reset_links.py` registers with `send_time.py`, and must
+  never reach the event context, delivery row, audit log or any log line.
+  `reset_url` is deliberately missing from the template's `variables`, so
+  `publish()` rejects it. The builder refuses impersonation shadows, inactive
+  accounts, changed addresses and requests over 1 hour old. Links are built from
+  `PORTAL_BASE_URL` (https except localhost), never from the Host header.
+- **Receipts** (`loan_repayment_receipt`, `savings_deposit_receipt`,
+  `savings_withdrawal_receipt`) are derived by `app/modules/members/receipts.py`
+  from the committed outbox events `LoanRepaymentPosted`, `SavingsDepositPosted`
+  and `SavingsWithdrawalPosted`; never publish them from the money path. Its
+  `member_id` payload filter is what keeps pre-receipt repayments from getting
+  receipts. No balances, member numbers or full loan references. Members with
+  no email get the in-app receipt only.
 
 ## Search contracts (Increment 1 — do not violate)
 

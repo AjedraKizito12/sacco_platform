@@ -253,6 +253,9 @@ class LoanRepaymentService:
                 "principal_applied": str(principal_applied),
                 "penalties_applied": str(penalties_applied),
                 "overpayment": str(overpayment),
+                # For the member receipt (app/modules/members/receipts.py).
+                "member_id": str(loan.member_id),
+                "loan_ending": loan.loan_reference[-4:],
             },
         )
 

@@ -121,9 +121,11 @@ up deliberately. Don't assume it protects anything.
 
 ### Notification provider keys
 
-None exist yet: `notify_email_provider` / `notify_sms_provider` default to
-`null`. When a real provider ships, its API key gets a row in this table
-plus a rotation procedure before go-live.
+`SMTP_PASSWORD` (Zoho ZeptoMail / CPaaS) is the only one, and only when
+`NOTIFY_EMAIL_PROVIDER=smtp`. To rotate: generate a new password in the Zoho
+console (Agent → SMTP/API → SMTP), replace the value, restart `api`, `worker`
+and `beat`, confirm a delivery succeeds, then revoke the old one. There is no
+real SMS provider yet.
 
 ### Backup and archive credentials
 
@@ -146,4 +148,5 @@ plus a rotation procedure before go-live.
 | `APP_SECRET_KEY` | Annually | Host compromise |
 | DB / RabbitMQ passwords | Annually, or when a person with host access leaves | Host compromise |
 | `LOGFIRE_TOKEN` | When a person with project access leaves | Token exposure |
+| `SMTP_PASSWORD` | Annually, or when a person with Zoho access leaves | Host compromise, or mail you did not send |
 | Backup / archive keys | Per provider policy | Host compromise (cipher pass: new stanza) |

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { passwordResetConfirmSchema } from "@sacco/schemas";
+import { resetProxyHeaders } from "@/auth/reset-proxy";
 
 // Server-to-server: prefer the in-network host (Docker: http://api:8000),
 // fall back to the public URL for local non-docker dev.
@@ -15,8 +16,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
 
-  const tenantSlug = request.headers.get("x-sacco-tenant-slug");
-  if (!tenantSlug) {
+  const headers = await resetProxyHeaders(request, { tenantScoped: true });
+  if (!headers) {
     return NextResponse.json(
       { error: "Tenant context missing" },
       { status: 400 },
@@ -25,10 +26,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const r = await fetch(`${API_BASE}/member/auth/password-reset/confirm`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Tenant-Slug": tenantSlug,
-    },
+    headers,
     body: JSON.stringify({
       token: parsed.data.token,
       new_password: parsed.data.new_password,

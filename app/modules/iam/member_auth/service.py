@@ -25,6 +25,7 @@ from app.modules.iam.lockout import is_locked, record_attempt
 from app.modules.iam.lockout import reset as reset_lockout
 from app.modules.iam.member_auth.schemas import MemberTokenResponse
 from app.modules.iam.passwords.service import hash_password, needs_rehash, verify_password
+from app.modules.iam.reset_links import consume, publish_reset_notice, require_unused
 from app.modules.iam.reset_tokens import make_reset_token, verify_reset_token
 from app.modules.iam.sessions.models import MemberSession
 from app.modules.iam.sessions.service import SessionService
@@ -43,7 +44,6 @@ _KEY_AUDIENCE = "tenant"
 # Operator-issued set-password tokens live longer than self-service resets:
 # the operator delivers them out of band (until Phase 3 email).
 OPERATOR_SET_PASSWORD_TTL = 86400  # 24h
-_SELF_RESET_TTL = 900  # 15 min
 
 
 class MemberAuthService:
@@ -388,23 +388,10 @@ class MemberAuthService:
 
     async def reset_request(self, email: str) -> None:
         """Request a member password reset. Always returns None (anti-enumeration)."""
-        settings = get_settings()
         member = await self._get_member_by_email(email)
         if member is None or not member.portal_enabled:
             return
 
-        token, jti = make_reset_token(
-            str(member.id), settings.app_secret_key, ttl=_SELF_RESET_TTL
-        )
-        if self._redis is not None:
-            await self._redis.set(f"iam:pwreset:{jti}", "1", ex=_SELF_RESET_TTL)
-
-        _log.warning(
-            "MEMBER PASSWORD RESET TOKEN — dev only, configure email notifier for production",
-            email=email,
-            tenant=self._slug,
-            reset_token=token,
-        )
         await write_member_auth_event(
             db=self._db,
             operation="password_reset_requested",
@@ -414,14 +401,8 @@ class MemberAuthService:
             table_name="members",
         )
 
-        from app.core.notifications.service import NotificationService  # noqa: PLC0415
-
-        await NotificationService(self._db).publish(
-            event_code="password_reset",
-            recipient_kind="member",
-            recipient_user_id=member.id,
-            recipient_email=member.email,
-            context={},
+        await publish_reset_notice(
+            self._db, kind="member", user_id=member.id, email=member.email
         )
 
     # ── reset_confirm ───────────────────────────────────────────────────────
@@ -441,14 +422,9 @@ class MemberAuthService:
                 status_code=400, detail=f"Invalid reset token: {exc}"
             ) from exc
 
-        jti = str(payload["jti"])
         member_id_str = str(payload["sub"])
 
-        if self._redis is not None and not await self._redis.exists(f"iam:pwreset:{jti}"):
-            raise HTTPException(
-                status_code=400,
-                detail="Reset token has already been used or has expired",
-            )
+        await require_unused(self._redis, kind="member", token=token, payload=payload)
 
         try:
             member_id = uuid.UUID(member_id_str)
@@ -464,8 +440,7 @@ class MemberAuthService:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        if self._redis is not None:
-            await self._redis.delete(f"iam:pwreset:{jti}")
+        await consume(self._redis, kind="member", token=token, payload=payload)
 
         await self._session_svc.revoke_all_for_user(member_id)
         await write_member_auth_event(
