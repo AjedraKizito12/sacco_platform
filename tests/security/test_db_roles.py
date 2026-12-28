@@ -216,14 +216,41 @@ def test_discovery_covers_platform_and_tenant_schemas_only(env: Env) -> None:
     conn.autocommit = True
     try:
         with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM pg_namespace WHERE nspname = 'platform'")
+            made_platform = cur.fetchone() is None
+            if made_platform:  # this file can run without the session schema setup
+                cur.execute("CREATE SCHEMA platform")
             cur.execute("CREATE SCHEMA IF NOT EXISTS tenantx_lookalike")
             try:
                 found = _discover_schemas(cur)
             finally:
                 cur.execute("DROP SCHEMA tenantx_lookalike")
+                if made_platform:
+                    cur.execute("DROP SCHEMA platform")
     finally:
         conn.close()
     assert "platform" in found
     assert env.schema in found
     assert "tenantx_lookalike" not in found
     assert "public" not in found
+
+
+def test_app_role_can_execute_functions_closed_to_public(env: Env) -> None:
+    """platform.next_invoice_seq_value is REVOKEd from PUBLIC; if migration 017
+    ran before the app role existed, setup must still grant it EXECUTE."""
+    conn = psycopg2.connect(_url())
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"CREATE FUNCTION {env.schema}.g() RETURNS int LANGUAGE sql AS 'SELECT 2'")
+            cur.execute(f"REVOKE ALL ON FUNCTION {env.schema}.g() FROM PUBLIC")
+    finally:
+        conn.close()
+    env.setup()
+    app = env.as_app()
+    try:
+        with app.cursor() as cur:
+            cur.execute("SELECT g()")
+            assert cur.fetchone() == (2,)
+    finally:
+        app.close()

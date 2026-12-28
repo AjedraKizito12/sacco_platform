@@ -139,6 +139,10 @@ def _grant_app(cur: Any, schema: str, app: str) -> None:
     cur.execute(
         sql.SQL("GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA {} TO {}").format(s, a)
     )
+    # Functions are executable by PUBLIC by default; this covers the ones
+    # deliberately closed to PUBLIC (platform.next_invoice_seq_value) when
+    # their migration ran before the app role existed.
+    cur.execute(sql.SQL("GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA {} TO {}").format(s, a))
 
 
 def _revoke_money_rewrites(cur: Any, schema: str, app: str) -> None:

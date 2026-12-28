@@ -64,3 +64,34 @@ async def test_invoice_number_creates_sequence_for_new_year(factory) -> None:
         # Cleanup
         await s.execute(text("DROP SEQUENCE platform.invoice_seq_2099"))
         await s.commit()
+
+
+@pytest.mark.anyio
+async def test_invoice_seq_function_rejects_out_of_range_year(factory) -> None:
+    from sqlalchemy.exc import DBAPIError
+
+    async with factory() as s:
+        await _set_platform(s)
+        with pytest.raises(DBAPIError, match="invoice year out of range"):
+            await s.execute(text("SELECT platform.next_invoice_seq_value(1999)"))
+        await s.rollback()
+
+
+@pytest.mark.anyio
+async def test_invoice_number_uses_definer_function(factory) -> None:
+    """The service allocates through the owner-run function, which creates a
+    missing year's sequence itself — the app role needs no CREATE privilege."""
+    async with factory() as s:
+        await _set_platform(s)
+        await s.execute(text("DROP SEQUENCE IF EXISTS platform.invoice_seq_2098"))
+        n = await InvoiceService(s)._next_invoice_number(today=date(2098, 1, 1))
+        assert n == "INV-2098-000001"
+        assert await s.scalar(
+            text(
+                "SELECT count(*) FROM pg_proc p JOIN pg_namespace ns ON ns.oid = p.pronamespace"
+                " WHERE ns.nspname = 'platform' AND p.proname = 'next_invoice_seq_value'"
+                " AND p.prosecdef"
+            )
+        ) == 1
+        await s.execute(text("DROP SEQUENCE platform.invoice_seq_2098"))
+        await s.commit()
