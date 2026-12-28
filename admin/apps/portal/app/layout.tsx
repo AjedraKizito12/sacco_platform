@@ -34,7 +34,6 @@ export default async function RootLayout({
   children: ReactNode;
 }) {
   const tenantSlug = await getServerTenantSlug();
-  const initialAuthContext = tenantSlug ? "tenant" : "platform";
   const themePrefs = await getServerThemePrefs();
   const dataTheme = themePrefs.mode === "system" ? undefined : themePrefs.mode;
   return (
@@ -70,11 +69,9 @@ export default async function RootLayout({
         </Suspense>
         <ThemeProvider initial={themePrefs}>
           <NuqsAdapter>
-            <AuthProvider
-              baseUrl={API_BASE}
-              initialTenantSlug={tenantSlug}
-              initialAuthContext={initialAuthContext}
-            >
+            {/* No initialAuthContext: each audience's own layout sets it, and
+                this outer provider would overwrite it. */}
+            <AuthProvider baseUrl={API_BASE} initialTenantSlug={tenantSlug}>
               {children}
             </AuthProvider>
           </NuqsAdapter>

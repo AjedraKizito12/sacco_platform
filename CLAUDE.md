@@ -114,6 +114,12 @@ Sequential total: ~24 weeks. Parallel (5-person team): ~16 weeks.
 A. The portal is a CLIENT of the existing FastAPI. No business logic.
 B. **Zero new API endpoints in Phase 2.** All backend additions ship in Phase 1.7. If a sub-plan thinks it needs a new endpoint, stop and surface.
 C. Access token in memory. Refresh token in httpOnly Secure SameSite=Strict cookie. Never `localStorage`, never `sessionStorage`, never plain cookies.
+   Access tokens last 15 minutes; on a 401 the api-client renews through the
+   portal's own `/api/auth/*-refresh` route and resends the request once with
+   the same body and `Idempotency-Key`. Only a 401 from that route ends the
+   session (→ sign-in page); an outage answers 502. The API does not rotate
+   refresh tokens, so never write its null `refresh_token` to the cookie. The
+   root layout's `AuthProvider` must not set an audience: it overwrites the page's.
 D. UI permission gating is UX only. API enforces.
 E. Strict CSP. No `dangerouslySetInnerHTML`. No user-controlled HTML rendering.
 F. Password reset tokens displayed in one-time modal. Never in URLs, query strings, or logs. **One exception:** the self-service/admin reset EMAIL carries a 15-minute single-use link with the token in the URL **fragment** (`#token=`); `ResetPasswordForm` reads it and clears it from the address bar. See "Outgoing email contracts".

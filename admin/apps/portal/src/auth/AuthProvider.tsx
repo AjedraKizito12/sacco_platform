@@ -7,7 +7,7 @@ import {
   type Resources,
 } from "@sacco/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { CookieBackedTokenStore, ClientTenantContext, useAuthStore } from "./token-store";
 import { useCurrentUserStore } from "./use-current-user";
 import type { CurrentUserShape } from "./permissions";
@@ -36,10 +36,19 @@ export function AuthProvider({
   initialAuthContext,
   initialUser,
 }: AuthProviderProps) {
-  // Hydrate the zustand stores once from server-provided values
-  useEffect(() => {
+  // Hydrate the zustand stores from server-provided values. Layout effects, so
+  // the stores are ready before any child's effect sends its first request.
+  // Providers nest and an outer one runs last, so the root layout must not pass
+  // a value that belongs to the page's audience.
+  //
+  // The token follows its prop: router.refresh() brings a newer one.
+  useLayoutEffect(() => {
+    if (initialAccessToken !== undefined) {
+      useAuthStore.getState().setAccessToken(initialAccessToken);
+    }
+  }, [initialAccessToken]);
+  useLayoutEffect(() => {
     const store = useAuthStore.getState();
-    if (initialAccessToken !== undefined) store.setAccessToken(initialAccessToken);
     if (initialTenantSlug !== undefined) store.setTenantSlug(initialTenantSlug);
     if (initialAuthContext) store.setAuthContext(initialAuthContext);
     if (initialUser !== undefined) {

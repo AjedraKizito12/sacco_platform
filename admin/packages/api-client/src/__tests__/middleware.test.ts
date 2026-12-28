@@ -250,3 +250,98 @@ describe("refreshMiddleware (cookie-backed)", () => {
     expect(store.getAccessToken()).toBe("fresh-from-cookie");
   });
 });
+
+describe("refreshMiddleware (browser: portal origin, forms, session end)", () => {
+  const PORTAL = "http://portal.example.com";
+  const REFRESH = `${PORTAL}/api/auth/tenant-refresh`;
+
+  function browserClient(onSessionExpired?: () => void) {
+    const store = Object.assign(
+      new InMemoryTokenStore(REFRESH),
+      onSessionExpired ? { onSessionExpired } : {},
+    );
+    store.setAccessToken("stale-token");
+    return createApiClient({
+      baseUrl: BASE,
+      tokenStore: store,
+      tenantContext: new FixedTenantContext("acme"),
+    });
+  }
+
+  it("renews at an absolute portal URL and resends a payment unchanged, once", async () => {
+    const attempts: { auth: string | null; key: string | null; body: unknown }[] = [];
+    server.use(
+      http.post(REFRESH, () => HttpResponse.json({ access_token: "fresh" })),
+      http.post(`${BASE}/savings/accounts/a1/deposit`, async ({ request }) => {
+        const auth = request.headers.get("Authorization");
+        attempts.push({
+          auth,
+          key: request.headers.get("Idempotency-Key"),
+          body: await request.json(),
+        });
+        return auth === "Bearer fresh"
+          ? HttpResponse.json({ id: "t1" }, { status: 201 })
+          : new HttpResponse(null, { status: 401 });
+      }),
+    );
+    const payment = { amount: "50000", idempotency_key: "form-key-1" };
+
+    const { data } = await browserClient().POST(
+      "/savings/accounts/a1/deposit" as never,
+      { body: payment } as never,
+    );
+
+    expect(data).toEqual({ id: "t1" });
+    expect(attempts).toHaveLength(2);
+    expect(attempts.map((a) => a.auth)).toEqual(["Bearer stale-token", "Bearer fresh"]);
+    // Same key and body: the API can tell it is the same transaction.
+    expect(attempts[1]!.key).toBeTruthy();
+    expect(attempts[1]!.key).toBe(attempts[0]!.key);
+    expect(attempts.map((a) => a.body)).toEqual([payment, payment]);
+  });
+
+  it("does not resend again when the outcome of the resend is unknown", async () => {
+    let posts = 0;
+    server.use(
+      http.post(REFRESH, () => HttpResponse.json({ access_token: "fresh" })),
+      http.post(`${BASE}/savings/accounts/a1/deposit`, () => {
+        posts += 1;
+        return posts === 1 ? new HttpResponse(null, { status: 401 }) : HttpResponse.error();
+      }),
+    );
+    const error: unknown = await browserClient()
+      .POST("/savings/accounts/a1/deposit" as never, { body: { amount: "1" } } as never)
+      .catch((e: unknown) => e);
+    // Not an UnauthorizedError: forms must keep their key and say "unclear".
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(UnauthorizedError);
+    expect(posts).toBe(2);
+  });
+
+  it("reports the session as ended only when the renewal is refused", async () => {
+    let ended = 0;
+    server.use(
+      http.get(`${BASE}/members`, () => new HttpResponse(null, { status: 401 })),
+      http.post(REFRESH, () => new HttpResponse(null, { status: 401 })),
+    );
+    await expect(
+      browserClient(() => (ended += 1)).GET("/members" as never),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(ended).toBe(1);
+  });
+
+  it.each([
+    ["the renewal route has an outage", () => new HttpResponse(null, { status: 502 })],
+    ["the portal is unreachable", () => HttpResponse.error()],
+  ])("keeps the session when %s", async (_name, respond) => {
+    let ended = 0;
+    server.use(
+      http.get(`${BASE}/members`, () => new HttpResponse(null, { status: 401 })),
+      http.post(REFRESH, respond),
+    );
+    await expect(
+      browserClient(() => (ended += 1)).GET("/members" as never),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(ended).toBe(0);
+  });
+});

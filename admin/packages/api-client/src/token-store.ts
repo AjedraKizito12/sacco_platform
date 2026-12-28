@@ -14,7 +14,9 @@ export interface TokenStore {
    * shapes ship today: the FastAPI paths (`/platform/auth/refresh`,
    * `/auth/refresh`) used in tests + SSR; and the Next.js Route Handler
    * paths (`/api/auth/{platform,tenant}-refresh`) used in the browser
-   * where the refresh token lives in an httpOnly cookie.
+   * where the refresh token lives in an httpOnly cookie. A path is resolved
+   * against the API base URL, so the browser store must return an absolute
+   * URL: its Route Handlers live on the portal's origin, not the API's.
    */
   getRefreshEndpoint(): string;
   /**
@@ -23,6 +25,11 @@ export interface TokenStore {
    * the same-origin fetch.
    */
   getRefreshToken(): string | null;
+  /**
+   * Called when the refresh is refused: the session is over and the user has
+   * to sign in again. Not called when the refresh merely could not be reached.
+   */
+  onSessionExpired?(): void;
 }
 
 export class InMemoryTokenStore implements TokenStore {
