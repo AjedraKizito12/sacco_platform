@@ -4,14 +4,16 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from alembic import command
 from alembic.config import Config
 from app.modules.fees import beat
+from app.modules.savings.service import SavingsService
 from app.platform_.provisioning.migrations import _INI_PATH, run_tenant_migrations
 from app.platform_.seeds.chart_of_accounts import CHART_OF_ACCOUNTS
 from app.platform_.seeds.defaults import DEFAULT_FEE_TYPES
@@ -120,3 +122,45 @@ async def test_migration_024_repoints_the_broken_fee(
     )
     run_tenant_migrations(seeded_schema)
     assert await _annual_sub_codes(test_engine, seeded_schema) == ("4101", "1200")
+
+
+async def test_retry_collects_only_what_is_still_owed(
+    test_engine: AsyncEngine, seeded_schema: str
+) -> None:
+    async def deposit(amount: int, key: str) -> None:
+        async with async_sessionmaker(test_engine)() as session:
+            await session.execute(text(f"SET LOCAL search_path TO {seeded_schema}, platform"))
+            cash = await session.scalar(text("SELECT id FROM chart_of_accounts WHERE code = '1000'"))
+            account = await session.scalar(text("SELECT id FROM savings_accounts"))
+            await SavingsService(session).deposit(
+                savings_account_id=account,
+                amount=Decimal(amount),
+                payment_account_id=cash,
+                posted_by=uuid.uuid4(),
+                idempotency_key=key,
+            )
+            await session.commit()
+
+    await _run(
+        test_engine,
+        seeded_schema,
+        "INSERT INTO members (id, member_number, full_name, date_of_birth, gender, status) "
+        "VALUES (gen_random_uuid(), 'M-1', 'Test Member', '1990-01-01', 'female', 'active')",
+        "INSERT INTO savings_products (id, name, interest_rate, minimum_balance, liability_account_id) "
+        "SELECT gen_random_uuid(), 'Basic', 5, 0, id FROM chart_of_accounts WHERE code = '2000'",
+        "INSERT INTO savings_accounts (id, member_id, savings_product_id, product_name, "
+        "interest_rate, minimum_balance, liability_account_id) "
+        "SELECT gen_random_uuid(), m.id, p.id, p.name, 5, 0, p.liability_account_id "
+        "FROM members m, savings_products p",
+    )
+    await deposit(1_500, "dep-1")
+    assert await beat._assess_scheduled_for_tenant(seeded_schema, test_engine) == 1
+
+    await deposit(100_000, "dep-2")
+    stats = await beat._retry_partial_for_tenant(seeded_schema, test_engine)
+    assert stats["fully_collected"] == 1
+
+    assert await _rows(
+        test_engine, seeded_schema, "SELECT amount::int FROM fee_collections ORDER BY amount"
+    ) == [(1_500,), (48_500,)]
+    assert await _rows(test_engine, seeded_schema, "SELECT status FROM fee_assessments") == [("paid",)]
