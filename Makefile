@@ -56,8 +56,14 @@ dev-worker: ## Worker + embedded beat for local dev (don't use in production)
 
 # ── Migrations & seeds ────────────────────────────────────────────────────────
 
-migrate: ## Apply platform migrations (alembic/platform/) to the dev DB
+migrate: ## Apply platform migrations (alembic/platform/) to the dev DB, then re-assert DB roles
 	alembic upgrade head
+	$(MAKE) db-roles
+
+db-roles: ## Create/refresh the sacco_owner + sacco_app DB roles on the dev DB (runs as .env's superuser)
+	DATABASE_URL="$$(grep '^DATABASE_URL=' .env | cut -d= -f2-)" \
+		DB_OWNER_PASSWORD=$${DB_OWNER_PASSWORD:-sacco_owner_dev} DB_APP_PASSWORD=$${DB_APP_PASSWORD:-sacco_app_dev} \
+		python -m scripts.setup_db_roles
 
 seed-defaults: ## Seed default COA + fee_types into TENANT=<schema_name>
 	@test -n "$(TENANT)" || (echo "Usage: make seed-defaults TENANT=tenant_sacco_one"; exit 2)
@@ -179,5 +185,5 @@ staging-seed-admin: ## Create a login-capable platform superuser. EMAIL=<email>
 	@test -n "$(EMAIL)" || (echo "Usage: make staging-seed-admin EMAIL=admin@you.tld" && exit 2)
 	$(STAGING_COMPOSE) run --rm api python -m scripts.seed_platform_admin --email $(EMAIL)
 
-deploy: ## Full redeploy (pull, build, platform + tenant migrations, up)
+deploy: ## Full redeploy (pull, build, DB roles, platform + tenant migrations, up)
 	scripts/deploy.sh

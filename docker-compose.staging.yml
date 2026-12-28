@@ -12,6 +12,22 @@ volumes:
   caddy_config:
   beat_schedule_staging:
 
+# ── Database roles (docs/superpowers/specs/2026-12-28-db-role-split-design.md)
+# api/worker/beat connect as sacco_app (DML only, owns nothing, cannot disable
+# the ledger triggers). migrate + provisioner connect as sacco_owner. Only the
+# one-shot db-roles service uses the sacco superuser. `environment:` overrides
+# the DATABASE_URL in .env.staging, and blanks the passwords an app container
+# has no business holding (env_file would otherwise pass them all through).
+x-db-app-env: &db_app_env
+  DATABASE_URL: postgresql+asyncpg://sacco_app:${DB_APP_PASSWORD:?DB_APP_PASSWORD missing from .env.staging - run scripts/add_db_role_secrets.sh}@postgres:5432/sacco
+  POSTGRES_PASSWORD: ""
+  DB_OWNER_PASSWORD: ""
+  DB_APP_PASSWORD: ""
+x-db-owner-env: &db_owner_env
+  DATABASE_URL: postgresql+asyncpg://sacco_owner:${DB_OWNER_PASSWORD:?DB_OWNER_PASSWORD missing from .env.staging - run scripts/add_db_role_secrets.sh}@postgres:5432/sacco
+  POSTGRES_PASSWORD: ""
+  DB_APP_PASSWORD: ""
+
 services:
   postgres:
     image: postgres:16
@@ -72,12 +88,28 @@ services:
       timeout: 10s
       retries: 15
 
+  db-roles:
+    # One-shot, superuser: create/rotate sacco_owner + sacco_app, (re)assert
+    # ownership and grants. deploy.sh runs it before every migrate.
+    image: sacco-api:staging
+    restart: "no"
+    networks: [sacco_net]
+    env_file: .env.staging
+    environment:
+      DATABASE_URL: postgresql+asyncpg://sacco:${POSTGRES_PASSWORD}@postgres:5432/sacco
+    command: ["python", "-m", "scripts.setup_db_roles"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   migrate:
     build: .
     image: sacco-api:staging
     restart: "no"
     networks: [sacco_net]
     env_file: .env.staging
+    environment:
+      <<: *db_owner_env
     command: ["alembic", "upgrade", "head"]
     depends_on:
       postgres:
@@ -90,6 +122,7 @@ services:
     networks: [sacco_net]
     env_file: .env.staging
     environment:
+      <<: *db_app_env
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
     depends_on:
       postgres:
@@ -107,6 +140,7 @@ services:
     networks: [sacco_net]
     env_file: .env.staging
     environment:
+      <<: *db_app_env
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
     command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=info", "--concurrency=2"]
     healthcheck:
@@ -129,6 +163,7 @@ services:
     networks: [sacco_net]
     env_file: .env.staging
     environment:
+      <<: *db_app_env
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
     # /app is root-owned, so beat can't write its default ./celerybeat-schedule.
     # Keep the schedule on a volume (the image creates /var/lib/celerybeat as
@@ -149,6 +184,32 @@ services:
       disable: true
     depends_on:
       rabbitmq:
+        condition: service_healthy
+
+  provisioner:
+    # Tenant provisioning only (CREATE SCHEMA + tenant migrations): consumes the
+    # `provisioning` queue alone and is the one long-running process holding
+    # the sacco_owner credentials.
+    image: sacco-api:staging
+    restart: unless-stopped
+    networks: [sacco_net]
+    env_file: .env.staging
+    environment:
+      <<: *db_owner_env
+      LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
+    command: ["celery", "-A", "app.workers.celery_app", "worker", "-Q", "provisioning", "-n", "provisioner@%h", "--concurrency=1", "--loglevel=info"]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping -d provisioner@$$HOSTNAME --timeout 10"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   portal:
