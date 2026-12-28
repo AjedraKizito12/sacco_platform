@@ -43,6 +43,12 @@ class PayrollBatchService:
         if existing is not None:
             return existing
 
+        from app.modules.ledger.service import LedgerService  # noqa: PLC0415
+
+        await LedgerService(self._session).require_usable_account(
+            clearing_account_id, "payroll_clearing"
+        )
+
         matched_rows, unmatched_rows, total_amount = await self._match_rows(rows)
 
         # Generate reference
@@ -239,6 +245,7 @@ class PayrollBatchService:
                     posted_by=actor_id,
                     narration=f"Payroll deduction batch {batch.reference}",
                     idempotency_key=idem_key,
+                    payment_use="payroll_clearing",
                 )
                 line.status = "applied"
                 line.repayment_id = repayment.id

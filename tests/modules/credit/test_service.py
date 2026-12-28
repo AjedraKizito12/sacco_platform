@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import delete, func, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy import select as sa_select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
@@ -85,6 +85,24 @@ async def _cleanup(engine: AsyncEngine) -> None:
         await session.execute(delete(ChartOfAccount))
         await session.execute(delete(Member))
         await session.commit()
+
+
+async def _product_service(session: AsyncSession) -> LoanProductService:
+    """LoanProductService, with the ledger accounts _product_kwargs() names in place."""
+    kwargs = _product_kwargs()
+    for key, account_type in (
+        ("gl_principal_receivable_code", "asset"),
+        ("gl_interest_receivable_code", "asset"),
+        ("gl_interest_income_code", "income"),
+        ("gl_loan_loss_expense_code", "expense"),
+    ):
+        code = kwargs.get(key)
+        if code and not await session.scalar(
+            select(ChartOfAccount.id).where(ChartOfAccount.code == code)
+        ):
+            session.add(ChartOfAccount(code=code, name=key, account_type=account_type))
+    await session.flush()
+    return LoanProductService(session)
 
 
 async def _setup_disbursed_loan(session: AsyncSession) -> Loan:
@@ -214,7 +232,7 @@ def _product_kwargs(**overrides) -> dict:
 async def test_create_loan_product_success(test_engine):
     session = await _new_session(test_engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         product = await svc.create(**_product_kwargs(name="Test Loan Product"))
         await session.commit()
 
@@ -234,7 +252,7 @@ async def test_create_loan_product_success(test_engine):
 async def test_create_loan_product_min_gt_max_raises(test_engine):
     session = await _new_session(test_engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         with pytest.raises(ValueError, match="min_amount"):
             await svc.create(
                 **_product_kwargs(
@@ -251,7 +269,7 @@ async def test_create_loan_product_min_gt_max_raises(test_engine):
 async def test_create_loan_product_negative_rate_raises(test_engine):
     session = await _new_session(test_engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         with pytest.raises(ValueError, match="annual_interest_rate"):
             await svc.create(**_product_kwargs(annual_interest_rate=Decimal("-1")))
     finally:
@@ -263,7 +281,7 @@ async def test_create_loan_product_negative_rate_raises(test_engine):
 async def test_create_loan_product_required_approvals_lt_1_raises(test_engine):
     session = await _new_session(test_engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         with pytest.raises(ValueError, match="required_approvals"):
             await svc.create(**_product_kwargs(required_approvals=0))
     finally:
@@ -275,7 +293,7 @@ async def test_create_loan_product_required_approvals_lt_1_raises(test_engine):
 async def test_get_loan_product_success(test_engine):
     session = await _new_session(test_engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         created = await svc.create(**_product_kwargs(name="Get Test Product"))
         await session.commit()
     finally:
@@ -297,7 +315,7 @@ async def test_get_loan_product_success(test_engine):
 async def test_get_unknown_product_raises(test_engine):
     session = await _new_session(test_engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         with pytest.raises(ValueError, match="not found"):
             await svc.get(uuid.uuid4())
     finally:
@@ -310,7 +328,7 @@ async def test_list_products_active_only_by_default(test_engine):
     actor = uuid.uuid4()
     session = await _new_session(test_engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         p_active = await svc.create(**_product_kwargs(name="Active Product", created_by=actor))
         p_inactive = await svc.create(**_product_kwargs(name="Inactive Product", created_by=actor))
         await svc.deactivate(p_inactive.id, deactivated_by=actor)
@@ -339,7 +357,7 @@ async def test_deactivate_product(test_engine):
     actor = uuid.uuid4()
     session = await _new_session(test_engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         product = await svc.create(**_product_kwargs(name="To Deactivate", created_by=actor))
         await session.commit()
     finally:
@@ -361,7 +379,7 @@ async def test_update_product_name(test_engine):
     actor = uuid.uuid4()
     session = await _new_session(test_engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         product = await svc.create(**_product_kwargs(name="Original Name", created_by=actor))
         await session.commit()
     finally:
@@ -386,7 +404,7 @@ async def test_update_write_off_threshold(test_engine):
     actor = uuid.uuid4()
     session = await _new_session(test_engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         product = await svc.create(**_product_kwargs(write_off_threshold=Decimal("0")))
         await session.commit()
     finally:
@@ -414,7 +432,7 @@ async def _make_product(engine: AsyncEngine, **overrides) -> LoanProduct:
     """Create a committed LoanProduct for use in application tests."""
     session = await _new_session(engine)
     try:
-        svc = LoanProductService(session)
+        svc = await _product_service(session)
         product = await svc.create(**_product_kwargs(**overrides))
         await session.commit()
         return product
@@ -2101,6 +2119,41 @@ async def test_write_off_below_threshold_direct(test_engine):
 
 
 @pytest.mark.asyncio
+async def test_write_off_without_an_account_uses_the_loans_own(test_engine):
+    """Not whatever sits on code 5100, which is Interest on Savings in the standard chart."""
+    from app.modules.credit.models import LoanProduct
+
+    accounts = await _setup_disbursement_accounts(test_engine)
+    loan = await _make_disbursed_loan(test_engine, accounts, "flat")
+    session = await _new_session(test_engine)
+    try:
+        ledger = LedgerService(session)
+        own = await ledger.create_account(
+            code="5200", name="Loan Write-offs", account_type="expense",
+            purpose="loan_loss_expense", created_by=accounts["actor"],
+        )
+        (await session.get(Loan, loan.id)).gl_loan_loss_expense_id = own.id
+        (await session.get(LoanProduct, loan.loan_product_id)).write_off_threshold = Decimal("999999")
+        await session.commit()
+
+        async def write_off(**extra):
+            return await LoanWriteOffService(session).write_off(
+                loan_id=loan.id, amount=Decimal("100"), reason="Bad debt",
+                actor_id=accounts["actor"], idempotency_key=uuid.uuid4().hex, **extra,
+            )
+
+        with pytest.raises(ValueError, match="can't be used for loan losses"):
+            await write_off(loan_loss_account_code=accounts["cash_account_code"])
+        result = await write_off()
+        debit = await ledger.get_debit_line(result["journal_entry_id"])
+        assert debit.account_id == own.id
+        await session.commit()
+    finally:
+        await session.close()
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
 async def test_write_off_gl_balanced(test_engine):
     """Write-off GL entry: Dr loan_loss_expense / Cr gl_principal_receivable_id — balanced."""
     from app.modules.ledger.models import JournalLine
@@ -2928,7 +2981,7 @@ async def test_disburse_cash_app_unknown_gl_account_raises(test_engine):
         accounts = await _setup_disbursement_accounts(test_engine)
         application = await _approved_cash_app_without_account(test_engine, accounts)
 
-        with pytest.raises(ValueError, match="GL account .* not found"):
+        with pytest.raises(ValueError, match="Account .* not found"):
             await _disburse_choosing(test_engine, application.id, accounts["actor"], uuid.uuid4())
     finally:
         await _cleanup(test_engine)

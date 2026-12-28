@@ -10,15 +10,57 @@ export const accountTypeSchema = z.enum([
   "expense",
 ]);
 
+// What an account is for. Mirrors app/modules/ledger/account_rules.py: a new
+// purpose is one row there and one row here. The rule for which form accepts
+// which purpose is NOT mirrored; the API sends it as AccountOut.usable_for.
+export const ACCOUNT_PURPOSES = [
+  { value: "cash", label: "Cash or bank", types: ["asset"] },
+  { value: "loan_receivable", label: "Loans to members", types: ["asset"] },
+  { value: "interest_receivable", label: "Loan interest receivable", types: ["asset"] },
+  { value: "fee_receivable", label: "Fees receivable", types: ["asset"] },
+  { value: "payroll_clearing", label: "Payroll deductions clearing", types: ["asset", "liability"] },
+  { value: "member_savings", label: "Member savings", types: ["liability"] },
+  { value: "share_capital", label: "Share capital", types: ["equity"] },
+  { value: "loan_interest_income", label: "Loan interest income", types: ["income"] },
+  { value: "fee_income", label: "Fee income", types: ["income"] },
+  { value: "loan_loss_expense", label: "Loan losses", types: ["expense"] },
+  {
+    value: "general",
+    label: "Other",
+    types: ["asset", "liability", "equity", "income", "expense"],
+  },
+] as const;
+
+export function accountPurposesFor(accountType: string) {
+  return ACCOUNT_PURPOSES.filter((p) => (p.types as readonly string[]).includes(accountType));
+}
+
+export function accountPurposeLabel(purpose: string | null): string {
+  if (purpose === null) return "Not set";
+  return ACCOUNT_PURPOSES.find((p) => p.value === purpose)?.label ?? purpose;
+}
+
+// Where a form asks for an account. Mirrors AccountUse in account_rules.py.
+export type AccountUse =
+  | "cash_payment"
+  | "payroll_clearing"
+  | "loan_payout_internal"
+  | "fee_journal_voucher"
+  | "savings_liability"
+  | "share_capital"
+  | "loan_principal_receivable"
+  | "loan_interest_receivable"
+  | "loan_interest_income"
+  | "loan_loss_expense"
+  | "fee_income"
+  | "fee_receivable";
+
+// No code: the API assigns it.
 export const accountSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .min(1)
-    .max(20)
-    .regex(/^[A-Z0-9.\-_]+$/, "Use uppercase letters, digits, ., -, or _"),
   name: z.string().trim().min(1).max(200),
   account_type: accountTypeSchema,
+  // One of ACCOUNT_PURPOSES; "" while nothing is chosen yet.
+  purpose: z.string().min(1, "Choose what the account is used for"),
   parent_id: uuid.optional(),
   description: z.string().trim().max(1000).optional().or(z.literal("")),
 });
@@ -33,7 +75,7 @@ export const journalLineSchema = z.object({
 
 export const manualJournalEntrySchema = z
   .object({
-    reference: z.string().trim().min(1).max(50),
+    // No reference: the API assigns the journal number.
     description: z.string().trim().min(1).max(500),
     lines: z.array(journalLineSchema).min(2, "Need at least two lines"),
     idempotency_key: idempotencyKey,
@@ -75,6 +117,8 @@ export interface AccountOut {
   code: string;
   name: string;
   account_type: string;
+  purpose: string | null;
+  usable_for: AccountUse[];
   parent_id: string | null;
   is_active: boolean;
   description: string | null;
@@ -106,5 +150,6 @@ export interface JournalEntryOut {
 
 export interface ManualGLSubmitOut {
   approval_request_id: string;
+  reference: string;
   status: string;
 }

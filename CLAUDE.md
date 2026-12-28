@@ -729,6 +729,25 @@ X. Long forms (loan applications, member onboarding) wire
 See `docs/superpowers/decisions/2026-06-02-impersonation-design.md` for
 the full design rationale.
 
+## Ledger account purposes + system numbers (do not violate)
+
+- `chart_of_accounts.purpose` says what an account is for. Which form accepts
+  which purpose is defined ONCE, in `app/modules/ledger/account_rules.py`
+  (`ACCOUNT_USES`). The API returns it as `AccountOut.usable_for`; portal
+  pickers filter on that through `<GlAccountSelect use=… />` and never on
+  `account_type` or codes. A new ledger picker = a new `AccountUse`.
+- Services that take a ledger account from an operator call
+  `LedgerService.require_usable_account` / `require_usable_code` before posting,
+  after the idempotency check. The manual journal is the one form that offers
+  every account.
+- `purpose IS NULL` = an account nobody classified; it is judged on its type
+  alone. The portal always asks for a purpose.
+- Operators never type codes or references: account codes
+  (`ledger/numbering.py`), fee type codes (from the name) and manual journal
+  references (`JV-YYYYMM-NNNNNN`) are assigned by the API when left out.
+- A write-off with no account named uses the loan's own loan-loss account, else
+  the only `loan_loss_expense` account. Never default to a hard-coded code.
+
 ## Fees module contracts (do not violate)
 - Fees module never writes to journal tables directly. Always via LedgerService.
 - Fees module never mutates savings balances directly. Always via SavingsService.system_debit/system_credit.

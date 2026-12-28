@@ -275,7 +275,7 @@ def test_tenant_migration_022_is_noop_without_app_role() -> None:
             run_tenant_migrations(schema)
             with conn.cursor() as cur:
                 cur.execute(f"SELECT version_num FROM {schema}.alembic_version")  # noqa: S608
-                assert cur.fetchone() == ("022",)
+                assert cur.fetchone()[0] >= "022"
         finally:
             with conn.cursor() as cur:
                 cur.execute(f"DROP SCHEMA {schema} CASCADE")

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import structlog
 from sqlalchemy import select
@@ -36,6 +36,7 @@ class LoanRepaymentService:
         narration: str | None = None,
         idempotency_key: str,
         savings_account_id: uuid.UUID | None = None,
+        payment_use: Literal["cash_payment", "payroll_clearing"] = "cash_payment",
     ) -> LoanRepayment:
         """Apply a repayment to a loan. Interest-first allocation.
 
@@ -109,6 +110,10 @@ class LoanRepaymentService:
                 overpayment=overpayment,
                 payment_account_id=payment_account_id,
                 savings_account_id=savings_account_id,
+            )
+        else:
+            await LedgerService(self._session).require_usable_account(
+                payment_account_id, payment_use
             )
 
         # ── Step 5: Post GL entry ─────────────────────────────────────────────

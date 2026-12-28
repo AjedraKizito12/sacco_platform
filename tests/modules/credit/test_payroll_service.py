@@ -8,7 +8,7 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import select, text
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 import app.modules.credit.executors  # noqa: F401 — registers credit executors
 from app.modules.credit.models import PayrollBatch, PayrollBatchLine
@@ -46,6 +46,33 @@ async def _new_session(engine: AsyncEngine):
     return session
 
 
+async def _clearing_account(session: AsyncSession, purpose: str = "payroll_clearing") -> uuid.UUID:
+    from app.modules.ledger.service import LedgerService
+
+    account = await LedgerService(session).create_account(
+        name="Payroll", account_type="asset", purpose=purpose, created_by=uuid.uuid4()
+    )
+    return account.id
+
+
+@pytest.mark.anyio
+async def test_submit_refuses_a_ledger_that_does_not_apply(test_engine: AsyncEngine) -> None:
+    from app.modules.credit.services.payroll import PayrollBatchService
+
+    session = await _new_session(test_engine)
+    try:
+        with pytest.raises(ValueError, match="can't be used for payroll deductions"):
+            await PayrollBatchService(session).submit_batch(
+                rows=[],
+                source_format="json",
+                actor_id=uuid.uuid4(),
+                idempotency_key=str(uuid.uuid4()),
+                clearing_account_id=await _clearing_account(session, "loan_receivable"),
+            )
+    finally:
+        await session.close()
+
+
 @pytest.mark.anyio
 async def test_submit_json_batch_creates_preview(test_engine: AsyncEngine) -> None:
     """JSON submission creates a batch with matched/unmatched lines."""
@@ -63,7 +90,7 @@ async def test_submit_json_batch_creates_preview(test_engine: AsyncEngine) -> No
         ]
 
         from app.modules.credit.services.payroll import PayrollBatchService
-        clearing_account_id = uuid.uuid4()  # not validated at submit time
+        clearing_account_id = await _clearing_account(session)
 
         svc = PayrollBatchService(session)
         batch = await svc.submit_batch(
@@ -99,7 +126,7 @@ async def test_submit_csv_batch_creates_preview(test_engine: AsyncEngine) -> Non
         ])
 
         from app.modules.credit.services.payroll import PayrollBatchService
-        clearing_account_id = uuid.uuid4()
+        clearing_account_id = await _clearing_account(session)
 
         svc = PayrollBatchService(session)
         batch = await svc.submit_batch_csv(
@@ -185,7 +212,7 @@ async def test_apply_before_approval_raises(test_engine: AsyncEngine) -> None:
         loan = await _setup_disbursed_loan(session)
 
         from app.modules.credit.services.payroll import PayrollBatchService
-        clearing_account_id = uuid.uuid4()
+        clearing_account_id = await _clearing_account(session)
 
         svc = PayrollBatchService(session)
         batch = await svc.submit_batch(

@@ -12,9 +12,17 @@ import {
   type LoanProductOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { PenaltyFeeTypeSelect } from "@/components/PenaltyFeeTypeSelect";
+import type { PenaltyFeeTypeOption } from "@/lib/loan-fee-types";
 import { apiErrorMessage } from "@/lib/api-error";
 
-export function EditProductForm({ product }: { product: LoanProductOut }) {
+export function EditProductForm({
+  product,
+  feeTypes,
+}: {
+  product: LoanProductOut;
+  feeTypes: PenaltyFeeTypeOption[];
+}) {
   const router = useRouter();
   const { resources } = useAuth();
 
@@ -71,9 +79,10 @@ export function EditProductForm({ product }: { product: LoanProductOut }) {
         render={({ field, id, describedBy, invalid }) => (
           <Textarea id={id} rows={2} aria-describedby={describedBy} aria-invalid={invalid} {...field} />
         )} />
-      <FormField control={form.control} name="penalty_fee_type_code" label="Penalty fee type code"
+      <FormField control={form.control} name="penalty_fee_type_code" label="Penalty fee"
         render={({ field, id, describedBy, invalid }) => (
-          <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} {...field} />
+          <PenaltyFeeTypeSelect id={id} feeTypes={feeTypes} allowNone={!product.penalty_fee_type_code} value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
         )} />
       <FormField control={form.control} name="write_off_threshold" label="Write-off threshold"
         render={({ field, id, describedBy, invalid }) => (

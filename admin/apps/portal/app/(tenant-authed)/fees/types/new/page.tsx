@@ -1,6 +1,7 @@
 // admin/apps/portal/app/(tenant-authed)/fees/types/new/page.tsx
 import { getTenantPageContext } from "@/auth/server-page-context";
-import { CreateFeeTypeForm, type GlAccountOption } from "./_components/CreateFeeTypeForm";
+import type { GlAccountOption } from "@/lib/gl-accounts";
+import { CreateFeeTypeForm } from "./_components/CreateFeeTypeForm";
 
 export const metadata = { title: "Create fee type" };
 

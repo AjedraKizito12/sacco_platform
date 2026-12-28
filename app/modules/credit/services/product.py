@@ -82,6 +82,19 @@ class LoanProductService:
                 f"Valid values: {sorted(_VALID_DESTINATIONS)}"
             )
 
+        from app.modules.ledger.service import LedgerService
+
+        ledger_svc = LedgerService(self._session)
+        await ledger_svc.require_usable_code(
+            gl_principal_receivable_code, "loan_principal_receivable"
+        )
+        await ledger_svc.require_usable_code(
+            gl_interest_receivable_code, "loan_interest_receivable"
+        )
+        await ledger_svc.require_usable_code(gl_interest_income_code, "loan_interest_income")
+        if gl_loan_loss_expense_code:
+            await ledger_svc.require_usable_code(gl_loan_loss_expense_code, "loan_loss_expense")
+
         product = LoanProduct(
             name=name,
             description=description,

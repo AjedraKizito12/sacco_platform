@@ -12,11 +12,6 @@ import {
   Input,
   MoneyInput,
   PercentageInput,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   toast,
 } from "@sacco/ui";
 import { useTypedMutation } from "@sacco/api-client";
@@ -26,14 +21,9 @@ import {
   type SavingsProductOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { apiErrorMessage } from "@/lib/api-error";
-
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
 
 export function CreateProductForm({ glAccounts }: { glAccounts: GlAccountOption[] }) {
   const router = useRouter();
@@ -45,7 +35,7 @@ export function CreateProductForm({ glAccounts }: { glAccounts: GlAccountOption[
       name: "",
       interest_rate: "",
       minimum_balance: "",
-      liability_account_id: "",
+      liability_account_id: onlyAccountFor(glAccounts, "savings_liability")?.id ?? "",
     },
   });
 
@@ -109,16 +99,9 @@ export function CreateProductForm({ glAccounts }: { glAccounts: GlAccountOption[
         )} />
       <FormField control={form.control} name="liability_account_id" label="Liability GL account" required className="sm:col-span-2"
         render={({ field, id, describedBy, invalid }) => (
-          <Select value={field.value} onValueChange={field.onChange}>
-            <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-              <SelectValue placeholder="Choose a GL account…" />
-            </SelectTrigger>
-            <SelectContent>
-              {glAccounts.map((a) => (
-                <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <GlAccountSelect id={id} accounts={glAccounts} use="savings_liability"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
         )} />
       </FormSection>
     </FormDialog>

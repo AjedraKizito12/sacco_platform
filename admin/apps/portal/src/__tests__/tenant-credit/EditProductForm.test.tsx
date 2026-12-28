@@ -45,7 +45,7 @@ function renderForm() {
   return render(
     <QueryClientProvider client={qc}>
       <TenantCurrencyProvider currency="UGX" timeZone="Africa/Kampala">
-        <EditProductForm product={product} />
+        <EditProductForm product={product} feeTypes={[]} />
       </TenantCurrencyProvider>
       <Toaster />
     </QueryClientProvider>,

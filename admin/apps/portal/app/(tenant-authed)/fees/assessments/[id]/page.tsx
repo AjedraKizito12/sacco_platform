@@ -4,8 +4,9 @@ import { notFound } from "next/navigation";
 import { Card, FormattedDate, FormattedDateTime, Money, StatusBadge } from "@sacco/ui";
 import type { FeeAssessmentDetailOut, FeeTypeOut } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 import { CollectionsTable } from "./_components/CollectionsTable";
-import { RecordCollectionButton, type GlAccountOption } from "./_components/RecordCollectionButton";
+import { RecordCollectionButton } from "./_components/RecordCollectionButton";
 
 export const metadata = { title: "Fee assessment" };
 

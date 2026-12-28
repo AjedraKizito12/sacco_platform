@@ -122,9 +122,9 @@ async def _seed_chart_of_accounts(session: AsyncSession, schema_name: str) -> No
                 await session.execute(
                     text(
                         "INSERT INTO chart_of_accounts "
-                        "(id, code, name, account_type, "
+                        "(id, code, name, account_type, purpose, "
                         "is_active, created_at, updated_at) "
-                        "VALUES (:id, :code, :name, :account_type, "
+                        "VALUES (:id, :code, :name, :account_type, :purpose, "
                         "true, now(), now()) "
                         "ON CONFLICT (code) DO NOTHING"
                     ),
@@ -133,6 +133,7 @@ async def _seed_chart_of_accounts(session: AsyncSession, schema_name: str) -> No
                         "code": account["code"],
                         "name": account["name"],
                         "account_type": account["account_type"],
+                        "purpose": account["purpose"],
                     },
                 )
         except ProgrammingError:

@@ -28,14 +28,11 @@ import {
   type LoanProductOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { PenaltyFeeTypeSelect } from "@/components/PenaltyFeeTypeSelect";
+import type { PenaltyFeeTypeOption } from "@/lib/loan-fee-types";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { apiErrorMessage } from "@/lib/api-error";
-
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
 
 const DESTS = [
   { value: "member_savings", label: "Member savings" },
@@ -43,7 +40,13 @@ const DESTS = [
   { value: "internal_gl", label: "Internal GL" },
 ] as const;
 
-export function CreateProductForm({ glAccounts }: { glAccounts: GlAccountOption[] }) {
+export function CreateProductForm({
+  glAccounts,
+  feeTypes,
+}: {
+  glAccounts: GlAccountOption[];
+  feeTypes: PenaltyFeeTypeOption[];
+}) {
   const router = useRouter();
   const { resources } = useAuth();
 
@@ -61,10 +64,10 @@ export function CreateProductForm({ glAccounts }: { glAccounts: GlAccountOption[
       required_approvals: "1",
       repayment_allocation: "INTEREST_PRINCIPAL",
       disbursement_destinations: [],
-      gl_principal_receivable_code: "",
-      gl_interest_receivable_code: "",
-      gl_interest_income_code: "",
-      gl_loan_loss_expense_code: "",
+      gl_principal_receivable_code: onlyAccountFor(glAccounts, "loan_principal_receivable")?.code ?? "",
+      gl_interest_receivable_code: onlyAccountFor(glAccounts, "loan_interest_receivable")?.code ?? "",
+      gl_interest_income_code: onlyAccountFor(glAccounts, "loan_interest_income")?.code ?? "",
+      gl_loan_loss_expense_code: onlyAccountFor(glAccounts, "loan_loss_expense")?.code ?? "",
       penalty_fee_type_code: "",
       write_off_threshold: "",
     },
@@ -101,24 +104,6 @@ export function CreateProductForm({ glAccounts }: { glAccounts: GlAccountOption[
         });
       },
     },
-  );
-
-  const glSelect = (
-    field: { value: string | undefined; onChange: (v: string) => void },
-    id: string,
-    describedBy: string | undefined,
-    invalid: boolean,
-  ) => (
-    <Select value={field.value ?? ""} onValueChange={field.onChange}>
-      <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-        <SelectValue placeholder="Choose a GL account…" />
-      </SelectTrigger>
-      <SelectContent>
-        {glAccounts.map((a) => (
-          <SelectItem key={a.id} value={a.code}>{a.code} — {a.name}</SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
   );
 
   return (
@@ -242,16 +227,33 @@ export function CreateProductForm({ glAccounts }: { glAccounts: GlAccountOption[
           </div>
         )} />
       <FormField control={form.control} name="gl_principal_receivable_code" label="Principal receivable GL" required
-        render={({ field, id, describedBy, invalid }) => glSelect(field, id, describedBy, invalid)} />
-      <FormField control={form.control} name="gl_interest_receivable_code" label="Interest receivable GL" required
-        render={({ field, id, describedBy, invalid }) => glSelect(field, id, describedBy, invalid)} />
-      <FormField control={form.control} name="gl_interest_income_code" label="Interest income GL" required
-        render={({ field, id, describedBy, invalid }) => glSelect(field, id, describedBy, invalid)} />
-      <FormField control={form.control} name="gl_loan_loss_expense_code" label="Loan-loss expense GL (optional)"
-        render={({ field, id, describedBy, invalid }) => glSelect(field, id, describedBy, invalid)} />
-      <FormField control={form.control} name="penalty_fee_type_code" label="Penalty fee type code (optional)"
         render={({ field, id, describedBy, invalid }) => (
-          <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} {...field} />
+          <GlAccountSelect id={id} accounts={glAccounts} use="loan_principal_receivable" valueKey="code"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
+        )} />
+      <FormField control={form.control} name="gl_interest_receivable_code" label="Interest receivable GL" required
+        render={({ field, id, describedBy, invalid }) => (
+          <GlAccountSelect id={id} accounts={glAccounts} use="loan_interest_receivable" valueKey="code"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
+        )} />
+      <FormField control={form.control} name="gl_interest_income_code" label="Interest income GL" required
+        render={({ field, id, describedBy, invalid }) => (
+          <GlAccountSelect id={id} accounts={glAccounts} use="loan_interest_income" valueKey="code"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
+        )} />
+      <FormField control={form.control} name="gl_loan_loss_expense_code" label="Loan-loss expense GL (optional)"
+        render={({ field, id, describedBy, invalid }) => (
+          <GlAccountSelect id={id} accounts={glAccounts} use="loan_loss_expense" valueKey="code"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
+        )} />
+      <FormField control={form.control} name="penalty_fee_type_code" label="Penalty fee (optional)"
+        render={({ field, id, describedBy, invalid }) => (
+          <PenaltyFeeTypeSelect id={id} feeTypes={feeTypes} value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
         )} />
       <FormField control={form.control} name="write_off_threshold" label="Write-off threshold (optional)"
         render={({ field, id, describedBy, invalid }) => (

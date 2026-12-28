@@ -11,11 +11,6 @@ import {
   FormField,
   MakerCheckerConfirmDialog,
   MoneyInput,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Textarea,
   toast,
 } from "@sacco/ui";
@@ -27,14 +22,9 @@ import {
   type WithdrawInput,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
-
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
 
 export function AccountActions({
   accountId,
@@ -45,6 +35,7 @@ export function AccountActions({
 }) {
   const router = useRouter();
   const { resources } = useAuth();
+  const cashAccountId = onlyAccountFor(glAccounts, "cash_payment")?.id ?? "";
 
   const [depositOpen, setDepositOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
@@ -56,24 +47,24 @@ export function AccountActions({
 
   const depositForm = useForm<DepositInput>({
     resolver: zodResolver(depositSchema),
-    defaultValues: { amount: "", payment_account_id: "", idempotency_key: depositKey, narration: "" },
+    defaultValues: { amount: "", payment_account_id: cashAccountId, idempotency_key: depositKey, narration: "" },
   });
   const withdrawForm = useForm<WithdrawInput>({
     resolver: zodResolver(withdrawSchema),
-    defaultValues: { amount: "", payment_account_id: "", idempotency_key: withdrawKey, narration: "" },
+    defaultValues: { amount: "", payment_account_id: cashAccountId, idempotency_key: withdrawKey, narration: "" },
   });
 
   // The transaction is settled: close the form and give the next one a new key.
   const finishDeposit = () => {
     setDepositOpen(false);
-    depositForm.reset({ amount: "", payment_account_id: "", idempotency_key: renewDepositKey(), narration: "" });
+    depositForm.reset({ amount: "", payment_account_id: cashAccountId, idempotency_key: renewDepositKey(), narration: "" });
     router.refresh();
   };
   const finishWithdraw = () => {
     setWithdrawConfirm(false);
     setWithdrawOpen(false);
     setPendingWithdraw(null);
-    withdrawForm.reset({ amount: "", payment_account_id: "", idempotency_key: renewWithdrawKey(), narration: "" });
+    withdrawForm.reset({ amount: "", payment_account_id: cashAccountId, idempotency_key: renewWithdrawKey(), narration: "" });
     router.refresh();
   };
 
@@ -121,30 +112,12 @@ export function AccountActions({
     },
   );
 
-  const glSelect = (
-    field: { value: string; onChange: (v: string) => void },
-    id: string,
-    describedBy: string | undefined,
-    invalid: boolean,
-  ) => (
-    <Select value={field.value} onValueChange={field.onChange}>
-      <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-        <SelectValue placeholder="Choose a GL account…" />
-      </SelectTrigger>
-      <SelectContent>
-        {glAccounts.map((a) => (
-          <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-
   return (
     <div className="flex items-center gap-2">
-      <Button onClick={() => { depositForm.reset({ amount: "", payment_account_id: "", idempotency_key: depositKey, narration: "" }); setDepositOpen(true); }}>
+      <Button onClick={() => { depositForm.reset({ amount: "", payment_account_id: cashAccountId, idempotency_key: depositKey, narration: "" }); setDepositOpen(true); }}>
         Deposit
       </Button>
-      <Button variant="secondary" onClick={() => { withdrawForm.reset({ amount: "", payment_account_id: "", idempotency_key: withdrawKey, narration: "" }); setWithdrawOpen(true); }}>
+      <Button variant="secondary" onClick={() => { withdrawForm.reset({ amount: "", payment_account_id: cashAccountId, idempotency_key: withdrawKey, narration: "" }); setWithdrawOpen(true); }}>
         Withdraw
       </Button>
 
@@ -168,8 +141,12 @@ export function AccountActions({
                 value={field.value ?? ""} onValueChange={field.onChange}
                 onBlur={field.onBlur} name={field.name} ref={field.ref} />
             )} />
-          <FormField control={depositForm.control} name="payment_account_id" label="Cash / payment GL account" required
-            render={({ field, id, describedBy, invalid }) => glSelect(field, id, describedBy, invalid)} />
+          <FormField control={depositForm.control} name="payment_account_id" label="Cash or bank account" required
+            render={({ field, id, describedBy, invalid }) => (
+          <GlAccountSelect id={id} accounts={glAccounts} use="cash_payment"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
+        )} />
           <FormField control={depositForm.control} name="narration" label="Narration"
             render={({ field, id, describedBy, invalid }) => (
               <Textarea id={id} rows={2} aria-describedby={describedBy} aria-invalid={invalid} {...field} />
@@ -201,8 +178,12 @@ export function AccountActions({
                 value={field.value ?? ""} onValueChange={field.onChange}
                 onBlur={field.onBlur} name={field.name} ref={field.ref} />
             )} />
-          <FormField control={withdrawForm.control} name="payment_account_id" label="Cash / payment GL account" required
-            render={({ field, id, describedBy, invalid }) => glSelect(field, id, describedBy, invalid)} />
+          <FormField control={withdrawForm.control} name="payment_account_id" label="Cash or bank account" required
+            render={({ field, id, describedBy, invalid }) => (
+          <GlAccountSelect id={id} accounts={glAccounts} use="cash_payment"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
+        )} />
           <FormField control={withdrawForm.control} name="narration" label="Narration"
             render={({ field, id, describedBy, invalid }) => (
               <Textarea id={id} rows={2} aria-describedby={describedBy} aria-invalid={invalid} {...field} />

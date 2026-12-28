@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +18,28 @@ from app.modules.fees.models import FeeAssessment, FeeCollection, FeeType
 _log = structlog.get_logger(__name__)
 
 _SYSTEM_ACTOR = uuid.UUID("00000000-0000-0000-0000-000000000000")
+
+
+async def resolve_fee_type_code(session: AsyncSession, *, code: str | None, name: str) -> str:
+    """The given code if it is free; without one, a code made from the name.
+
+    "Late payment penalty" becomes LATE_PAYMENT_PENALTY. Raises ValueError when
+    the code (or, for a generated one, the name) already exists.
+    """
+    if code is not None:
+        if await session.scalar(select(FeeType.id).where(FeeType.code == code)) is not None:
+            raise ValueError(f"FeeType with code '{code}' already exists")
+        return code
+
+    same_name = select(FeeType.id).where(func.lower(FeeType.name) == name.strip().lower())
+    if await session.scalar(same_name) is not None:
+        raise ValueError(f"A fee type named '{name}' already exists")
+    base = re.sub(r"[^A-Z0-9]+", "_", name.upper()).strip("_")[:36].rstrip("_") or "FEE"
+    taken = set((await session.scalars(select(FeeType.code))).all())
+    candidate, n = base, 2
+    while candidate in taken:
+        candidate, n = f"{base}_{n}", n + 1
+    return candidate
 
 
 class FeeAssessmentService:
@@ -279,6 +302,10 @@ class FeeCollectionService:
 
         # Collection GL entry: Dr contra (cash), Cr receivable.
         ledger_svc = LedgerService(self._session)
+        await ledger_svc.require_usable_account(
+            contra_account_id,
+            "cash_payment" if method == "cash" else "fee_journal_voucher",
+        )
         entry = await ledger_svc.post_journal_entry(
             reference=f"FEE-COLL-{assessment_id}",
             description=f"Fee collection: {ft.name}",

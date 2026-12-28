@@ -31,7 +31,8 @@ class FeeTypeOut(BaseModel):
 
 
 class FeeTypeCreateIn(BaseModel):
-    code: str
+    # Leave out: the system makes one from the name.
+    code: str | None = None
     name: str
     description: str | None = None
     applicable_to: str

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TenantCurrencyProvider, Toaster, toast } from "@sacco/ui";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -16,12 +17,12 @@ vi.mock("@/auth/use-auth", () => ({
 
 import {
   AccountActions,
-  type GlAccountOption,
 } from "../../../app/(tenant-authed)/savings/accounts/[id]/_components/AccountActions";
 
 const GL_ID = "550e8400-e29b-41d4-a716-446655440099";
 const glAccounts: GlAccountOption[] = [
-  { id: GL_ID, code: "1020", name: "Cash in Hand", account_type: "asset" },
+  { id: GL_ID, code: "1020", name: "Cash in Hand", usable_for: ["cash_payment"] },
+  { id: "x1", code: "9999", name: "Not For This Form", usable_for: [] },
 ];
 
 function renderActions() {
@@ -47,7 +48,7 @@ describe("AccountActions", () => {
     renderActions();
     await userEvent.click(screen.getByRole("button", { name: "Deposit" }));
     await userEvent.type(screen.getByLabelText(/amount/i), "50000");
-    await userEvent.click(screen.getByLabelText(/cash \/ payment gl account/i));
+    await userEvent.click(screen.getByLabelText(/cash or bank account/i));
     await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
     await userEvent.click(screen.getByRole("button", { name: /post deposit/i }));
 
@@ -63,7 +64,7 @@ describe("AccountActions", () => {
     renderActions();
     await userEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     await userEvent.type(screen.getByLabelText(/amount/i), "10000");
-    await userEvent.click(screen.getByLabelText(/cash \/ payment gl account/i));
+    await userEvent.click(screen.getByLabelText(/cash or bank account/i));
     await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
     await userEvent.click(screen.getByRole("button", { name: /request withdrawal/i }));
 
@@ -81,7 +82,7 @@ describe("AccountActions", () => {
 
   async function fillAndSubmit(kind: "Deposit" | "Withdraw", amount: string) {
     await userEvent.type(screen.getByLabelText(/amount/i), amount);
-    await userEvent.click(screen.getByLabelText(/cash \/ payment gl account/i));
+    await userEvent.click(screen.getByLabelText(/cash or bank account/i));
     await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
     if (kind === "Deposit") {
       await userEvent.click(screen.getByRole("button", { name: /post deposit/i }));
@@ -157,5 +158,16 @@ describe("AccountActions", () => {
     await fillAndSubmit("Deposit", "1000");
     await userEvent.click(screen.getByRole("button", { name: /post deposit/i }));
     expect(deposit).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts with the only cash account chosen and hides accounts that don't apply", async () => {
+    renderActions();
+    await userEvent.click(screen.getByRole("button", { name: "Deposit" }));
+    const picker = screen.getByLabelText(/cash or bank account/i);
+    expect(picker).toHaveTextContent("1020 — Cash in Hand");
+    await userEvent.click(picker);
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+      "1020 — Cash in Hand",
+    ]);
   });
 });

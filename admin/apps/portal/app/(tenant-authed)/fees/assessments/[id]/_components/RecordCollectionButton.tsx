@@ -22,18 +22,17 @@ import {
   feeCollectionSchema,
   type FeeCollectionInput,
   type FeeCollectionOut,
+  type AccountUse,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
 
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
-
 const TERMINAL = new Set(["paid", "waived", "cancelled"]);
+
+const contraUse = (method: string): AccountUse =>
+  method === "cash" ? "cash_payment" : "fee_journal_voucher";
 
 export function RecordCollectionButton({
   assessmentId,
@@ -46,6 +45,7 @@ export function RecordCollectionButton({
 }) {
   const router = useRouter();
   const { resources } = useAuth();
+  const contraDefault = (method: string) => onlyAccountFor(glAccounts, contraUse(method))?.id ?? "";
   const [open, setOpen] = useState(false);
   const [idemKey, renewKey] = useIdempotencyKey();
 
@@ -55,7 +55,7 @@ export function RecordCollectionButton({
       fee_assessment_id: assessmentId,
       amount: "",
       method: "cash",
-      contra_account_id: "",
+      contra_account_id: contraDefault("cash"),
       idempotency_key: idemKey,
     },
   });
@@ -67,7 +67,7 @@ export function RecordCollectionButton({
       fee_assessment_id: assessmentId,
       amount: "",
       method: "cash",
-      contra_account_id: "",
+      contra_account_id: contraDefault("cash"),
       idempotency_key: renewKey(),
     });
     router.refresh();
@@ -121,7 +121,11 @@ export function RecordCollectionButton({
             )} />
           <FormField control={form.control} name="method" label="Method" required
             render={({ field, id, describedBy, invalid }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
+              <Select value={field.value} onValueChange={(method) => {
+                field.onChange(method);
+                // The other method's accounts don't apply any more.
+                form.setValue("contra_account_id", contraDefault(method));
+              }}>
                 <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
                   <SelectValue placeholder="Choose…" />
                 </SelectTrigger>
@@ -131,18 +135,11 @@ export function RecordCollectionButton({
                 </SelectContent>
               </Select>
             )} />
-          <FormField control={form.control} name="contra_account_id" label="Contra GL account" required
+          <FormField control={form.control} name="contra_account_id" label="Ledger account" required
             render={({ field, id, describedBy, invalid }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-                  <SelectValue placeholder="Choose a GL account…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {glAccounts.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <GlAccountSelect id={id} accounts={glAccounts} use={contraUse(form.watch("method"))}
+                value={field.value} onChange={field.onChange}
+                describedBy={describedBy} invalid={invalid} />
             )} />
         </FormDialog>
       ) : null}

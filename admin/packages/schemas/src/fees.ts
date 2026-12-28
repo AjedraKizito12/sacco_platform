@@ -22,12 +22,7 @@ export const feeTriggerKindSchema = z.enum([
 ]);
 
 export const feeTypeSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .min(1)
-    .max(40)
-    .regex(/^[a-z0-9_]+$/, "Use lowercase, digits, or _"),
+  // No code: the API makes one from the name.
   name: z.string().trim().min(1).max(200),
   description: z.string().trim().max(1000).optional().or(z.literal("")),
   applicable_to: feeApplicableToSchema,

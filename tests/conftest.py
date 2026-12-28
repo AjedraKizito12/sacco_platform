@@ -161,6 +161,9 @@ async def test_engine() -> AsyncGenerator[AsyncEngine, None]:
         await conn.execute(
             text(f"CREATE SEQUENCE IF NOT EXISTS {TEST_TENANT_SCHEMA}.payroll_batch_number_seq START 1")
         )
+        await conn.execute(
+            text(f"CREATE SEQUENCE IF NOT EXISTS {TEST_TENANT_SCHEMA}.manual_journal_number_seq START 1")
+        )
         # processed_events is Alembic-only DDL (not in Base.metadata) — create manually.
         await conn.execute(
             text(

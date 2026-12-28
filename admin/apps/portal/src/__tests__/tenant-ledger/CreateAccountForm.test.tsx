@@ -18,7 +18,10 @@ import {
   type AccountOption,
 } from "../../../app/(tenant-authed)/ledger/accounts/new/_components/CreateAccountForm";
 
-const parents: AccountOption[] = [{ id: "p1", code: "1000", name: "Assets" }];
+const parents: AccountOption[] = [
+  { id: "p1", code: "1000", name: "Assets", account_type: "asset" },
+  { id: "p2", code: "2000", name: "Liabilities", account_type: "liability" },
+];
 
 function renderForm() {
   const qc = new QueryClient();
@@ -38,24 +41,47 @@ describe("CreateAccountForm", () => {
     toast.dismiss();
   });
 
-  it("blocks submit on a blank code", async () => {
+  it("blocks submit until a name and a use are given", async () => {
     renderForm();
     await userEvent.click(screen.getByRole("button", { name: /create account/i }));
     expect(createAccount).not.toHaveBeenCalled();
   });
 
   it("creates an account and redirects", async () => {
-    createAccount.mockResolvedValue({ data: { id: "a9" }, error: undefined });
+    createAccount.mockResolvedValue({ data: { id: "a9", code: "1400" }, error: undefined });
     renderForm();
-    await userEvent.type(screen.getByLabelText(/^code/i), "1010");
+    expect(screen.queryByLabelText(/^code/i)).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/^name/i), "Cash");
+    await userEvent.click(screen.getByLabelText(/used for/i));
+    await userEvent.click(await screen.findByRole("option", { name: "Cash or bank" }));
     await userEvent.click(screen.getByRole("button", { name: /create account/i }));
 
-    expect(await screen.findByText(/account created/i)).toBeInTheDocument();
+    expect(await screen.findByText(/account 1400 created/i)).toBeInTheDocument();
     const call = createAccount.mock.calls[0]![0];
-    expect(call).toMatchObject({ code: "1010", name: "Cash", account_type: "asset" });
+    expect(call).toMatchObject({ name: "Cash", account_type: "asset", purpose: "cash" });
+    expect(call).not.toHaveProperty("code");
     expect(call).not.toHaveProperty("parent_id");
     expect(call).not.toHaveProperty("description");
     expect(push).toHaveBeenCalledWith("/ledger/accounts");
+  });
+
+  it("offers only uses and parents that fit the account type", async () => {
+    renderForm();
+    await userEvent.click(screen.getByLabelText(/account type/i));
+    await userEvent.click(await screen.findByRole("option", { name: "Liability" }));
+
+    await userEvent.click(screen.getByLabelText(/used for/i));
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+      "Payroll deductions clearing",
+      "Member savings",
+      "Other",
+    ]);
+    await userEvent.click(screen.getByRole("option", { name: "Member savings" }));
+
+    await userEvent.click(screen.getByLabelText(/parent account/i));
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual([
+      "None",
+      "2000 — Liabilities",
+    ]);
   });
 });

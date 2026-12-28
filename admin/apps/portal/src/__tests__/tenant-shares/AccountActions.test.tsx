@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TenantCurrencyProvider, Toaster, toast } from "@sacco/ui";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -16,12 +17,12 @@ vi.mock("@/auth/use-auth", () => ({
 
 import {
   AccountActions,
-  type GlAccountOption,
 } from "../../../app/(tenant-authed)/shares/accounts/[id]/_components/AccountActions";
 
 const GL_ID = "550e8400-e29b-41d4-a716-446655440099";
 const glAccounts: GlAccountOption[] = [
-  { id: GL_ID, code: "1020", name: "Cash in Hand", account_type: "asset" },
+  { id: GL_ID, code: "1020", name: "Cash in Hand", usable_for: ["cash_payment"] },
+  { id: "x1", code: "9999", name: "Not For This Form", usable_for: [] },
 ];
 
 function renderActions() {
@@ -47,7 +48,7 @@ describe("AccountActions", () => {
     renderActions();
     await userEvent.click(screen.getByRole("button", { name: "Purchase" }));
     await userEvent.type(screen.getByLabelText(/quantity/i), "5");
-    await userEvent.click(screen.getByLabelText(/cash \/ payment gl account/i));
+    await userEvent.click(screen.getByLabelText(/cash or bank account/i));
     await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
     await userEvent.click(screen.getByRole("button", { name: /post purchase/i }));
 
@@ -63,7 +64,7 @@ describe("AccountActions", () => {
     renderActions();
     await userEvent.click(screen.getByRole("button", { name: "Redeem" }));
     await userEvent.type(screen.getByLabelText(/quantity/i), "3");
-    await userEvent.click(screen.getByLabelText(/cash \/ payment gl account/i));
+    await userEvent.click(screen.getByLabelText(/cash or bank account/i));
     await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
     await userEvent.click(screen.getByRole("button", { name: /request redemption/i }));
 
@@ -88,7 +89,7 @@ describe("AccountActions", () => {
     for (const quantity of ["1", "2"]) {
       await userEvent.click(screen.getByRole("button", { name: open }));
       await userEvent.type(screen.getByLabelText(/quantity/i), quantity);
-      await userEvent.click(screen.getByLabelText(/cash \/ payment gl account/i));
+      await userEvent.click(screen.getByLabelText(/cash or bank account/i));
       await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
       await userEvent.click(screen.getByRole("button", { name: submit }));
       if (open === "Redeem") {

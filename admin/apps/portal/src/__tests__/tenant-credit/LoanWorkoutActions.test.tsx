@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TenantCurrencyProvider, Toaster, toast } from "@sacco/ui";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -17,11 +18,11 @@ vi.mock("@/auth/use-auth", () => ({
 
 import {
   LoanWorkoutActions,
-  type GlAccountOption,
 } from "../../../app/(tenant-authed)/credit/loans/[id]/_components/LoanWorkoutActions";
 
 const glAccounts: GlAccountOption[] = [
-  { id: "g1", code: "5100", name: "Loan Loss", account_type: "expense" },
+  { id: "g1", code: "5100", name: "Loan Loss", usable_for: ["loan_loss_expense"] },
+  { id: "x1", code: "9999", name: "Not For This Form", usable_for: [] },
 ];
 
 function renderActions(status: string) {

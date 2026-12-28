@@ -337,7 +337,7 @@ async def test_submit_manual_entry_creates_pending_approval(test_engine):
     session = await _new_session(test_engine)
     try:
         svc = LedgerService(session)
-        approval_id = await svc.submit_manual_entry(
+        approval_id, _ = await svc.submit_manual_entry(
             reference="MANUAL-001",
             description="Manual adjustment",
             submitted_by=uuid.uuid4(),
@@ -366,7 +366,7 @@ async def test_executor_posts_journal_entry_on_approve(test_engine):
     session = await _new_session(test_engine)
     try:
         svc = LedgerService(session)
-        approval_id = await svc.submit_manual_entry(
+        approval_id, _ = await svc.submit_manual_entry(
             reference="MANUAL-002",
             description="Board adjustment",
             submitted_by=maker_id,

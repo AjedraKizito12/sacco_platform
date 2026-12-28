@@ -7,7 +7,8 @@ import type {
   ShareTransactionOut,
 } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
-import { AccountActions, type GlAccountOption } from "./_components/AccountActions";
+import type { GlAccountOption } from "@/lib/gl-accounts";
+import { AccountActions } from "./_components/AccountActions";
 import { TransactionsTable } from "./_components/TransactionsTable";
 
 export const metadata = { title: "Share account" };

@@ -38,6 +38,7 @@ async def create_account(
             account_type=body.account_type,
             created_by=user.id,
             parent_id=body.parent_id,
+            purpose=body.purpose,
             description=body.description,
         )
     except ValueError as exc:
@@ -89,7 +90,7 @@ async def submit_manual_entry(
         for ln in body.lines
     ]
     try:
-        approval_id = await svc.submit_manual_entry(
+        approval_id, reference = await svc.submit_manual_entry(
             reference=body.reference,
             description=body.description,
             submitted_by=user.id,
@@ -98,7 +99,9 @@ async def submit_manual_entry(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return ManualGLSubmitOut(approval_request_id=approval_id, status="pending")
+    return ManualGLSubmitOut(
+        approval_request_id=approval_id, reference=reference, status="pending"
+    )
 
 
 @router.get("/journal-entries", response_model=list[JournalEntryOut])

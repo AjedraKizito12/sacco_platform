@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Card, FormattedDateTime, Money } from "@sacco/ui";
-import type { AccountWithBalanceOut } from "@sacco/schemas";
+import { accountPurposeLabel, type AccountWithBalanceOut } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
 
 export const metadata = { title: "Account" };
@@ -43,6 +43,7 @@ export default async function LedgerAccountDetailPage({
           </span>
         </div>
         <Row label="Type">{account.account_type}</Row>
+        <Row label="Used for">{accountPurposeLabel(account.purpose)}</Row>
         <Row label="Active">{account.is_active ? "Yes" : "No"}</Row>
         <Row label="Description">{account.description ?? "—"}</Row>
         <Row label="Parent">{account.parent_id ?? "—"}</Row>

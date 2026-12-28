@@ -24,6 +24,8 @@ import {
   type PayrollBatchOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { apiErrorMessage } from "@/lib/api-error";
 
 export interface MemberOption {
@@ -31,13 +33,6 @@ export interface MemberOption {
   full_name: string;
   member_number: string;
 }
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
-
 export function CreatePayrollBatchForm({
   members,
   glAccounts,
@@ -53,7 +48,7 @@ export function CreatePayrollBatchForm({
     resolver: zodResolver(payrollBatchSchema),
     defaultValues: {
       rows: [{ member_id: "", amount: "" }],
-      clearing_account_id: "",
+      clearing_account_id: onlyAccountFor(glAccounts, "payroll_clearing")?.id ?? "",
       idempotency_key: idemKey,
     },
   });
@@ -146,16 +141,9 @@ export function CreatePayrollBatchForm({
 
       <FormField control={form.control} name="clearing_account_id" label="Clearing account" required
         render={({ field, id, describedBy, invalid }) => (
-          <Select value={field.value} onValueChange={field.onChange}>
-            <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-              <SelectValue placeholder="Choose a GL account…" />
-            </SelectTrigger>
-            <SelectContent>
-              {glAccounts.map((a) => (
-                <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <GlAccountSelect id={id} accounts={glAccounts} use="payroll_clearing"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
         )} />
 
     </FormDialog>

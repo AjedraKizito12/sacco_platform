@@ -31,14 +31,9 @@ import {
   type WriteOffOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
-
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
 
 export function LoanWorkoutActions({
   loanId,
@@ -189,16 +184,9 @@ export function LoanWorkoutActions({
             )} />
           <FormField control={writeOffForm.control} name="loan_loss_account_code" label="Loan-loss GL account"
             render={({ field, id, describedBy, invalid }) => (
-              <Select value={field.value ?? ""} onValueChange={field.onChange}>
-                <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-                  <SelectValue placeholder="Default (product setting)…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {glAccounts.map((a) => (
-                    <SelectItem key={a.id} value={a.code}>{a.code} — {a.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <GlAccountSelect id={id} accounts={glAccounts} use="loan_loss_expense" valueKey="code"
+                value={field.value} onChange={field.onChange}
+                describedBy={describedBy} invalid={invalid} placeholder="Use the loan's own account" />
             )} />
         </FormDialog>
       ) : null}

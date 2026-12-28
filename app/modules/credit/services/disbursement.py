@@ -147,13 +147,12 @@ class LoanDisbursementService:
                     "disbursement_account_id is required for 'cash' and "
                     "'internal_gl' destinations"
                 )
-            gl_account = await self._session.get(
-                ChartOfAccount, application.disbursement_account_id
+            gl_account = await LedgerService(self._session).require_usable_account(
+                application.disbursement_account_id,
+                "cash_payment"
+                if application.disbursement_destination == "cash"
+                else "loan_payout_internal",
             )
-            if gl_account is None:
-                raise ValueError(
-                    f"GL account '{application.disbursement_account_id}' not found"
-                )
             disbursement_account_id = gl_account.id
 
         # Step 4: Generate loan_reference from sequence.

@@ -9,7 +9,7 @@ const U = "550e8400-e29b-41d4-a716-446655440000";
 const V = "550e8400-e29b-41d4-a716-446655440001";
 
 describe("ledger schemas", () => {
-  const base = { reference: "JV-1", description: "Test", idempotency_key: "abcd1234efgh" };
+  const base = { description: "Test", idempotency_key: "abcd1234efgh" };
 
   it("rejects unbalanced lines", () => {
     expect(
@@ -49,7 +49,7 @@ describe("ledger schemas", () => {
 
   it("read types are structurally usable", () => {
     const a: AccountWithBalanceOut = {
-      id: "a1", code: "1000", name: "Cash", account_type: "asset", parent_id: null,
+      id: "a1", code: "1000", name: "Cash", account_type: "asset", purpose: "cash", usable_for: ["cash_payment"], parent_id: null,
       is_active: true, description: null, created_at: "t", updated_at: "t", balance: "100.0000",
     };
     const e: JournalEntryOut = {

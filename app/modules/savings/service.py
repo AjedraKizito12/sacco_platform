@@ -59,6 +59,12 @@ class SavingsService:
         if minimum_balance < 0:
             raise ValueError("minimum_balance must be >= 0")
 
+        from app.modules.ledger.service import LedgerService
+
+        await LedgerService(self._session).require_usable_account(
+            liability_account_id, "savings_liability"
+        )
+
         product = SavingsProduct(
             name=name,
             interest_rate=interest_rate,
@@ -321,6 +327,7 @@ class SavingsService:
             return existing
 
         account = await self.get_account(savings_account_id)
+        await ledger_svc.require_usable_account(payment_account_id, "cash_payment")
 
         entry = await ledger_svc.post_journal_entry(
             reference=f"SAV-DEP-{savings_account_id}",
@@ -413,6 +420,12 @@ class SavingsService:
                 "savings.withdrawal.idempotent_hit", idempotency_key=idempotency_key
             )
             return existing_req.id
+
+        from app.modules.ledger.service import LedgerService
+
+        await LedgerService(self._session).require_usable_account(
+            payment_account_id, "cash_payment"
+        )
 
         balance = await self.get_balance(savings_account_id)
 

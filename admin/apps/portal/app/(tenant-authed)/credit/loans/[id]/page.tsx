@@ -19,7 +19,8 @@ import type {
   RestructuringOut,
 } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
-import { RecordRepaymentButton, type GlAccountOption } from "./_components/RecordRepaymentButton";
+import type { GlAccountOption } from "@/lib/gl-accounts";
+import { RecordRepaymentButton } from "./_components/RecordRepaymentButton";
 import { LoanWorkoutActions } from "./_components/LoanWorkoutActions";
 import { ScheduleTable } from "./_components/ScheduleTable";
 import { RepaymentsTable } from "./_components/RepaymentsTable";

@@ -11,11 +11,6 @@ import {
   FormField,
   Input,
   MakerCheckerConfirmDialog,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Textarea,
   toast,
 } from "@sacco/ui";
@@ -27,14 +22,9 @@ import {
   type RedeemSharesInput,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
-
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
 
 export function AccountActions({
   accountId,
@@ -45,6 +35,7 @@ export function AccountActions({
 }) {
   const router = useRouter();
   const { resources } = useAuth();
+  const cashAccountId = onlyAccountFor(glAccounts, "cash_payment")?.id ?? "";
 
   const [purchaseOpen, setPurchaseOpen] = useState(false);
   const [redeemOpen, setRedeemOpen] = useState(false);
@@ -56,24 +47,24 @@ export function AccountActions({
 
   const purchaseForm = useForm<PurchaseSharesInput>({
     resolver: zodResolver(purchaseSharesSchema),
-    defaultValues: { quantity: "", payment_account_id: "", idempotency_key: purchaseKey },
+    defaultValues: { quantity: "", payment_account_id: cashAccountId, idempotency_key: purchaseKey },
   });
   const redeemForm = useForm<RedeemSharesInput>({
     resolver: zodResolver(redeemSharesSchema),
-    defaultValues: { quantity: "", payment_account_id: "", reason: "", idempotency_key: redeemKey },
+    defaultValues: { quantity: "", payment_account_id: cashAccountId, reason: "", idempotency_key: redeemKey },
   });
 
   // The transaction is settled: close the form and give the next one a new key.
   const finishPurchase = () => {
     setPurchaseOpen(false);
-    purchaseForm.reset({ quantity: "", payment_account_id: "", idempotency_key: renewPurchaseKey() });
+    purchaseForm.reset({ quantity: "", payment_account_id: cashAccountId, idempotency_key: renewPurchaseKey() });
     router.refresh();
   };
   const finishRedeem = () => {
     setRedeemConfirm(false);
     setRedeemOpen(false);
     setPendingRedeem(null);
-    redeemForm.reset({ quantity: "", payment_account_id: "", reason: "", idempotency_key: renewRedeemKey() });
+    redeemForm.reset({ quantity: "", payment_account_id: cashAccountId, reason: "", idempotency_key: renewRedeemKey() });
     router.refresh();
   };
 
@@ -121,30 +112,12 @@ export function AccountActions({
     },
   );
 
-  const glSelect = (
-    field: { value: string; onChange: (v: string) => void },
-    id: string,
-    describedBy: string | undefined,
-    invalid: boolean,
-  ) => (
-    <Select value={field.value} onValueChange={field.onChange}>
-      <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-        <SelectValue placeholder="Choose a GL account…" />
-      </SelectTrigger>
-      <SelectContent>
-        {glAccounts.map((a) => (
-          <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-
   return (
     <div className="flex items-center gap-2">
-      <Button onClick={() => { purchaseForm.reset({ quantity: "", payment_account_id: "", idempotency_key: purchaseKey }); setPurchaseOpen(true); }}>
+      <Button onClick={() => { purchaseForm.reset({ quantity: "", payment_account_id: cashAccountId, idempotency_key: purchaseKey }); setPurchaseOpen(true); }}>
         Purchase
       </Button>
-      <Button variant="secondary" onClick={() => { redeemForm.reset({ quantity: "", payment_account_id: "", reason: "", idempotency_key: redeemKey }); setRedeemOpen(true); }}>
+      <Button variant="secondary" onClick={() => { redeemForm.reset({ quantity: "", payment_account_id: cashAccountId, reason: "", idempotency_key: redeemKey }); setRedeemOpen(true); }}>
         Redeem
       </Button>
 
@@ -167,8 +140,12 @@ export function AccountActions({
               <Input id={id} inputMode="numeric" aria-describedby={describedBy}
                 aria-invalid={invalid} {...field} />
             )} />
-          <FormField control={purchaseForm.control} name="payment_account_id" label="Cash / payment GL account" required
-            render={({ field, id, describedBy, invalid }) => glSelect(field, id, describedBy, invalid)} />
+          <FormField control={purchaseForm.control} name="payment_account_id" label="Cash or bank account" required
+            render={({ field, id, describedBy, invalid }) => (
+          <GlAccountSelect id={id} accounts={glAccounts} use="cash_payment"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
+        )} />
         </FormDialog>
       ) : null}
 
@@ -195,8 +172,12 @@ export function AccountActions({
               <Input id={id} inputMode="numeric" aria-describedby={describedBy}
                 aria-invalid={invalid} {...field} />
             )} />
-          <FormField control={redeemForm.control} name="payment_account_id" label="Cash / payment GL account" required
-            render={({ field, id, describedBy, invalid }) => glSelect(field, id, describedBy, invalid)} />
+          <FormField control={redeemForm.control} name="payment_account_id" label="Cash or bank account" required
+            render={({ field, id, describedBy, invalid }) => (
+          <GlAccountSelect id={id} accounts={glAccounts} use="cash_payment"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
+        )} />
           <FormField control={redeemForm.control} name="reason" label="Reason"
             render={({ field, id, describedBy, invalid }) => (
               <Textarea id={id} rows={2} aria-describedby={describedBy} aria-invalid={invalid} {...field} />

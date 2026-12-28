@@ -27,14 +27,9 @@ import {
   type FeeTypeOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { apiErrorMessage } from "@/lib/api-error";
-
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
 
 export function CreateFeeTypeForm({ glAccounts }: { glAccounts: GlAccountOption[] }) {
   const router = useRouter();
@@ -43,7 +38,6 @@ export function CreateFeeTypeForm({ glAccounts }: { glAccounts: GlAccountOption[
   const form = useForm<FeeTypeInput>({
     resolver: zodResolver(feeTypeSchema),
     defaultValues: {
-      code: "",
       name: "",
       description: "",
       applicable_to: "member",
@@ -52,8 +46,8 @@ export function CreateFeeTypeForm({ glAccounts }: { glAccounts: GlAccountOption[
       currency: "UGX",
       trigger_kind: "manual",
       event_name: "",
-      gl_income_account_code: "",
-      gl_receivable_account_code: "",
+      gl_income_account_code: onlyAccountFor(glAccounts, "fee_income")?.code ?? "",
+      gl_receivable_account_code: onlyAccountFor(glAccounts, "fee_receivable")?.code ?? "",
       requires_collection: false,
     },
   });
@@ -83,24 +77,6 @@ export function CreateFeeTypeForm({ glAccounts }: { glAccounts: GlAccountOption[
     },
   );
 
-  const glSelect = (
-    field: { value: string; onChange: (v: string) => void },
-    id: string,
-    describedBy: string | undefined,
-    invalid: boolean,
-  ) => (
-    <Select value={field.value} onValueChange={field.onChange}>
-      <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-        <SelectValue placeholder="Choose a GL account…" />
-      </SelectTrigger>
-      <SelectContent>
-        {glAccounts.map((a) => (
-          <SelectItem key={a.id} value={a.code}>{a.code} — {a.name}</SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-
   return (
     <FormDialog
       title="Create fee type"
@@ -120,10 +96,6 @@ export function CreateFeeTypeForm({ glAccounts }: { glAccounts: GlAccountOption[
       }
     >
       <FormSection columns={2}>
-      <FormField control={form.control} name="code" label="Code" required
-        render={({ field, id, describedBy, invalid }) => (
-          <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} {...field} />
-        )} />
       <FormField control={form.control} name="name" label="Name" required
         render={({ field, id, describedBy, invalid }) => (
           <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} {...field} />
@@ -187,9 +159,17 @@ export function CreateFeeTypeForm({ glAccounts }: { glAccounts: GlAccountOption[
           <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} {...field} />
         )} />
       <FormField control={form.control} name="gl_income_account_code" label="Income GL account" required
-        render={({ field, id, describedBy, invalid }) => glSelect(field, id, describedBy, invalid)} />
+        render={({ field, id, describedBy, invalid }) => (
+          <GlAccountSelect id={id} accounts={glAccounts} use="fee_income" valueKey="code"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
+        )} />
       <FormField control={form.control} name="gl_receivable_account_code" label="Receivable GL account" required
-        render={({ field, id, describedBy, invalid }) => glSelect(field, id, describedBy, invalid)} />
+        render={({ field, id, describedBy, invalid }) => (
+          <GlAccountSelect id={id} accounts={glAccounts} use="fee_receivable" valueKey="code"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
+        )} />
       <FormField control={form.control} name="requires_collection" label="Requires collection" className="sm:col-span-2"
         render={({ field, id }) => (
           <div className="flex items-center gap-2">

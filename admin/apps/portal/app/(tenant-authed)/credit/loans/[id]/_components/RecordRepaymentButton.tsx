@@ -10,11 +10,6 @@ import {
   FormDialog,
   FormField,
   MoneyInput,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Textarea,
   toast,
 } from "@sacco/ui";
@@ -25,14 +20,9 @@ import {
   type LoanRepaymentOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
-
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
 
 export function RecordRepaymentButton({
   loanId,
@@ -43,6 +33,7 @@ export function RecordRepaymentButton({
 }) {
   const router = useRouter();
   const { resources } = useAuth();
+  const cashAccountId = onlyAccountFor(glAccounts, "cash_payment")?.id ?? "";
   const [open, setOpen] = useState(false);
   const [idemKey, renewKey] = useIdempotencyKey();
 
@@ -50,7 +41,7 @@ export function RecordRepaymentButton({
     resolver: zodResolver(loanRepaymentSchema),
     defaultValues: {
       amount: "",
-      payment_account_id: "",
+      payment_account_id: cashAccountId,
       narration: "",
       idempotency_key: idemKey,
     },
@@ -59,7 +50,7 @@ export function RecordRepaymentButton({
   // The transaction is settled: close the form and give the next one a new key.
   const finish = () => {
     setOpen(false);
-    form.reset({ amount: "", payment_account_id: "", narration: "", idempotency_key: renewKey() });
+    form.reset({ amount: "", payment_account_id: cashAccountId, narration: "", idempotency_key: renewKey() });
     router.refresh();
   };
 
@@ -107,18 +98,11 @@ export function RecordRepaymentButton({
                 value={field.value ?? ""} onValueChange={field.onChange}
                 onBlur={field.onBlur} name={field.name} ref={field.ref} />
             )} />
-          <FormField control={form.control} name="payment_account_id" label="Payment GL account" required
+          <FormField control={form.control} name="payment_account_id" label="Cash or bank account" required
             render={({ field, id, describedBy, invalid }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-                  <SelectValue placeholder="Choose a GL account…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {glAccounts.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <GlAccountSelect id={id} accounts={glAccounts} use="cash_payment"
+                value={field.value} onChange={field.onChange}
+                describedBy={describedBy} invalid={invalid} />
             )} />
           <FormField control={form.control} name="narration" label="Narration"
             render={({ field, id, describedBy, invalid }) => (

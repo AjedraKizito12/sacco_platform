@@ -5,7 +5,9 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
+
+from app.modules.ledger.account_rules import AccountPurpose, AccountUse, usable_for
 
 AccountType = Literal["asset", "liability", "equity", "income", "expense"]
 
@@ -13,9 +15,11 @@ AccountType = Literal["asset", "liability", "equity", "income", "expense"]
 # ── Request schemas ───────────────────────────────────────────────────────────
 
 class AccountIn(BaseModel):
-    code: str = Field(..., min_length=1, max_length=20)
+    # Leave out: the system assigns the next free code.
+    code: str | None = Field(default=None, min_length=1, max_length=20)
     name: str = Field(..., min_length=1, max_length=200)
     account_type: AccountType
+    purpose: AccountPurpose | None = None
     parent_id: uuid.UUID | None = None
     description: str | None = None
 
@@ -28,7 +32,8 @@ class JournalLineIn(BaseModel):
 
 
 class ManualGLSubmitIn(BaseModel):
-    reference: str = Field(..., min_length=1, max_length=100)
+    # Leave out: the system assigns the next journal number.
+    reference: str | None = Field(default=None, min_length=1, max_length=100)
     description: str = Field(..., min_length=1)
     idempotency_key: str = Field(..., min_length=1, max_length=200)
     lines: list[JournalLineIn] = Field(..., min_length=2)
@@ -41,6 +46,7 @@ class AccountOut(BaseModel):
     code: str
     name: str
     account_type: str
+    purpose: str | None
     parent_id: uuid.UUID | None
     is_active: bool
     description: str | None
@@ -48,6 +54,12 @@ class AccountOut(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def usable_for(self) -> list[AccountUse]:
+        """The places that accept this account; pickers filter on it."""
+        return usable_for(account_type=self.account_type, purpose=self.purpose)
 
 
 class AccountWithBalanceOut(AccountOut):
@@ -78,4 +90,5 @@ class JournalEntryOut(BaseModel):
 
 class ManualGLSubmitOut(BaseModel):
     approval_request_id: uuid.UUID
+    reference: str
     status: str

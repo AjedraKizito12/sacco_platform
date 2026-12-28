@@ -25,8 +25,11 @@ import {
   loanApplicationSchema,
   type LoanApplicationInput,
   type LoanApplicationOut,
+  type AccountUse,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { apiErrorMessage } from "@/lib/api-error";
 
 export interface MemberOption {
@@ -38,12 +41,8 @@ export interface ProductOption {
   id: string;
   name: string;
 }
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
+const payoutUse = (destination: string): AccountUse =>
+  destination === "cash" ? "cash_payment" : "loan_payout_internal";
 
 export function CreateApplicationForm({
   members,
@@ -58,6 +57,8 @@ export function CreateApplicationForm({
 }) {
   const router = useRouter();
   const { resources } = useAuth();
+  const payoutDefault = (destination: string) =>
+    onlyAccountFor(glAccounts, payoutUse(destination))?.id ?? "";
   const [idemKey] = useState(() => crypto.randomUUID());
 
   const form = useForm<LoanApplicationInput>({
@@ -69,7 +70,7 @@ export function CreateApplicationForm({
       requested_term_periods: "",
       purpose: "",
       disbursement_destination: "cash",
-      disbursement_account_id: "",
+      disbursement_account_id: payoutDefault("cash"),
       idempotency_key: idemKey,
     },
   });
@@ -159,7 +160,11 @@ export function CreateApplicationForm({
         )} />
       <FormField control={form.control} name="disbursement_destination" label="Disbursement destination" required
         render={({ field, id, describedBy, invalid }) => (
-          <Select value={field.value} onValueChange={field.onChange}>
+          <Select value={field.value} onValueChange={(destination) => {
+            field.onChange(destination);
+            // The other destination's accounts don't apply any more.
+            form.setValue("disbursement_account_id", payoutDefault(destination));
+          }}>
             <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
               <SelectValue placeholder="Choose…" />
             </SelectTrigger>
@@ -171,16 +176,9 @@ export function CreateApplicationForm({
         )} />
       <FormField control={form.control} name="disbursement_account_id" label="Disbursement account" required
         render={({ field, id, describedBy, invalid }) => (
-          <Select value={field.value ?? ""} onValueChange={field.onChange}>
-            <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-              <SelectValue placeholder="Choose a GL account…" />
-            </SelectTrigger>
-            <SelectContent>
-              {glAccounts.map((a) => (
-                <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <GlAccountSelect id={id} accounts={glAccounts} use={payoutUse(form.watch("disbursement_destination"))}
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
         )} />
       </FormSection>
     </FormDialog>

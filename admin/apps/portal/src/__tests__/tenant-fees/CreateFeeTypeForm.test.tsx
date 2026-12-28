@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TenantCurrencyProvider, Toaster, toast } from "@sacco/ui";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -15,12 +16,12 @@ vi.mock("@/auth/use-auth", () => ({
 
 import {
   CreateFeeTypeForm,
-  type GlAccountOption,
 } from "../../../app/(tenant-authed)/fees/types/new/_components/CreateFeeTypeForm";
 
 const GL = "4200";
 const glAccounts: GlAccountOption[] = [
-  { id: "g1", code: GL, name: "Fee Income", account_type: "income" },
+  { id: "g1", code: GL, name: "Fee Income", usable_for: ["fee_income", "fee_receivable"] },
+  { id: "x1", code: "9999", name: "Not For This Form", usable_for: [] },
 ];
 
 function renderForm() {
@@ -46,7 +47,7 @@ describe("CreateFeeTypeForm", () => {
     toast.dismiss();
   });
 
-  it("blocks submit on a blank code", async () => {
+  it("blocks submit on a blank name", async () => {
     renderForm();
     await userEvent.click(screen.getByRole("button", { name: /create fee type/i }));
     expect(createType).not.toHaveBeenCalled();
@@ -55,7 +56,7 @@ describe("CreateFeeTypeForm", () => {
   it("creates a fee type and redirects", async () => {
     createType.mockResolvedValue({ data: { id: "f9" }, error: undefined });
     renderForm();
-    await userEvent.type(screen.getByLabelText(/^code/i), "annual");
+    expect(screen.queryByLabelText(/^code/i)).not.toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/^name/i), "Annual Fee");
     await userEvent.type(screen.getByLabelText(/amount/i), "20000");
     await pickGl(/income gl/i);
@@ -65,7 +66,6 @@ describe("CreateFeeTypeForm", () => {
     expect(await screen.findByText(/fee type created/i)).toBeInTheDocument();
     const call = createType.mock.calls[0]![0];
     expect(call).toMatchObject({
-      code: "annual",
       name: "Annual Fee",
       applicable_to: "member",
       amount_kind: "fixed",
@@ -73,6 +73,7 @@ describe("CreateFeeTypeForm", () => {
       gl_income_account_code: GL,
       gl_receivable_account_code: GL,
     });
+    expect(call).not.toHaveProperty("code");
     expect(push).toHaveBeenCalledWith("/fees/types");
   });
 });

@@ -1,9 +1,9 @@
 // admin/apps/portal/app/(tenant-authed)/credit/applications/new/page.tsx
 import type { LoanProductOut, MemberOut } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 import {
   CreateApplicationForm,
-  type GlAccountOption,
   type MemberOption,
   type ProductOption,
 } from "./_components/CreateApplicationForm";

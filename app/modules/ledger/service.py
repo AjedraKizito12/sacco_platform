@@ -1,14 +1,22 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.ledger.account_rules import (
+    ACCOUNT_USES,
+    PURPOSE_TYPES,
+    AccountUse,
+    is_usable,
+)
 from app.modules.ledger.models import ChartOfAccount, JournalEntry, JournalLine
+from app.modules.ledger.numbering import next_account_code
 
 _VALID_ACCOUNT_TYPES = frozenset({"asset", "liability", "equity", "income", "expense"})
 _DEBIT_NORMAL = frozenset({"asset", "expense"})
@@ -25,35 +33,111 @@ class LedgerService:
     async def create_account(
         self,
         *,
-        code: str,
+        code: str | None = None,
         name: str,
         account_type: str,
         created_by: uuid.UUID,
         parent_id: uuid.UUID | None = None,
         description: str | None = None,
+        purpose: str | None = None,
     ) -> ChartOfAccount:
+        """Add an account. Without a ``code`` the system assigns the next free one."""
         if account_type not in _VALID_ACCOUNT_TYPES:
             raise ValueError(
                 f"Invalid account_type '{account_type}'. "
                 f"Must be one of: {sorted(_VALID_ACCOUNT_TYPES)}"
             )
 
-        existing = await self._session.scalar(
-            select(ChartOfAccount).where(ChartOfAccount.code == code)
-        )
-        if existing is not None:
-            raise ValueError(f"Account with code '{code}' already exists")
+        if purpose is not None and account_type not in PURPOSE_TYPES.get(purpose, ()):
+            raise ValueError(f"Purpose '{purpose}' does not fit an account of type '{account_type}'")
+
+        parent = await self.get_account(parent_id) if parent_id is not None else None
+        if code is None:
+            code = await self._next_account_code(
+                name=name, account_type=account_type, parent=parent
+            )
+        else:
+            existing = await self._session.scalar(
+                select(ChartOfAccount).where(ChartOfAccount.code == code)
+            )
+            if existing is not None:
+                raise ValueError(f"Account with code '{code}' already exists")
 
         account = ChartOfAccount(
             code=code,
             name=name,
             account_type=account_type,
+            purpose=purpose,
             parent_id=parent_id,
             description=description,
         )
         self._session.add(account)
         await self._session.flush()
         _log.info("account.created", code=code, account_type=account_type)
+        return account
+
+    async def _next_account_code(
+        self, *, name: str, account_type: str, parent: ChartOfAccount | None
+    ) -> str:
+        if parent is not None and parent.account_type != account_type:
+            raise ValueError(
+                f"Parent account '{parent.code}' is of type '{parent.account_type}', "
+                f"not '{account_type}'"
+            )
+        # One at a time per tenant, so two operators can't be given the same code.
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(current_schema() || '.account_code'))")
+        )
+        # A typed code used to stop a resubmitted form from adding the account
+        # twice. The name does that now.
+        duplicate = await self._session.scalar(
+            select(ChartOfAccount.code).where(
+                func.lower(ChartOfAccount.name) == name.strip().lower(),
+                ChartOfAccount.account_type == account_type,
+            )
+        )
+        if duplicate is not None:
+            raise ValueError(f"Account '{duplicate}' named '{name}' already exists")
+        taken = set((await self._session.scalars(select(ChartOfAccount.code))).all())
+        return next_account_code(
+            account_type=account_type,
+            parent_code=parent.code if parent is not None else None,
+            taken=taken,
+        )
+
+    async def require_usable_account(
+        self, account_id: uuid.UUID, use: AccountUse
+    ) -> ChartOfAccount:
+        """The account, if it may be used this way (see account_rules)."""
+        return self._check_usable(await self.get_account(account_id), use)
+
+    async def require_usable_code(self, code: str, use: AccountUse) -> ChartOfAccount:
+        account = await self._session.scalar(
+            select(ChartOfAccount).where(ChartOfAccount.code == code)
+        )
+        if account is None:
+            raise ValueError(f"GL account '{code}' not found")
+        return self._check_usable(account, use)
+
+    async def find_only_account_for(self, use: AccountUse) -> ChartOfAccount | None:
+        """The account set aside for this use, when there is exactly one."""
+        matches = [
+            a
+            for a in await self.list_accounts()
+            if a.purpose is not None
+            and is_usable(use, account_type=a.account_type, purpose=a.purpose)
+        ]
+        return matches[0] if len(matches) == 1 else None
+
+    @staticmethod
+    def _check_usable(account: ChartOfAccount, use: AccountUse) -> ChartOfAccount:
+        label = f"{account.code} — {account.name}"
+        if not account.is_active:
+            raise ValueError(f"Ledger account '{label}' is not active")
+        if not is_usable(use, account_type=account.account_type, purpose=account.purpose):
+            raise ValueError(
+                f"Ledger account '{label}' can't be used for {ACCOUNT_USES[use].label}"
+            )
         return account
 
     async def list_accounts(
@@ -163,15 +247,16 @@ class LedgerService:
     async def submit_manual_entry(
         self,
         *,
-        reference: str,
+        reference: str | None = None,
         description: str,
         submitted_by: uuid.UUID,
         idempotency_key: str,
         lines: list[dict[str, Any]],
-    ) -> uuid.UUID:
+    ) -> tuple[uuid.UUID, str]:
         """Submit a manual GL entry for maker-checker approval.
 
-        Returns the approval_request.id. The journal entry is NOT posted until
+        Returns (approval_request.id, reference); without a ``reference`` the
+        system assigns the next journal number (JV-YYYYMM-000001). The journal entry is NOT posted until
         the request is approved via ApprovalService.approve().
         """
         from app.modules.maker_checker.service import ApprovalService
@@ -185,6 +270,12 @@ class LedgerService:
             )
         if len(lines) < 2:
             raise ValueError("Journal entry must have at least 2 lines")
+
+        if reference is None:
+            seq = await self._session.scalar(
+                text("SELECT nextval('manual_journal_number_seq')")
+            )
+            reference = f"JV-{datetime.now(UTC):%Y%m}-{seq:06d}"
 
         payload = {
             "reference": reference,
@@ -214,7 +305,7 @@ class LedgerService:
             payload=payload,
             requested_by=submitted_by,
         )
-        return request.id
+        return request.id, reference
 
     async def get_debit_line(self, entry_id: uuid.UUID) -> JournalLine:
         """The debit side of an entry that has exactly one debit line.

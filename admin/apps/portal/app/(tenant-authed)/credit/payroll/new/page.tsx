@@ -1,9 +1,9 @@
 // admin/apps/portal/app/(tenant-authed)/credit/payroll/new/page.tsx
 import type { MemberOut } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 import {
   CreatePayrollBatchForm,
-  type GlAccountOption,
   type MemberOption,
 } from "./_components/CreatePayrollBatchForm";
 

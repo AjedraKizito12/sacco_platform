@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TenantCurrencyProvider, Toaster, toast } from "@sacco/ui";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -15,7 +16,6 @@ vi.mock("@/auth/use-auth", () => ({
 
 import {
   CreatePayrollBatchForm,
-  type GlAccountOption,
   type MemberOption,
 } from "../../../app/(tenant-authed)/credit/payroll/new/_components/CreatePayrollBatchForm";
 
@@ -25,7 +25,8 @@ const members: MemberOption[] = [
   { id: M1, full_name: "Ada Loan", member_number: "M-0001" },
 ];
 const glAccounts: GlAccountOption[] = [
-  { id: CL, code: "1099", name: "Payroll Clearing", account_type: "liability" },
+  { id: CL, code: "1099", name: "Payroll Clearing", usable_for: ["payroll_clearing"] },
+  { id: "x1", code: "9999", name: "Not For This Form", usable_for: [] },
 ];
 
 function renderForm() {

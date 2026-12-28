@@ -24,7 +24,9 @@ vi.mock("next/navigation", () => ({
 import { AccountsTable } from "../../../app/(tenant-authed)/ledger/accounts/_components/AccountsTable";
 
 const acct: AccountOut = {
-  id: "a1", code: "1000", name: "Cash", account_type: "asset", parent_id: null,
+  id: "a1", code: "1000", name: "Cash", account_type: "asset", purpose: "cash",
+    usable_for: ["cash_payment"],
+    parent_id: null,
   is_active: true, description: null, created_at: "t", updated_at: "t",
 };
 

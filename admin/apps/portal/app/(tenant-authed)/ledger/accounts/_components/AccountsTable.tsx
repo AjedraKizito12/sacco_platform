@@ -4,7 +4,7 @@
 import { useMemo } from "react";
 import Link from "next/link";
 import { DataTable, type DataTableProps, useTableUrlState } from "@sacco/ui";
-import type { AccountOut } from "@sacco/schemas";
+import { accountPurposeLabel, type AccountOut } from "@sacco/schemas";
 
 const columns: DataTableProps<AccountOut>["columns"] = [
   {
@@ -22,6 +22,12 @@ const columns: DataTableProps<AccountOut>["columns"] = [
   },
   { id: "name", accessorKey: "name", header: "Name" },
   { id: "account_type", accessorKey: "account_type", header: "Type" },
+  {
+    id: "purpose",
+    accessorKey: "purpose",
+    header: "Used for",
+    cell: ({ row }) => accountPurposeLabel(row.original.purpose),
+  },
   {
     id: "is_active",
     accessorKey: "is_active",

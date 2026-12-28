@@ -48,7 +48,6 @@ export function ManualGLForm({ accounts }: { accounts: AccountOption[] }) {
   const form = useForm<ManualJournalEntryInput>({
     resolver: zodResolver(manualJournalEntrySchema),
     defaultValues: {
-      reference: "",
       description: "",
       idempotency_key: idemKey,
       lines: [{ ...emptyLine }, { ...emptyLine }],
@@ -68,8 +67,8 @@ export function ManualGLForm({ accounts }: { accounts: AccountOption[] }) {
       return res.data as ManualGLSubmitOut;
     },
     {
-      onSuccess: () => {
-        toast.success("GL entry submitted — pending approval");
+      onSuccess: (data) => {
+        toast.success(`GL entry ${data.reference} submitted — pending approval`);
         router.push("/ledger/journal-entries");
       },
       onError: (error) => {
@@ -101,10 +100,6 @@ export function ManualGLForm({ accounts }: { accounts: AccountOption[] }) {
         </>
       }
     >
-      <FormField control={form.control} name="reference" label="Reference" required
-        render={({ field, id, describedBy, invalid }) => (
-          <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} {...field} />
-        )} />
       <FormField control={form.control} name="description" label="Description" required
         render={({ field, id, describedBy, invalid }) => (
           <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} {...field} />

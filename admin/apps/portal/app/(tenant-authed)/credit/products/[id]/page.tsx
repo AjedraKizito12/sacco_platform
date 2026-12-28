@@ -2,8 +2,9 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Card, FormattedDateTime, Money, Percentage } from "@sacco/ui";
-import type { LoanProductOut } from "@sacco/schemas";
+import type { FeeTypeOut, LoanProductOut } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
+import { loanFeeTypes } from "@/lib/loan-fee-types";
 import { EditProductForm } from "./_components/EditProductForm";
 
 export const metadata = { title: "Loan product" };
@@ -24,10 +25,10 @@ export default async function LoanProductDetailPage({
 }) {
   const { id } = await params;
   const { resources } = await getTenantPageContext();
-  const { data: product } = await (resources.credit.getProduct(id) as Promise<{
-    data?: LoanProductOut;
-    error?: unknown;
-  }>);
+  const [{ data: product }, { data: feeTypes }] = await Promise.all([
+    resources.credit.getProduct(id) as Promise<{ data?: LoanProductOut; error?: unknown }>,
+    resources.fees.listTypes({}) as Promise<{ data?: FeeTypeOut[]; error?: unknown }>,
+  ]);
   if (!product) notFound();
 
   return (
@@ -77,7 +78,7 @@ export default async function LoanProductDetailPage({
 
       <Card className="flex flex-col gap-3 p-6">
         <h2 className="text-[var(--text-h5)] font-semibold">Edit</h2>
-        <EditProductForm product={product} />
+        <EditProductForm product={product} feeTypes={loanFeeTypes(feeTypes ?? [])} />
       </Card>
     </div>
   );

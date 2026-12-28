@@ -230,7 +230,8 @@ class WriteOffIn(BaseModel):
     amount: Decimal = Field(gt=Decimal("0"))
     reason: str
     idempotency_key: str
-    loan_loss_account_code: str = "5100"
+    # None: the loan's own loan-loss account, else the only one in the ledger.
+    loan_loss_account_code: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -19,8 +19,13 @@ from app.modules.fees.schemas import (
     FeeTypeOut,
     FeeTypePatchIn,
 )
-from app.modules.fees.service import FeeAssessmentService, FeeCollectionService
+from app.modules.fees.service import (
+    FeeAssessmentService,
+    FeeCollectionService,
+    resolve_fee_type_code,
+)
 from app.modules.iam.dependencies import CurrentMember, CurrentTenantUser
+from app.modules.ledger.service import LedgerService
 
 router = APIRouter(prefix="/fees", tags=["fees"])
 # Member self-service fees (read-only; scoped to the current member).
@@ -66,12 +71,17 @@ async def get_fee_type(
 async def create_fee_type(
     body: FeeTypeCreateIn, session: Session, user: CurrentTenantUser
 ) -> FeeTypeOut:
-    existing = await session.scalar(select(FeeType).where(FeeType.code == body.code))
-    if existing is not None:
-        raise HTTPException(status_code=409, detail=f"FeeType with code '{body.code}' already exists")
+    ledger_svc = LedgerService(session)
+    try:
+        code = await resolve_fee_type_code(session, code=body.code, name=body.name)
+        await ledger_svc.require_usable_code(body.gl_income_account_code, "fee_income")
+        await ledger_svc.require_usable_code(body.gl_receivable_account_code, "fee_receivable")
+    except ValueError as exc:
+        status_code = 409 if "already exists" in str(exc) else 400
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
 
     ft = FeeType(
-        code=body.code,
+        code=code,
         name=body.name,
         description=body.description,
         applicable_to=body.applicable_to,

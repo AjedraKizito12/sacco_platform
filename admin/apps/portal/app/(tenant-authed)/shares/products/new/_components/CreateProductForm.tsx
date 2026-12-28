@@ -11,11 +11,6 @@ import {
   FormSection,
   Input,
   MoneyInput,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   toast,
 } from "@sacco/ui";
 import { useTypedMutation } from "@sacco/api-client";
@@ -25,14 +20,9 @@ import {
   type ShareProductOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
+import { GlAccountSelect } from "@/components/GlAccountSelect";
+import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { apiErrorMessage } from "@/lib/api-error";
-
-export interface GlAccountOption {
-  id: string;
-  code: string;
-  name: string;
-  account_type: string;
-}
 
 export function CreateProductForm({ glAccounts }: { glAccounts: GlAccountOption[] }) {
   const router = useRouter();
@@ -45,7 +35,7 @@ export function CreateProductForm({ glAccounts }: { glAccounts: GlAccountOption[
       par_value: "",
       minimum_shares: "1",
       maximum_shares: "",
-      share_capital_account_id: "",
+      share_capital_account_id: onlyAccountFor(glAccounts, "share_capital")?.id ?? "",
     },
   });
 
@@ -115,16 +105,9 @@ export function CreateProductForm({ glAccounts }: { glAccounts: GlAccountOption[
         )} />
       <FormField control={form.control} name="share_capital_account_id" label="Share capital GL account" required className="sm:col-span-2"
         render={({ field, id, describedBy, invalid }) => (
-          <Select value={field.value} onValueChange={field.onChange}>
-            <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
-              <SelectValue placeholder="Choose a GL account…" />
-            </SelectTrigger>
-            <SelectContent>
-              {glAccounts.map((a) => (
-                <SelectItem key={a.id} value={a.id}>{a.code} — {a.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <GlAccountSelect id={id} accounts={glAccounts} use="share_capital"
+            value={field.value} onChange={field.onChange}
+            describedBy={describedBy} invalid={invalid} />
         )} />
       </FormSection>
     </FormDialog>

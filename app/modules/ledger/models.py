@@ -37,6 +37,8 @@ class ChartOfAccount(AuditableMixin, Base):
     code: Mapped[str] = mapped_column(Text, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     account_type: Mapped[str] = mapped_column(Text, nullable=False)
+    # What the account is for (account_rules.PURPOSE_TYPES). NULL = not classified.
+    purpose: Mapped[str | None] = mapped_column(Text, nullable=True)
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("chart_of_accounts.id", name="fk_coa_parent"),
@@ -71,6 +73,12 @@ class ChartOfAccount(AuditableMixin, Base):
         CheckConstraint(
             "account_type IN ('asset', 'liability', 'equity', 'income', 'expense')",
             name="ck_coa_account_type",
+        ),
+        CheckConstraint(
+            "purpose IN ('cash', 'loan_receivable', 'interest_receivable', 'fee_receivable',"
+            " 'payroll_clearing', 'member_savings', 'share_capital', 'loan_interest_income',"
+            " 'fee_income', 'loan_loss_expense', 'general')",
+            name="ck_coa_purpose",
         ),
         Index("ix_coa_code", "code"),
         Index("ix_coa_account_type", "account_type"),

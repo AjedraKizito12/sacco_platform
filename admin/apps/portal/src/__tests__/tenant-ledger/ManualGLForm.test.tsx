@@ -50,11 +50,10 @@ describe("ManualGLForm", () => {
 
   it("submits a balanced entry and redirects", async () => {
     submitJournalEntry.mockResolvedValue({
-      data: { approval_request_id: "r1", status: "pending" },
+      data: { approval_request_id: "r1", reference: "JV-202612-000001", status: "pending" },
       error: undefined,
     });
     renderForm();
-    await userEvent.type(screen.getByLabelText(/^reference/i), "JV-1");
     await userEvent.type(screen.getByLabelText(/^description/i), "Opening");
     await pickAccount(/account 1/i, /1010 — Cash/);
     await pickAccount(/account 2/i, /4000 — Income/);
@@ -62,22 +61,21 @@ describe("ManualGLForm", () => {
     await userEvent.type(screen.getByLabelText(/credit 2/i), "100");
     await userEvent.click(screen.getByRole("button", { name: /submit/i }));
 
-    expect(await screen.findByText(/pending approval/i)).toBeInTheDocument();
+    expect(await screen.findByText(/JV-202612-000001 submitted — pending approval/i)).toBeInTheDocument();
     expect(submitJournalEntry).toHaveBeenCalledWith(
       expect.objectContaining({
-        reference: "JV-1",
         lines: [
           expect.objectContaining({ account_id: A, debit_amount: "100", credit_amount: "0" }),
           expect.objectContaining({ account_id: B, debit_amount: "0", credit_amount: "100" }),
         ],
       }),
     );
+    expect(submitJournalEntry.mock.calls[0]![0]).not.toHaveProperty("reference");
     expect(push).toHaveBeenCalledWith("/ledger/journal-entries");
   });
 
   it("blocks an unbalanced entry", async () => {
     renderForm();
-    await userEvent.type(screen.getByLabelText(/^reference/i), "JV-2");
     await userEvent.type(screen.getByLabelText(/^description/i), "Bad");
     await pickAccount(/account 1/i, /1010 — Cash/);
     await pickAccount(/account 2/i, /4000 — Income/);

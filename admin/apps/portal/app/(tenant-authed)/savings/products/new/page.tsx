@@ -1,6 +1,7 @@
 // admin/apps/portal/app/(tenant-authed)/savings/products/new/page.tsx
 import { getTenantPageContext } from "@/auth/server-page-context";
-import { CreateProductForm, type GlAccountOption } from "./_components/CreateProductForm";
+import type { GlAccountOption } from "@/lib/gl-accounts";
+import { CreateProductForm } from "./_components/CreateProductForm";
 
 export const metadata = { title: "Create savings product" };
 

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TenantCurrencyProvider, Toaster, toast } from "@sacco/ui";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -15,7 +16,6 @@ vi.mock("@/auth/use-auth", () => ({
 
 import {
   CreateApplicationForm,
-  type GlAccountOption,
   type MemberOption,
   type ProductOption,
 } from "../../../app/(tenant-authed)/credit/applications/new/_components/CreateApplicationForm";
@@ -28,7 +28,8 @@ const members: MemberOption[] = [
 ];
 const products: ProductOption[] = [{ id: PRODUCT, name: "Personal Loan" }];
 const glAccounts: GlAccountOption[] = [
-  { id: GL, code: "1010", name: "Cash in Hand", account_type: "asset" },
+  { id: GL, code: "1010", name: "Cash in Hand", usable_for: ["cash_payment"] },
+  { id: "x1", code: "9999", name: "Not For This Form", usable_for: [] },
 ];
 
 function renderForm() {

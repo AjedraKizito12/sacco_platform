@@ -18,6 +18,7 @@ import type {
   SavingsAccountOut,
 } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
+import { accountsFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { ApplicationActions } from "./_components/ApplicationActions";
 import {
   DisburseButton,
@@ -74,7 +75,7 @@ export default async function LoanApplicationDetailPage({
 
   // Member-submitted applications carry no payout account; the disbursing
   // operator picks one. member_savings → the borrower's savings accounts;
-  // cash / internal_gl → asset GL accounts.
+  // cash / internal_gl → the ledger accounts that apply.
   let accountChoice: DisbursementAccountChoice | undefined;
   if (application.status === "approved" && !application.disbursement_account_id) {
     if (application.disbursement_destination === "member_savings") {
@@ -87,14 +88,15 @@ export default async function LoanApplicationDetailPage({
       };
     } else {
       const { data: gl } = await (resources.ledger.listAccounts({}) as Promise<{
-        data?: { id: string; code: string; name: string; account_type: string }[];
+        data?: GlAccountOption[];
         error?: unknown;
       }>);
       accountChoice = {
         label: "Payout GL account",
-        options: (gl ?? [])
-          .filter((a) => a.account_type === "asset")
-          .map((a) => ({ id: a.id, label: `${a.code} — ${a.name}` })),
+        options: accountsFor(
+          gl ?? [],
+          application.disbursement_destination === "cash" ? "cash_payment" : "loan_payout_internal",
+        ).map((a) => ({ id: a.id, label: `${a.code} — ${a.name}` })),
       };
     }
   }

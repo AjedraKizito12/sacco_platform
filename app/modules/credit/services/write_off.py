@@ -36,7 +36,7 @@ class LoanWriteOffService:
         reason: str,
         actor_id: uuid.UUID,
         idempotency_key: str,
-        loan_loss_account_code: str = "5100",
+        loan_loss_account_code: str | None = None,
     ) -> dict[str, Any]:
         """Write off a portion (or all) of a loan's outstanding principal.
 
@@ -81,6 +81,10 @@ class LoanWriteOffService:
                 f"Write-off amount {amount} exceeds outstanding_principal "
                 f"{loan.outstanding_principal} for loan '{loan_id}'"
             )
+
+        loan_loss_account_code = await self._resolve_loan_loss_code(
+            loan, loan_loss_account_code
+        )
 
         # Load product for threshold.
         product = await self._session.get(LoanProduct, loan.loan_product_id)
@@ -128,6 +132,18 @@ class LoanWriteOffService:
             "approval_request_id": None,
             "journal_entry_id": entry.id,
         }
+
+    async def _resolve_loan_loss_code(self, loan: Loan, requested: str | None) -> str:
+        """The account asked for, else the loan's own, else the only one there is."""
+        ledger_svc = LedgerService(self._session)
+        if requested is not None:
+            return (await ledger_svc.require_usable_code(requested, "loan_loss_expense")).code
+        if loan.gl_loan_loss_expense_id is not None:
+            return (await ledger_svc.get_account(loan.gl_loan_loss_expense_id)).code
+        only = await ledger_svc.find_only_account_for("loan_loss_expense")
+        if only is None:
+            raise ValueError("Choose the loan-loss ledger account for this write-off")
+        return only.code
 
     async def _execute_write_off(
         self,

@@ -48,6 +48,12 @@ class ShareService:
         if maximum_shares is not None and maximum_shares < minimum_shares:
             raise ValueError("maximum_shares must be >= minimum_shares")
 
+        from app.modules.ledger.service import LedgerService
+
+        await LedgerService(self._session).require_usable_account(
+            share_capital_account_id, "share_capital"
+        )
+
         product = ShareProduct(
             name=name,
             par_value=par_value,
@@ -268,6 +274,8 @@ class ShareService:
                     f"currently holding {shares_held}"
                 )
 
+        await ledger_svc.require_usable_account(payment_account_id, "cash_payment")
+
         amount = Decimal(quantity) * product.par_value
 
         entry = await ledger_svc.post_journal_entry(
@@ -349,6 +357,12 @@ class ShareService:
                 "shares.redemption.idempotent_hit", idempotency_key=idempotency_key
             )
             return existing_req.id
+
+        from app.modules.ledger.service import LedgerService
+
+        await LedgerService(self._session).require_usable_account(
+            payment_account_id, "cash_payment"
+        )
 
         shares_held, _ = await self.get_balance(share_account_id)
         if quantity > shares_held:

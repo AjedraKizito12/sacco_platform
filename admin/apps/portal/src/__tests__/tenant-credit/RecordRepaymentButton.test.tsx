@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TenantCurrencyProvider, Toaster, toast } from "@sacco/ui";
+import type { GlAccountOption } from "@/lib/gl-accounts";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
@@ -15,12 +16,12 @@ vi.mock("@/auth/use-auth", () => ({
 
 import {
   RecordRepaymentButton,
-  type GlAccountOption,
 } from "../../../app/(tenant-authed)/credit/loans/[id]/_components/RecordRepaymentButton";
 
 const GL = "550e8400-e29b-41d4-a716-446655440050";
 const glAccounts: GlAccountOption[] = [
-  { id: GL, code: "1010", name: "Cash in Hand", account_type: "asset" },
+  { id: GL, code: "1010", name: "Cash in Hand", usable_for: ["cash_payment"] },
+  { id: "x1", code: "9999", name: "Not For This Form", usable_for: [] },
 ];
 
 function renderButton() {
@@ -46,7 +47,7 @@ describe("RecordRepaymentButton", () => {
     renderButton();
     await userEvent.click(screen.getByRole("button", { name: /record repayment/i }));
     await userEvent.type(screen.getByLabelText(/amount/i), "95000");
-    await userEvent.click(screen.getByLabelText(/payment.*account/i));
+    await userEvent.click(screen.getByLabelText(/cash or bank account/i));
     await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
     await userEvent.click(screen.getByRole("button", { name: /post repayment/i }));
 
@@ -63,7 +64,7 @@ describe("RecordRepaymentButton", () => {
     for (const amount of ["1000", "2000"]) {
       await userEvent.click(screen.getByRole("button", { name: /record repayment/i }));
       await userEvent.type(screen.getByLabelText(/amount/i), amount);
-      await userEvent.click(screen.getByLabelText(/payment.*account/i));
+      await userEvent.click(screen.getByLabelText(/cash or bank account/i));
       await userEvent.click(await screen.findByRole("option", { name: /Cash in Hand/ }));
       await userEvent.click(screen.getByRole("button", { name: /post repayment/i }));
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

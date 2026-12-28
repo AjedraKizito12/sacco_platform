@@ -82,6 +82,14 @@ class LoanApplicationService:
                 f"Allowed: {product.disbursement_destinations}"
             )
 
+        if disbursement_account_id is not None and disbursement_destination != "member_savings":
+            from app.modules.ledger.service import LedgerService
+
+            await LedgerService(self._session).require_usable_account(
+                disbursement_account_id,
+                "cash_payment" if disbursement_destination == "cash" else "loan_payout_internal",
+            )
+
         # Create application row.
         application = LoanApplication(
             loan_product_id=loan_product_id,
