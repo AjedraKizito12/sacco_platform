@@ -6,6 +6,12 @@ app's DB role cannot create objects, so the create-if-missing + ``nextval``
 lives in this ``SECURITY DEFINER`` function, which runs with the rights of
 its owner (the role that ran platform migration 017). Installed by that
 migration and by the test schema setup in ``tests/conftest.py``.
+
+Hardening: Postgres searches the caller's ``pg_temp`` FIRST for types and
+relations unless ``pg_temp`` is named in ``search_path``. A caller could
+otherwise plant ``pg_temp.text`` (a domain with a hostile CHECK) that would run
+as the owner. So ``pg_temp`` is listed explicitly last, and every type in the
+body is schema-qualified (tests/security/test_db_roles.py pins this).
 """
 from __future__ import annotations
 
@@ -18,17 +24,17 @@ CREATE OR REPLACE FUNCTION platform.next_invoice_seq_value(p_year integer)
 RETURNS bigint
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, platform
+SET search_path = pg_catalog, platform, pg_temp
 AS $$
 DECLARE
-    seq text;
+    seq pg_catalog.text;
 BEGIN
     IF p_year IS NULL OR p_year < 2000 OR p_year > 9999 THEN
         RAISE EXCEPTION 'invoice year out of range: %', p_year USING ERRCODE = '22023';
     END IF;
     seq := 'invoice_seq_' || p_year;
     EXECUTE format('CREATE SEQUENCE IF NOT EXISTS platform.%I', seq);
-    RETURN nextval(format('platform.%I', seq)::regclass);
+    RETURN nextval(format('platform.%I', seq)::pg_catalog.regclass);
 END;
 $$
 """

@@ -31,6 +31,8 @@ from psycopg2 import sql
 from app.core.db_roles import APP_ROLE, OWNER_ROLE
 from app.modules.ledger.append_only import APPEND_ONLY_TABLES, revoke_mutation_statements
 
+LOCK_TIMEOUT = "5s"
+
 _ROLE_ATTRS = {
     "owner": "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE",
     "app": "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT",
@@ -67,10 +69,21 @@ def _discover_schemas(cur: Any) -> list[str]:
 
 
 def _transfer_ownership(cur: Any, schema: str, owner: str) -> None:
+    """ALTER … OWNER only what the owner does not already own.
+
+    ``ALTER … OWNER`` takes ACCESS EXCLUSIVE even when nothing changes, and this
+    runs on every deploy while the old app still serves traffic, so a steady-
+    state run must not touch objects that are already right.
+    """
     owner_id = sql.Identifier(owner)
     cur.execute(
-        sql.SQL("ALTER SCHEMA {} OWNER TO {}").format(sql.Identifier(schema), owner_id)
+        "SELECT 1 FROM pg_namespace WHERE nspname = %s AND nspowner <> %s::regrole",
+        (schema, owner),
     )
+    if cur.fetchone():
+        cur.execute(
+            sql.SQL("ALTER SCHEMA {} OWNER TO {}").format(sql.Identifier(schema), owner_id)
+        )
     # Sequences owned by a table column (serial/identity) follow their table;
     # ALTER SEQUENCE on them is an error, so they are skipped here.
     cur.execute(
@@ -78,6 +91,7 @@ def _transfer_ownership(cur: Any, schema: str, owner: str) -> None:
         SELECT c.relname, c.relkind FROM pg_class c
           JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = %s
+           AND c.relowner <> %s::regrole
            AND c.relkind IN ('r', 'p', 'f', 'v', 'm', 'S')
            AND NOT (c.relkind = 'S' AND EXISTS (
                  SELECT 1 FROM pg_depend d
@@ -85,7 +99,7 @@ def _transfer_ownership(cur: Any, schema: str, owner: str) -> None:
                     AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i')))
          ORDER BY c.relkind, c.relname
         """,
-        (schema,),
+        (schema, owner),
     )
     for name, relkind in cur.fetchall():
         cur.execute(
@@ -105,9 +119,10 @@ def _transfer_ownership(cur: Any, schema: str, owner: str) -> None:
           JOIN pg_namespace n ON n.oid = t.typnamespace
           LEFT JOIN pg_class c ON c.oid = t.typrelid
          WHERE n.nspname = %s
+           AND t.typowner <> %s::regrole
            AND (t.typtype IN ('e', 'd', 'r') OR (t.typtype = 'c' AND c.relkind = 'c'))
         """,
-        (schema,),
+        (schema, owner),
     )
     for (name,) in cur.fetchall():
         cur.execute(
@@ -120,8 +135,9 @@ def _transfer_ownership(cur: Any, schema: str, owner: str) -> None:
         SELECT p.oid::regprocedure::text FROM pg_proc p
           JOIN pg_namespace n ON n.oid = p.pronamespace
          WHERE n.nspname = %s AND p.prokind IN ('f', 'p')
+           AND p.proowner <> %s::regrole
         """,
-        (schema,),
+        (schema, owner),
     )
     for (signature,) in cur.fetchall():
         # regprocedure text is already a quoted, schema-qualified signature.
@@ -169,22 +185,23 @@ def setup_db_roles(
     app_password: str,
     schemas: Sequence[str] | None = None,
 ) -> None:
-    """Create/alter both roles and apply ownership, grants and revokes. One transaction."""
+    """Create/alter both roles and apply ownership, grants and revokes.
+
+    Roles, database grants and default privileges commit first; then each
+    schema commits on its own, so locks are held one schema at a time and a
+    failure leaves earlier schemas done (re-running is safe). ``lock_timeout``
+    makes a table the live app is holding fail fast instead of queueing every
+    reader behind the deploy.
+    """
     owner, app = sql.Identifier(owner_role), sql.Identifier(app_role)
     with conn.cursor() as cur:
+        cur.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
         _ensure_role(cur, owner_role, _ROLE_ATTRS["owner"], owner_password)
         _ensure_role(cur, app_role, _ROLE_ATTRS["app"], app_password)
         cur.execute("SELECT current_database()")
         database = sql.Identifier(cur.fetchone()[0])
         cur.execute(sql.SQL("GRANT CONNECT, CREATE ON DATABASE {} TO {}").format(database, owner))
         cur.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(database, app))
-
-        for schema in schemas if schemas is not None else _discover_schemas(cur):
-            _transfer_ownership(cur, schema, owner_role)
-            _grant_app(cur, schema, app_role)
-            _revoke_money_rewrites(cur, schema, app_role)
-            print(f"[OK]   {schema}")
-
         for privileges, kind in (
             ("USAGE", "SCHEMAS"),
             ("SELECT, INSERT, UPDATE, DELETE", "TABLES"),
@@ -196,7 +213,14 @@ def setup_db_roles(
                     + " TO {}"
                 ).format(owner, app)
             )
-    conn.commit()
+        conn.commit()
+
+        for schema in schemas if schemas is not None else _discover_schemas(cur):
+            _transfer_ownership(cur, schema, owner_role)
+            _grant_app(cur, schema, app_role)
+            _revoke_money_rewrites(cur, schema, app_role)
+            conn.commit()
+            print(f"[OK]   {schema}")
 
 
 def main() -> None:

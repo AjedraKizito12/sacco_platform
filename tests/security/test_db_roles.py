@@ -15,6 +15,7 @@ import psycopg2  # type: ignore[import-untyped]
 import psycopg2.errors  # type: ignore[import-untyped]
 import pytest
 from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.modules.ledger.append_only import install_statements
 from scripts.setup_db_roles import setup_db_roles
@@ -280,3 +281,77 @@ def test_tenant_migration_022_is_noop_without_app_role() -> None:
                 cur.execute(f"DROP SCHEMA {schema} CASCADE")
     finally:
         conn.close()
+
+
+async def test_invoice_function_ignores_app_role_temp_types(
+    env: Env, test_engine: AsyncEngine
+) -> None:
+    """The SECURITY DEFINER invoice function must not resolve a type from the
+    caller's pg_temp: a pg_temp.text domain with a hostile CHECK would run as
+    the function's owner (the route from sacco_app to sacco_owner)."""
+    env.setup()
+    su = psycopg2.connect(_url())
+    su.autocommit = True
+    try:
+        with su.cursor() as cur:
+            cur.execute("SELECT 1 FROM pg_proc WHERE proname = 'next_invoice_seq_value'")
+            assert cur.fetchone(), "invoice function missing from the test DB"
+            cur.execute(f"GRANT USAGE ON SCHEMA platform TO {env.app}")
+            cur.execute(
+                "GRANT EXECUTE ON FUNCTION platform.next_invoice_seq_value(integer)"
+                f" TO {env.app}"
+            )
+        app = env.as_app()
+        try:
+            with app.cursor() as cur:
+                cur.execute(
+                    "CREATE DOMAIN pg_temp.text AS pg_catalog.text"
+                    " CHECK (pg_catalog.length(VALUE) < 0)"
+                )
+                cur.execute("SELECT platform.next_invoice_seq_value(2097)")
+                assert cur.fetchone()[0] >= 1
+        finally:
+            app.close()
+    finally:
+        with su.cursor() as cur:
+            cur.execute("DROP SEQUENCE IF EXISTS platform.invoice_seq_2097")
+            cur.execute(f"REVOKE ALL ON SCHEMA platform FROM {env.app}")
+            cur.execute(
+                "REVOKE ALL ON FUNCTION platform.next_invoice_seq_value(integer)"
+                f" FROM {env.app}"
+            )
+        su.close()
+
+
+def test_rerun_does_not_lock_tables_the_live_app_is_reading(env: Env) -> None:
+    """Every deploy re-runs setup while the old app still serves traffic. Once
+    ownership is right it must take no ACCESS EXCLUSIVE locks, so a reader
+    holding a table open does not stall the deploy (or the reader)."""
+    import threading
+
+    env.setup()
+    reader = psycopg2.connect(_url())
+    try:
+        with reader.cursor() as cur:
+            cur.execute(f"SELECT count(*) FROM {env.schema}.notes")  # noqa: S608
+            cur.fetchone()  # transaction stays open: ACCESS SHARE held
+        done = threading.Event()
+        errors: list[BaseException] = []
+
+        def rerun() -> None:
+            try:
+                env.setup()
+            except BaseException as exc:  # surfaced below
+                errors.append(exc)
+            finally:
+                done.set()
+
+        threading.Thread(target=rerun, daemon=True).start()
+        finished = done.wait(timeout=10)
+    finally:
+        reader.rollback()
+        reader.close()
+    if not finished:
+        done.wait(timeout=30)  # let the blocked run end before teardown
+    assert finished, "setup re-run blocked behind a reader"
+    assert errors == []

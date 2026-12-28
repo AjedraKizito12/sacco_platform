@@ -235,7 +235,11 @@ services:
     ports:
       - "80:80"
       - "443:443"
-    env_file: .env.staging
+    # Only what the Caddyfile reads. No env_file: the internet-facing proxy
+    # must not hold the database (or any other) secrets in .env.staging.
+    environment:
+      STAGING_DOMAIN: ${STAGING_DOMAIN:?STAGING_DOMAIN missing from .env.staging}
+      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
