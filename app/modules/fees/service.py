@@ -207,9 +207,19 @@ class FeeCollectionService:
             )
             return None
 
+        # A retry collects only what earlier collections left owing.
+        collected = await self._session.scalar(
+            select(func.coalesce(func.sum(FeeCollection.amount), Decimal("0"))).where(
+                FeeCollection.fee_assessment_id == assessment.id
+            )
+        ) or Decimal("0")
+        outstanding = assessment.amount - collected
+        if outstanding <= Decimal("0"):
+            return None
+
         result = await savings_svc.system_debit(
             savings_account_id=savings_account.id,
-            amount=assessment.amount,
+            amount=outstanding,
             reason="FEE_COLLECTION",
             source_module="fees",
             source_id=assessment.id,
