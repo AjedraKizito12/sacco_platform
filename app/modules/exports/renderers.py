@@ -177,8 +177,8 @@ def _render_xlsx(export_type: str, context: dict[str, Any], watermark: str) -> b
 
 def _render_pdf(export_type: str, context: dict[str, Any], watermark: str) -> bytes:
     ctx = {**context, "watermark": watermark, "sections": SECTIONS_FOR[export_type]}
-    # Reuse the reporting member_statement template; it lays out all four
-    # sections and renders a {{ watermark }} footer when one is supplied.
+    # Reuse the reporting member_statement template; it lays out only the
+    # `sections` passed here and renders a {{ watermark }} footer when supplied.
     return render_pdf("member_statement.html", ctx)
 
 
