@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_tenant_session
-from app.modules.iam.dependencies import CurrentTenantUser
+from app.modules.iam.dependencies import CurrentTenantAdmin, CurrentTenantUser
 from app.modules.organization.schemas import OrganizationKycOut, OrganizationKycValuesIn
 from app.modules.organization.service import OrganizationKycService
 
@@ -25,7 +25,7 @@ async def get_organization_kyc(
 
 @router.put("/kyc", response_model=OrganizationKycOut)
 async def put_organization_kyc(
-    body: OrganizationKycValuesIn, session: Session, _user: CurrentTenantUser
+    body: OrganizationKycValuesIn, session: Session, _user: CurrentTenantAdmin
 ) -> OrganizationKycOut:
     row, completion = await OrganizationKycService(session).upsert(
         body.model_dump(exclude_unset=True)

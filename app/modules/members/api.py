@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.db import get_platform_session, get_tenant_session
 from app.core.kyc.schemas import KycCompletionOut, KycRequirementsIn, KycRequirementsOut
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
 from app.modules.iam.keys.service import KeyService
 from app.modules.iam.member_auth.schemas import EnablePortalAccessOut
 from app.modules.iam.member_auth.schemas import MemberOut as MemberSelfOut
@@ -122,7 +122,7 @@ async def get_member_kyc_requirements(
 
 @router.put("/kyc-requirements", response_model=KycRequirementsOut)
 async def put_member_kyc_requirements(
-    body: KycRequirementsIn, session: Session, _user: CurrentTenantUser
+    body: KycRequirementsIn, session: Session, _user: CurrentTenantAdmin
 ) -> KycRequirementsOut:
     svc = MemberKycRequirementsService(session)
     await svc.replace(body.required)

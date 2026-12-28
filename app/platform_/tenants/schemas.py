@@ -14,10 +14,10 @@ class CreateTenantRequest(BaseModel):
         description="URL-safe slug, lowercase letters/digits/hyphens, max 40 chars",
     )
     name: str = Field(..., min_length=1, max_length=200)
-    admin_email: EmailStr | None = Field(
-        None,
+    admin_email: EmailStr = Field(
+        ...,
         description=(
-            "If provided, seeds an initial admin user in the tenant. "
+            "The SACCO's first admin, seeded with the SACCO. "
             "The user must set their password via the reset flow."
         ),
     )

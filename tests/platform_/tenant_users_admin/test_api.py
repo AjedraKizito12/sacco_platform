@@ -102,7 +102,7 @@ async def _seed_existing_user(
         u = TenantUser(
             email=f"u{email_suffix}-{uuid.uuid4().hex[:6]}@test.example",
             full_name="Existing",
-            is_active=True, is_admin=False,
+            is_active=True, is_admin=True,
             impersonation_id=impersonation_id,
             created_at=datetime.now(UTC), updated_at=datetime.now(UTC),
         )
@@ -173,7 +173,6 @@ async def test_list_returns_real_users_only(
         users = r.json()
         # Only the non-shadow user appears
         assert len(users) == 1
-        assert users[0]["impersonation_id"] is None
     finally:
         await _cleanup(factory)
 
@@ -193,14 +192,13 @@ async def test_create_returns_user_and_reset_token(
             json={
                 "email": f"new-{uuid.uuid4().hex[:6]}@test.example",
                 "full_name": "New User",
-                "is_admin": False,
             },
             headers=_hdr(actor.id),
         )
         assert r.status_code == 201, r.text
         body = r.json()
         assert body["user"]["is_active"] is True
-        assert body["user"]["is_admin"] is False
+        assert body["user"]["is_admin"] is True
         token = body["password_reset_token"]
         assert token
         # Verify the token is a valid HMAC reset token
@@ -227,7 +225,6 @@ async def test_create_rejects_duplicate_email(
             json={
                 "email": existing.email,
                 "full_name": "Dup",
-                "is_admin": False,
             },
             headers=_hdr(actor.id),
         )
@@ -286,10 +283,11 @@ async def test_patch_updates_fields(
     actor = await _create_superuser(factory)
     tenant = await _create_tenant_record(factory, "tenant_test")
     user = await _seed_existing_user(factory, "tenant_test")
+    await _seed_existing_user(factory, "tenant_test")  # not the only admin
     try:
         r = await client.patch(
             f"/platform/tenants/{tenant.id}/users/{user.id}",
-            json={"is_active": False, "is_admin": True, "full_name": "Updated"},
+            json={"is_active": False, "full_name": "Updated"},
             headers=_hdr(actor.id),
         )
         assert r.status_code == 200, r.text

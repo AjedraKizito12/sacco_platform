@@ -44,6 +44,8 @@ EXPECTED_CODES = (
     "loan_repayment_receipt",
     "savings_deposit_receipt",
     "savings_withdrawal_receipt",
+    "support_access_requested",
+    "platform_admin_change",
 )
 
 

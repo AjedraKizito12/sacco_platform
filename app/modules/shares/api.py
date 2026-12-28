@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_tenant_session
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
 from app.modules.shares.schemas import (
     OpenAccountIn,
     PurchaseSharesIn,
@@ -42,7 +42,7 @@ async def member_shares(session: Session, member: CurrentMember) -> list[ShareAc
 
 @router.post("/products", response_model=ShareProductOut, status_code=201)
 async def create_product(
-    body: ShareProductIn, session: Session, user: CurrentTenantUser
+    body: ShareProductIn, session: Session, user: CurrentTenantAdmin
 ) -> ShareProductOut:
     svc = ShareService(session)
     try:

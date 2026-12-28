@@ -1,10 +1,12 @@
 """FastAPI router for /platform/tenants/{tenant_id}/users.
 
-Platform-context endpoints that operate on the tenant schema via the
-get_session_for_tenant_schema dep.
+The platform may set up a SACCO's admin and restore admin access, nothing
+more: these routes only ever see or change the SACCO's ADMIN accounts.
+Ordinary staff belong to the SACCO, which manages them through /staff.
+Every change is announced to the SACCO's other admins.
 
-Role gate: CurrentAdmin (admin or above). The dep wraps
-``get_current_platform_user_with_role("admin")`` so superusers also pass.
+Role gate: CurrentAdmin (admin or above). Operates on the tenant schema via
+get_session_for_tenant_schema; not subscription-gated.
 """
 from __future__ import annotations
 
@@ -15,18 +17,20 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session_for_tenant_schema
-from app.platform_.auth import CurrentAdmin
-from app.platform_.tenant_users_admin.schemas import (
+from app.modules.iam.tenant_users.schemas import (
+    AdminUserCreateIn,
+    AdminUserPatchIn,
     PasswordResetOut,
-    TenantUserCreateIn,
-    TenantUserCreateOut,
-    TenantUserOut,
-    TenantUserPatchIn,
+    StaffUserCreateOut,
+    StaffUserOut,
 )
-from app.platform_.tenant_users_admin.service import (
-    TenantUserConflict,
-    TenantUsersAdminService,
+from app.modules.iam.tenant_users.staff_service import (
+    LastAdminError,
+    StaffConflict,
+    StaffNotFound,
+    StaffService,
 )
+from app.platform_.auth import CurrentAdmin
 
 router = APIRouter(
     prefix="/platform/tenants/{tenant_id}/users",
@@ -34,98 +38,77 @@ router = APIRouter(
 )
 
 # Path-injected cross-schema session.
-TenantSchemaSession = Annotated[
-    AsyncSession, Depends(get_session_for_tenant_schema)
-]
+TenantSchemaSession = Annotated[AsyncSession, Depends(get_session_for_tenant_schema)]
 
 
-@router.get("", response_model=list[TenantUserOut])
-async def list_tenant_users(
-    tenant_id: uuid.UUID,  # noqa: ARG001 — consumed by dep injection
-    session: TenantSchemaSession,
-    _user: CurrentAdmin,
-) -> list[TenantUserOut]:
-    users = await TenantUsersAdminService(session).list_users()
-    return [TenantUserOut.model_validate(u) for u in users]
-
-
-@router.post(
-    "", response_model=TenantUserCreateOut, status_code=status.HTTP_201_CREATED,
-)
-async def create_tenant_user(
-    tenant_id: uuid.UUID,  # noqa: ARG001
-    body: TenantUserCreateIn,
-    request: Request,
-    session: TenantSchemaSession,
-    _user: CurrentAdmin,
-) -> TenantUserCreateOut:
+def get_admin_accounts(request: Request, session: TenantSchemaSession) -> StaffService:
     redis = getattr(request.app.state, "redis", None)
-    svc = TenantUsersAdminService(session, redis=redis)
+    return StaffService(session, redis=redis, admins_only=True)
+
+
+AdminAccounts = Annotated[StaffService, Depends(get_admin_accounts)]
+
+
+@router.get("", response_model=list[StaffUserOut])
+async def list_tenant_admins(svc: AdminAccounts, _user: CurrentAdmin) -> list[StaffUserOut]:
+    return [StaffUserOut.model_validate(u) for u in await svc.list_users()]
+
+
+@router.post("", response_model=StaffUserCreateOut, status_code=status.HTTP_201_CREATED)
+async def create_tenant_admin(
+    body: AdminUserCreateIn, svc: AdminAccounts, _user: CurrentAdmin
+) -> StaffUserCreateOut:
     try:
         user, token = await svc.create_user(
-            email=str(body.email),
-            full_name=body.full_name,
-            is_admin=body.is_admin,
+            email=str(body.email), full_name=body.full_name, is_admin=True
         )
-    except TenantUserConflict as exc:
+    except StaffConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return TenantUserCreateOut(
-        user=TenantUserOut.model_validate(user),
+    await svc.tell_other_admins(user, change="added")
+    return StaffUserCreateOut(
+        user=StaffUserOut.model_validate(user),
         password_reset_token=token,
-        password_reset_expires_in=TenantUsersAdminService.admin_reset_ttl_seconds(),
+        password_reset_expires_in=svc.admin_reset_ttl_seconds(),
     )
 
 
-@router.get("/{user_id}", response_model=TenantUserOut)
-async def get_tenant_user(
-    tenant_id: uuid.UUID,  # noqa: ARG001
-    user_id: uuid.UUID,
-    session: TenantSchemaSession,
-    _user: CurrentAdmin,
-) -> TenantUserOut:
-    user = await TenantUsersAdminService(session).get_user(user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail="Tenant user not found")
-    return TenantUserOut.model_validate(user)
+@router.get("/{user_id}", response_model=StaffUserOut)
+async def get_tenant_admin(
+    user_id: uuid.UUID, svc: AdminAccounts, _user: CurrentAdmin
+) -> StaffUserOut:
+    try:
+        return StaffUserOut.model_validate(await svc.get_user(user_id))
+    except StaffNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-@router.patch("/{user_id}", response_model=TenantUserOut)
-async def patch_tenant_user(
-    tenant_id: uuid.UUID,  # noqa: ARG001
-    user_id: uuid.UUID,
-    body: TenantUserPatchIn,
-    session: TenantSchemaSession,
-    _user: CurrentAdmin,
-) -> TenantUserOut:
-    svc = TenantUsersAdminService(session)
+@router.patch("/{user_id}", response_model=StaffUserOut)
+async def patch_tenant_admin(
+    user_id: uuid.UUID, body: AdminUserPatchIn, svc: AdminAccounts, _user: CurrentAdmin
+) -> StaffUserOut:
     try:
         user = await svc.update_user(
-            user_id=user_id,
-            full_name=body.full_name,
-            is_active=body.is_active,
-            is_admin=body.is_admin,
+            user_id=user_id, full_name=body.full_name, is_active=body.is_active
         )
-    except ValueError as exc:
+    except StaffNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return TenantUserOut.model_validate(user)
+    except LastAdminError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await svc.tell_other_admins(user, change="changed")
+    return StaffUserOut.model_validate(user)
 
 
 @router.post("/{user_id}/password-reset", response_model=PasswordResetOut)
-async def initiate_password_reset(
-    tenant_id: uuid.UUID,  # noqa: ARG001
-    user_id: uuid.UUID,
-    request: Request,
-    session: TenantSchemaSession,
-    _user: CurrentAdmin,
+async def reset_tenant_admin_password(
+    user_id: uuid.UUID, svc: AdminAccounts, _user: CurrentAdmin
 ) -> PasswordResetOut:
-    redis = getattr(request.app.state, "redis", None)
-    svc = TenantUsersAdminService(session, redis=redis)
     try:
         user, token = await svc.initiate_password_reset(user_id=user_id)
-    except ValueError as exc:
+    except StaffNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await svc.tell_other_admins(user, change="issued a new password code for")
     return PasswordResetOut(
         user_id=user.id,
         password_reset_token=token,
-        password_reset_expires_in=TenantUsersAdminService.admin_reset_ttl_seconds(),
+        password_reset_expires_in=svc.admin_reset_ttl_seconds(),
     )

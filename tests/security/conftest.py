@@ -395,6 +395,7 @@ async def _seed_tenant_user(
     *,
     seeded: Seeded,
     impersonation_id: uuid.UUID | None = None,
+    is_admin: bool = True,
 ) -> uuid.UUID:
     from app.modules.iam.tenant_users.models import TenantUser
 
@@ -404,7 +405,7 @@ async def _seed_tenant_user(
             email=f"iso-op-{uuid.uuid4().hex[:8]}@test.example",
             full_name="Isolation Operator",
             is_active=True,
-            is_admin=True,
+            is_admin=is_admin,
             impersonation_id=impersonation_id,
             created_at=now,
             updated_at=now,

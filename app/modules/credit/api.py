@@ -51,7 +51,7 @@ from app.modules.credit.services.product import LoanProductService
 from app.modules.credit.services.repayment import LoanRepaymentService
 from app.modules.credit.services.restructuring import LoanRestructuringService
 from app.modules.credit.services.write_off import LoanWriteOffService
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
 from app.modules.maker_checker.service import ApprovalService
 
 router = APIRouter(prefix="/credit", tags=["credit"])
@@ -243,7 +243,7 @@ async def member_loan_products(
 
 @router.post("/products", response_model=LoanProductOut, status_code=201)
 async def create_loan_product(
-    body: LoanProductCreateIn, session: Session, user: CurrentTenantUser
+    body: LoanProductCreateIn, session: Session, user: CurrentTenantAdmin
 ) -> LoanProductOut:
     try:
         svc = LoanProductService(session)
@@ -300,7 +300,7 @@ async def patch_loan_product(
     product_id: uuid.UUID,
     body: LoanProductPatchIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: CurrentTenantAdmin,
 ) -> LoanProductOut:
     try:
         svc = LoanProductService(session)

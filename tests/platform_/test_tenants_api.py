@@ -102,7 +102,7 @@ async def test_post_tenants_returns_202(test_engine: AsyncEngine, client: AsyncC
         mock_task.delay = MagicMock()
         resp = await client.post(
             "/platform/tenants",
-            json={"slug": "acme-test", "name": "Acme SACCO"},
+            json={"slug": "acme-test", "name": "Acme SACCO", "admin_email": "a@test.example"},
             headers={"X-Platform-Actor-ID": str(actor.id)},
         )
 
@@ -131,12 +131,12 @@ async def test_duplicate_slug_returns_409(test_engine: AsyncEngine, client: Asyn
         mock_task.delay = MagicMock()
         await client.post(
             "/platform/tenants",
-            json={"slug": "dup-slug", "name": "First"},
+            json={"slug": "dup-slug", "name": "First", "admin_email": "a@test.example"},
             headers={"X-Platform-Actor-ID": str(actor.id)},
         )
         resp = await client.post(
             "/platform/tenants",
-            json={"slug": "dup-slug", "name": "Second"},
+            json={"slug": "dup-slug", "name": "Second", "admin_email": "a@test.example"},
             headers={"X-Platform-Actor-ID": str(actor.id)},
         )
 
@@ -158,7 +158,7 @@ async def test_invalid_slug_returns_422(test_engine: AsyncEngine, client: AsyncC
 
     resp = await client.post(
         "/platform/tenants",
-        json={"slug": "INVALID SLUG!", "name": "Bad"},
+        json={"slug": "INVALID SLUG!", "name": "Bad", "admin_email": "a@test.example"},
         headers={"X-Platform-Actor-ID": str(actor.id)},
     )
     assert resp.status_code == 422
@@ -268,7 +268,7 @@ async def test_non_superuser_cannot_create_tenant(
 
     resp = await client.post(
         "/platform/tenants",
-        json={"slug": "should-fail", "name": "Should Fail"},
+        json={"slug": "should-fail", "name": "Should Fail", "admin_email": "a@test.example"},
         headers={"X-Platform-Actor-ID": str(user.id)},
     )
     assert resp.status_code == 403

@@ -49,6 +49,7 @@ from app.modules.iam.keys.api import jwks_router, key_mgmt_router
 from app.modules.iam.member_auth.api import router as member_auth_router
 from app.modules.iam.platform_auth.api import router as platform_auth_router
 from app.modules.iam.tenant_auth.api import router as tenant_auth_router
+from app.modules.iam.tenant_users.staff_api import router as staff_router
 from app.modules.ledger import executors as _ledger_executors  # noqa: F401
 from app.modules.ledger.api import router as ledger_router
 from app.modules.maker_checker.api import router as maker_checker_router
@@ -231,6 +232,7 @@ app.include_router(notifications_member_router)
 app.include_router(notifications_platform_admin_router)
 app.include_router(platform_auth_router)
 app.include_router(tenant_auth_router)
+app.include_router(staff_router)
 app.include_router(member_auth_router)
 app.include_router(billing_platform_router)
 app.include_router(billing_tenant_router)

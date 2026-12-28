@@ -36,6 +36,8 @@ _TITLES: dict[str, str] = {
     "loan_repayment_receipt": "Receipt: loan repayment of {{ currency }} {{ amount }}",
     "savings_deposit_receipt": "Receipt: savings deposit of {{ currency }} {{ amount }}",
     "savings_withdrawal_receipt": "Receipt: savings withdrawal of {{ currency }} {{ amount }}",
+    "support_access_requested": "Platform support is asking to view your SACCO",
+    "platform_admin_change": "The platform {{ change }} a SACCO admin account",
 }
 
 _RECEIPT_FOOTER = (
@@ -123,6 +125,16 @@ _BODIES: dict[str, str] = {
         "Amount: {{ currency }} {{ amount }}\n"
         "Savings product: {{ product_name }}\n" + _RECEIPT_FOOTER
     ),
+    "support_access_requested": (
+        "{{ requested_by }} from platform support is asking to view your SACCO's "
+        "records. Reason: {{ reason }}\n\n"
+        "Nothing is shared unless you approve it on the Support access page. "
+        "Access is view-only and lasts {{ minutes }} minutes."
+    ),
+    "platform_admin_change": (
+        "A platform administrator {{ change }} the SACCO admin account "
+        "{{ admin_email }}. If you did not expect this, contact the platform."
+    ),
 }
 
 # Shared allow-list for the four tenant offboarding notices.
@@ -188,6 +200,15 @@ _VARIABLES: dict[str, dict[str, str]] = {
     "loan_repayment_receipt": {**_RECEIPT_VARS, "loan_ending": "last 4 digits of the loan reference"},
     "savings_deposit_receipt": _SAVINGS_RECEIPT_VARS,
     "savings_withdrawal_receipt": _SAVINGS_RECEIPT_VARS,
+    "support_access_requested": {
+        "requested_by": "platform user's name",
+        "reason": "reason given",
+        "minutes": "length of access",
+    },
+    "platform_admin_change": {
+        "change": "what was done, e.g. added",
+        "admin_email": "email of the admin account",
+    },
 }
 
 

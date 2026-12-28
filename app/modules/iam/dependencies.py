@@ -336,6 +336,21 @@ else:
 
 CurrentTenantUser = Annotated[TenantUser, Depends(get_current_tenant_user)]
 
+
+async def get_current_tenant_admin(user: CurrentTenantUser) -> TenantUser:
+    """The SACCO admin. Account managers (is_admin=False) get a 403.
+
+    Admins own staff, products, the chart of accounts and SACCO settings;
+    members and daily transactions are open to both roles
+    (tests/security/test_sacco_roles.py lists every write route).
+    """
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Only the SACCO admin can do this")
+    return user
+
+
+CurrentTenantAdmin = Annotated[TenantUser, Depends(get_current_tenant_admin)]
+
 get_current_member = (
     get_current_member_jwt
     if _settings.member_auth_mode == "jwt"

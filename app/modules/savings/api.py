@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_tenant_session
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
 from app.modules.savings.schemas import (
     DepositIn,
     MemberSavingsAccountOut,
@@ -68,7 +68,7 @@ async def member_savings_transactions(
 
 @router.post("/products", response_model=SavingsProductOut, status_code=201)
 async def create_product(
-    body: SavingsProductIn, session: Session, user: CurrentTenantUser
+    body: SavingsProductIn, session: Session, user: CurrentTenantAdmin
 ) -> SavingsProductOut:
     svc = SavingsService(session)
     try:

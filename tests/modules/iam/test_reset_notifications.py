@@ -18,9 +18,9 @@ from app.modules.iam.passwords.service import hash_password
 from app.modules.iam.platform_auth.service import PlatformAuthService
 from app.modules.iam.tenant_auth.service import TenantAuthService
 from app.modules.iam.tenant_users.models import TenantUser
+from app.modules.iam.tenant_users.staff_service import StaffService
 from app.modules.members.models import Member
 from app.platform_.models import PlatformUser
-from app.platform_.tenant_users_admin.service import TenantUsersAdminService
 
 SCHEMA = "tenant_test"
 _SLUG = "test-tenant"
@@ -173,7 +173,7 @@ async def test_admin_initiated_reset_publishes_notice(test_engine: AsyncEngine) 
         s.add(user)
         await s.flush()
         user_id = user.id
-        svc = TenantUsersAdminService(session=s, redis=None)
+        svc = StaffService(session=s, redis=None)
         _, token = await svc.initiate_password_reset(user_id=user_id)
         assert token
         await s.commit()

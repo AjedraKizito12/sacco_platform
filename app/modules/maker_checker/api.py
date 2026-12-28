@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_tenant_session
-from app.modules.iam.dependencies import CurrentTenantUser
+from app.modules.iam.dependencies import CurrentTenantAdmin, CurrentTenantUser
 from app.modules.maker_checker.models.tenant import TenantApprovalRequest
 from app.modules.maker_checker.schemas import (
     ApprovalActionOut,
@@ -29,7 +29,7 @@ Session = Annotated[AsyncSession, Depends(get_tenant_session)]
 async def submit_approval(
     body: SubmitApprovalRequest,
     session: Session,
-    user: CurrentTenantUser,
+    user: CurrentTenantAdmin,
 ) -> ApprovalRequestOut:
     svc = ApprovalService(session)
     try:

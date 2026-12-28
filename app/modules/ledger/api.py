@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_tenant_session
-from app.modules.iam.dependencies import CurrentTenantUser
+from app.modules.iam.dependencies import CurrentTenantAdmin, CurrentTenantUser
 from app.modules.ledger.schemas import (
     AccountIn,
     AccountOut,
@@ -28,7 +28,7 @@ Session = Annotated[AsyncSession, Depends(get_tenant_session)]
 
 @router.post("/accounts", response_model=AccountOut, status_code=201)
 async def create_account(
-    body: AccountIn, session: Session, user: CurrentTenantUser
+    body: AccountIn, session: Session, user: CurrentTenantAdmin
 ) -> AccountOut:
     svc = LedgerService(session)
     try:

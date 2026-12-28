@@ -47,6 +47,8 @@ NOTIFICATION_CATALOG: tuple[NotificationEventSpec, ...] = (
     NotificationEventSpec("loan_repayment_receipt", _EMAIL_IN_APP, ("member",)),
     NotificationEventSpec("savings_deposit_receipt", _EMAIL_IN_APP, ("member",)),
     NotificationEventSpec("savings_withdrawal_receipt", _EMAIL_IN_APP, ("member",)),
+    NotificationEventSpec("support_access_requested", _EMAIL_IN_APP, ("tenant_user",)),
+    NotificationEventSpec("platform_admin_change", _EMAIL_IN_APP, ("tenant_user",)),
 )
 
 BY_CODE: dict[str, NotificationEventSpec] = {s.code: s for s in NOTIFICATION_CATALOG}

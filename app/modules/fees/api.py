@@ -24,7 +24,7 @@ from app.modules.fees.service import (
     FeeCollectionService,
     resolve_fee_type_code,
 )
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
 from app.modules.ledger.service import LedgerService
 
 router = APIRouter(prefix="/fees", tags=["fees"])
@@ -69,7 +69,7 @@ async def get_fee_type(
 
 @router.post("/types", response_model=FeeTypeOut, status_code=201)
 async def create_fee_type(
-    body: FeeTypeCreateIn, session: Session, user: CurrentTenantUser
+    body: FeeTypeCreateIn, session: Session, user: CurrentTenantAdmin
 ) -> FeeTypeOut:
     ledger_svc = LedgerService(session)
     try:
@@ -105,7 +105,7 @@ async def patch_fee_type(
     fee_type_id: uuid.UUID,
     body: FeeTypePatchIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: CurrentTenantAdmin,
 ) -> FeeTypeOut:
     ft = await session.get(FeeType, fee_type_id)
     if ft is None:
