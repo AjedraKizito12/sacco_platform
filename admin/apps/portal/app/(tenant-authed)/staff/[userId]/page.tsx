@@ -22,7 +22,7 @@ export default async function StaffMemberPage({
   params: Promise<{ userId: string }>;
 }) {
   const { userId } = await params;
-  const { user, slug, resources } = await getTenantPageContext();
+  const { user, resources } = await getTenantPageContext();
   requireSaccoAdmin(user);
   const { data } = await (resources.staff.get(userId) as Promise<{
     data?: TenantUserOut;
@@ -46,7 +46,7 @@ export default async function StaffMemberPage({
           <FormattedDate value={data.created_at} />
         </Row>
       </Card>
-      <StaffMemberActions user={data} slug={slug} />
+      <StaffMemberActions user={data} />
     </div>
   );
 }

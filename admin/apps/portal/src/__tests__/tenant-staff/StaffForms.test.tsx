@@ -46,15 +46,16 @@ describe("SACCO staff forms", () => {
     toast.dismiss();
   });
 
-  it("adds an account manager by default and shows their code once", async () => {
+  it("adds an account manager by default and says the link was emailed to them", async () => {
     create.mockResolvedValue({
-      data: { password_reset_token: "TKN-1", password_reset_expires_in: 86400 },
+      data: { password_email_on: true },
     });
-    show(<AddStaffForm slug="alpha" />);
+    show(<AddStaffForm />);
     await userEvent.type(screen.getByLabelText(/email/i), "sam@sacco.test");
     await userEvent.type(screen.getByLabelText(/full name/i), "Sam Desk");
     await userEvent.click(screen.getByRole("button", { name: /add staff member/i }));
-    expect(await screen.findByText("TKN-1")).toBeInTheDocument();
+    expect(await screen.findByText(/sam@sacco.test will get an email/i)).toBeInTheDocument();
+    expect(push).toHaveBeenCalledWith("/staff");
     expect(create).toHaveBeenCalledWith({
       email: "sam@sacco.test",
       full_name: "Sam Desk",
@@ -64,9 +65,9 @@ describe("SACCO staff forms", () => {
 
   it("adds an admin when the box is ticked", async () => {
     create.mockResolvedValue({
-      data: { password_reset_token: "TKN-1", password_reset_expires_in: 86400 },
+      data: { password_email_on: true },
     });
-    show(<AddStaffForm slug="alpha" />);
+    show(<AddStaffForm />);
     await userEvent.type(screen.getByLabelText(/email/i), "sam@sacco.test");
     await userEvent.type(screen.getByLabelText(/full name/i), "Sam Desk");
     await userEvent.click(screen.getByRole("checkbox", { name: /sacco admin/i }));
@@ -76,9 +77,24 @@ describe("SACCO staff forms", () => {
     );
   });
 
+  it("says so when the system can't send email", async () => {
+    resetPassword.mockResolvedValue({ data: { user_id: "u1", password_email_on: false } });
+    show(<StaffMemberActions user={user} />);
+    await userEvent.click(screen.getByRole("button", { name: /email a password link/i }));
+    expect(await screen.findByText(/email is switched off/i)).toBeInTheDocument();
+  });
+
+  it("emails a new password link to the person", async () => {
+    resetPassword.mockResolvedValue({ data: { user_id: "u1", password_email_on: true } });
+    show(<StaffMemberActions user={user} />);
+    await userEvent.click(screen.getByRole("button", { name: /email a password link/i }));
+    expect(await screen.findByText(/ada@sacco.test will get an email/i)).toBeInTheDocument();
+    expect(resetPassword).toHaveBeenCalledWith("u1");
+  });
+
   it("saves a role change and refreshes the page", async () => {
     patch.mockResolvedValue({ data: {} });
-    show(<StaffMemberActions user={user} slug="alpha" />);
+    show(<StaffMemberActions user={user} />);
     await userEvent.click(screen.getByRole("checkbox", { name: /sacco admin/i }));
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
     await waitFor(() =>
@@ -93,7 +109,7 @@ describe("SACCO staff forms", () => {
 
   it("shows why the last admin can't be removed", async () => {
     patch.mockResolvedValue({ error: { detail: "A SACCO must keep at least one active admin" } });
-    show(<StaffMemberActions user={{ ...user, is_admin: true }} slug="alpha" />);
+    show(<StaffMemberActions user={{ ...user, is_admin: true }} />);
     await userEvent.click(screen.getByRole("checkbox", { name: /active/i }));
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
     expect(await screen.findByText(/at least one active admin/i)).toBeInTheDocument();

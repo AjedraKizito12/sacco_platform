@@ -1,27 +1,28 @@
 "use client";
 
 import { useAuth } from "@/auth/use-auth";
-import type { PasswordCode } from "@/components/staff/CreateStaffDialog";
-import { PasswordCodeButton } from "@/components/staff/PasswordCodeButton";
-import { passwordCodeInstructions } from "@/components/staff/copy";
+import { PasswordLinkButton } from "@/components/staff/PasswordLinkButton";
+import type { PasswordEmail } from "@/components/staff/copy";
 
 export function ResetPasswordButton({
   tenantId,
   userId,
+  email,
 }: {
   tenantId: string;
   userId: string;
+  email: string;
 }) {
   const { resources } = useAuth();
   return (
-    <PasswordCodeButton
-      issue={() =>
+    <PasswordLinkButton
+      email={email}
+      send={() =>
         resources.tenants.resetUserPassword(tenantId, userId) as Promise<{
-          data?: PasswordCode;
+          data?: PasswordEmail;
           error?: unknown;
         }>
       }
-      instructions={passwordCodeInstructions()}
     />
   );
 }

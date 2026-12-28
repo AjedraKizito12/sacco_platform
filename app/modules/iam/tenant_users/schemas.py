@@ -51,11 +51,10 @@ class StaffUserOut(BaseModel):
 
 class StaffUserCreateOut(BaseModel):
     user: StaffUserOut
-    password_reset_token: str  # one-time; handed over by whoever issued it
-    password_reset_expires_in: int  # seconds
+    # The person gets their link by email. False = this system sends no email.
+    password_email_on: bool
 
 
 class PasswordResetOut(BaseModel):
     user_id: uuid.UUID
-    password_reset_token: str
-    password_reset_expires_in: int
+    password_email_on: bool

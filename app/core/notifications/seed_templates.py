@@ -38,6 +38,7 @@ _TITLES: dict[str, str] = {
     "savings_withdrawal_receipt": "Receipt: savings withdrawal of {{ currency }} {{ amount }}",
     "support_access_requested": "Platform support is asking to view your SACCO",
     "platform_admin_change": "The platform {{ change }} a SACCO admin account",
+    "staff_set_password": "Choose your SACCO password",
 }
 
 _RECEIPT_FOOTER = (
@@ -59,6 +60,22 @@ _BODIES: dict[str, str] = {
         "{% else %}"
         "A password reset was requested for your account. "
         "If this wasn't you, contact support."
+        "{% endif %}"
+    ),
+    # Same rule: reset_url, sacco_name and new_account exist only at send time.
+    "staff_set_password": (
+        "{% if reset_url %}"
+        "{% if new_account %}"
+        "A staff account was created for you at {{ sacco_name }}. "
+        "{% else %}"
+        "An administrator asked for your {{ sacco_name }} password to be reset. "
+        "{% endif %}"
+        "Open this link to choose your password:\n\n"
+        "{{ reset_url }}\n\n"
+        "The link was sent only to you. It works once and expires in 24 hours. "
+        "After that, use Forgot password on the sign-in page to get a new one."
+        "{% else %}"
+        "A link to choose your password was sent to your email address."
         "{% endif %}"
     ),
     "maker_checker_pending": (
@@ -167,6 +184,7 @@ _SAVINGS_RECEIPT_VARS = {**_RECEIPT_VARS, "product_name": "savings product name"
 
 _VARIABLES: dict[str, dict[str, str]] = {
     "password_reset": {},
+    "staff_set_password": {},
     "maker_checker_pending": {
         "operation_type": "operation code",
         "requested_by_label": "maker display name",

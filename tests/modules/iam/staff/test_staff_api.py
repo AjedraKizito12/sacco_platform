@@ -12,8 +12,6 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.config import get_settings
-from app.modules.iam.reset_tokens import verify_reset_token
 from tests.security.conftest import (
     TEST_TENANT_SCHEMA,
     Seeded,
@@ -70,18 +68,50 @@ def _new(**over: object) -> dict[str, object]:
     }
 
 
-async def test_admin_adds_an_account_manager_and_gets_a_set_password_code(
+async def _password_emails(x: Ctx, user_id: str) -> list[str]:
+    async with _tenant_session(x.engine, TEST_TENANT_SCHEMA) as s:
+        rows = await s.scalars(
+            text(
+                "SELECT recipient_email FROM notification_events "
+                "WHERE event_code = 'staff_set_password' AND recipient_user_id = :id"
+            ),
+            {"id": user_id},
+        )
+        return list(rows)
+
+
+async def test_new_staff_get_their_password_link_by_email_and_the_admin_never_sees_it(
     test_engine: AsyncEngine,
 ) -> None:
     async with _ctx(test_engine) as x:
-        r = await x.c.post("/staff", json=_new(), headers=x.admin_h)
+        person = _new()
+        r = await x.c.post("/staff", json=person, headers=x.admin_h)
         assert r.status_code == 201, r.text
         body = r.json()
         assert body["user"]["is_admin"] is False
-        claims = verify_reset_token(body["password_reset_token"], get_settings().app_secret_key)
-        assert claims["sub"] == body["user"]["id"]
+        assert set(body) == {"user", "password_email_on"}
+        assert body["password_email_on"] is False  # tests deliver no email
+        assert await _password_emails(x, body["user"]["id"]) == [person["email"]]
         listed = await x.c.get("/staff", headers=x.admin_h)
         assert body["user"]["id"] in {u["id"] for u in listed.json()}
+
+
+async def test_admin_reset_emails_the_person_and_returns_no_code(
+    test_engine: AsyncEngine,
+) -> None:
+    async with _ctx(test_engine) as x:
+        r = await x.c.post(f"/staff/{x.manager}/password-reset", headers=x.admin_h)
+        assert r.status_code == 200, r.text
+        assert r.json() == {"user_id": str(x.manager), "password_email_on": False}
+        assert len(await _password_emails(x, str(x.manager))) == 1
+
+
+async def test_an_inactive_person_cannot_be_sent_a_link(test_engine: AsyncEngine) -> None:
+    async with _ctx(test_engine) as x:
+        await x.c.patch(f"/staff/{x.manager}", json={"is_active": False}, headers=x.admin_h)
+        r = await x.c.post(f"/staff/{x.manager}/password-reset", headers=x.admin_h)
+        assert r.status_code == 409, r.text
+        assert await _password_emails(x, str(x.manager)) == []
 
 
 async def test_duplicate_email_is_a_conflict(test_engine: AsyncEngine) -> None:

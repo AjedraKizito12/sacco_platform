@@ -7,8 +7,8 @@ Runs in a tenant-schema session. Two callers:
     nothing else).
 
 Impersonation shadow rows are never returned or changed. Audit rows come from
-AuditableMixin on TenantUser. Set-password codes last 24h (vs 15min for
-self-service) so whoever issued one has time to hand it over.
+AuditableMixin on TenantUser. People set their own password through a link
+emailed only to them; no caller ever receives a link or code.
 """
 from __future__ import annotations
 
@@ -19,17 +19,13 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 
-from app.core.config import get_settings
-from app.modules.iam.reset_tokens import make_reset_token
+from app.modules.iam.reset_links import queue_password_link
 from app.modules.iam.sessions.models import TenantSession
 from app.modules.iam.sessions.service import SessionService
 from app.modules.iam.tenant_users.models import TenantUser
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
-
-# 24h reset TTL for admin-initiated resets (vs 15min for self-service).
-_ADMIN_RESET_TTL_SECONDS = 24 * 60 * 60
 
 
 class StaffConflict(Exception):
@@ -38,6 +34,10 @@ class StaffConflict(Exception):
 
 class StaffNotFound(Exception):
     """Raised when the account does not exist or is out of the caller's scope."""
+
+
+class StaffInactive(Exception):
+    """Raised when a password link is asked for an account that can't sign in."""
 
 
 class LastAdminError(Exception):
@@ -78,11 +78,8 @@ class StaffService:
         email: str,
         full_name: str,
         is_admin: bool,
-    ) -> tuple[TenantUser, str]:
-        """Create a new tenant_user and return (user, password_reset_token).
-
-        The token is a single-use HMAC with a 24h TTL stored in Redis. The
-        caller delivers it out of band until Phase 3 ships email.
+    ) -> TenantUser:
+        """Create a staff account and email the person their password link.
 
         Raises:
             StaffConflict: a tenant_user with this email already exists.
@@ -106,7 +103,8 @@ class StaffService:
                 f"A tenant user with email {email!r} already exists"
             ) from exc
 
-        return user, await self._issue_set_password_code(user)
+        await queue_password_link(self._db, user_id=user.id, email=user.email)
+        return user
 
     async def update_user(
         self,
@@ -163,10 +161,18 @@ class StaffService:
                 "This is the SACCO's only active admin. Make someone else an admin first."
             )
 
-    async def initiate_password_reset(self, *, user_id: uuid.UUID) -> tuple[TenantUser, str]:
-        """Issue a one-time set-password code for a staff account."""
+    async def email_password_link(self, *, user_id: uuid.UUID) -> TenantUser:
+        """Email the person a link to choose a new password.
+
+        Raises:
+            StaffNotFound: unknown account, or one outside the caller's scope.
+            StaffInactive: the account is off, so a link would not work.
+        """
         user = await self.get_user(user_id)
-        return user, await self._issue_set_password_code(user)
+        if not user.is_active:
+            raise StaffInactive("This person is inactive. Make them active first.")
+        await queue_password_link(self._db, user_id=user.id, email=user.email)
+        return user
 
     async def tell_other_admins(self, user: TenantUser, *, change: str) -> None:
         """Announce a platform-made change to the SACCO's other active admins."""
@@ -182,28 +188,3 @@ class StaffService:
                     recipient_email=admin.email,
                     context={"change": change, "admin_email": user.email},
                 )
-
-    async def _issue_set_password_code(self, user: TenantUser) -> str:
-        token, jti = make_reset_token(
-            user_id=str(user.id),
-            secret=get_settings().app_secret_key,
-            ttl=_ADMIN_RESET_TTL_SECONDS,
-        )
-        if self._redis is not None:
-            await self._redis.set(f"iam:pwreset:{jti}", "1", ex=_ADMIN_RESET_TTL_SECONDS)
-
-        from app.core.notifications.service import NotificationService  # noqa: PLC0415
-
-        await NotificationService(self._db).publish(
-            event_code="password_reset",
-            recipient_kind="tenant_user",
-            recipient_user_id=user.id,
-            recipient_email=user.email,
-            context={},
-        )
-        return token
-
-    @staticmethod
-    def admin_reset_ttl_seconds() -> int:
-        """Exposed so the API layer can include it in the response shape."""
-        return _ADMIN_RESET_TTL_SECONDS

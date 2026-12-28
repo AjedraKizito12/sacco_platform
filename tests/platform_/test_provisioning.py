@@ -275,6 +275,7 @@ async def test_seed_defaults_creates_admin_user_when_email_provided(
     # Cleanup
     async with factory() as session:
         await session.execute(text(f"SET LOCAL search_path TO {schema}, platform"))  # noqa: S608
+        await session.execute(text("DELETE FROM notification_events"))
         await session.execute(
             text("DELETE FROM audit_log WHERE table_name = 'tenant_users'")
         )
@@ -298,6 +299,15 @@ async def test_seed_defaults_admin_seed_is_idempotent(test_engine: AsyncEngine) 
     # Cleanup
     async with factory() as session:
         await session.execute(text(f"SET LOCAL search_path TO {schema}, platform"))  # noqa: S608
+        # The first admin is emailed their password link, once.
+        emailed = await session.scalars(
+            text(
+                "SELECT recipient_email FROM notification_events "
+                "WHERE event_code = 'staff_set_password'"
+            )
+        )
+        assert list(emailed) == ["idempotent@example.com"]
+        await session.execute(text("DELETE FROM notification_events"))
         await session.execute(
             text("DELETE FROM audit_log WHERE table_name = 'tenant_users'")
         )

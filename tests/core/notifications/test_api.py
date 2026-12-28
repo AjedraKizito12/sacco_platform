@@ -304,7 +304,7 @@ async def test_delivery_status_follows_the_configuration(
         on = await client.get(url)
     get_settings.cache_clear()
     assert on.json()["email_delivers"] is True
-    assert "password_reset" in on.json()["email_event_codes"]
+    assert {"password_reset", "staff_set_password"} <= set(on.json()["email_event_codes"])
     assert on.json()["email_start_at"] == "2020-01-01T00:00:00Z"
     assert SMTP_ENV["SMTP_PASSWORD"] not in on.text
 

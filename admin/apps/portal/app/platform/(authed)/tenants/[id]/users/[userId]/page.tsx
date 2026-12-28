@@ -37,7 +37,7 @@ export default async function TenantUserDetailPage({
             <Button asChild variant="secondary">
               <Link href={`/platform/tenants/${id}/users/${userId}/edit`}>Edit</Link>
             </Button>
-            <ResetPasswordButton tenantId={id} userId={userId} />
+            <ResetPasswordButton tenantId={id} userId={userId} email={data.email} />
           </div>
         ) : null}
       </div>

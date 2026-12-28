@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     # Everything else keeps its in-app notice only.
     notify_email_event_codes: list[str] = [
         "password_reset",
+        "staff_set_password",
         "loan_repayment_receipt",
         "savings_deposit_receipt",
         "savings_withdrawal_receipt",
@@ -168,7 +169,7 @@ class Settings(BaseSettings):
             "EMAIL_FROM": self.email_from,
             "NOTIFY_EMAIL_START_AT": self.notify_email_start_at,
         }
-        if "password_reset" in self.notify_email_event_codes:
+        if {"password_reset", "staff_set_password"} & set(self.notify_email_event_codes):
             required["PORTAL_BASE_URL"] = self.portal_base_url
         missing = [name for name, value in required.items() if not value]
         if missing:

@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 Builder = Callable[[AsyncSession, Any], Awaitable[dict[str, str]]]
 
-REQUIRED: frozenset[str] = frozenset({"password_reset"})
+REQUIRED: frozenset[str] = frozenset({"password_reset", "staff_set_password"})
 _BUILDERS: dict[str, Builder] = {}
 
 

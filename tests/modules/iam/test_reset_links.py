@@ -30,6 +30,7 @@ from app.modules.iam.platform_auth.service import PlatformAuthService
 from app.modules.iam.reset_links import build_reset_link
 from app.modules.iam.tenant_auth.service import TenantAuthService
 from app.modules.iam.tenant_users.models import TenantUser
+from app.modules.iam.tenant_users.staff_service import StaffService
 from app.modules.members.models import Member
 from app.platform_.models import PlatformUser
 from tests.core.notifications.test_smtp_email import FakeSMTP, _sent, smtp  # noqa: F401
@@ -359,11 +360,46 @@ async def test_missing_builder_fails_closed(
     assert _sent(smtp) == []
 
 
+@pytest.mark.parametrize("new", [True, False])
+async def test_link_sent_for_an_admin_works_once_for_24_hours(
+    test_engine: AsyncEngine, smtp, redis_client, new: bool  # noqa: ANN001, F811
+) -> None:
+    user_id, email = await _account(
+        test_engine, "tenant_user", hashed_password=None if new else "old-hash"
+    )
+    async with async_sessionmaker(test_engine)() as s:
+        await _path(s)
+        await StaffService(s).email_password_link(user_id=user_id)
+        await s.commit()
+    await _dispatch(test_engine, "tenant_user")
+    ((message, _, recipients),) = _sent(smtp)
+    assert recipients == [email]
+    assert ("account was created for you" in message.get_content()) is new
+    assert "24 hours" in message.get_content()
+    ttl = await redis_client.ttl(f"iam:pwreset:link:tenant_user:{user_id}")
+    assert 86390 <= ttl <= 86400
+    token = _token(_links(smtp)[0])
+    await _confirm(test_engine, "tenant_user", token, redis_client)
+    with pytest.raises(HTTPException):
+        await _confirm(test_engine, "tenant_user", token, redis_client)
+
+
+async def test_someone_whose_first_link_expired_can_ask_for_another(
+    test_engine: AsyncEngine, smtp, redis_client  # noqa: ANN001, F811
+) -> None:
+    _, email = await _account(test_engine, "tenant_user", hashed_password=None)
+    await _request(test_engine, "tenant_user", email, redis_client)
+    await _dispatch(test_engine, "tenant_user")
+    await _confirm(test_engine, "tenant_user", _token(_links(smtp)[0]), redis_client)
+
+
 def test_worker_loads_the_link_builder() -> None:
     from app.workers.celery_app import celery_app
 
     assert "app.modules.iam.reset_links" in celery_app.conf.include
-    assert send_time._BUILDERS["password_reset"] is build_reset_link
+    for code in ("password_reset", "staff_set_password"):
+        assert code in send_time.REQUIRED
+        assert send_time._BUILDERS[code] is build_reset_link
     assert dispatcher.build_send_time_context is send_time.build
 
 

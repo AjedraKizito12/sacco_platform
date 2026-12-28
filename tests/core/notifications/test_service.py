@@ -46,6 +46,7 @@ EXPECTED_CODES = (
     "savings_withdrawal_receipt",
     "support_access_requested",
     "platform_admin_change",
+    "staff_set_password",
 )
 
 

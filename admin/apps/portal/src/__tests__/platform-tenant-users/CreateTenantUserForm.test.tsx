@@ -39,16 +39,16 @@ describe("CreateTenantUserForm", () => {
     expect(createUser).not.toHaveBeenCalled();
   });
 
-  it("shows the one-time reset token in a modal on success", async () => {
+  it("says the link was emailed to the new admin", async () => {
     createUser.mockResolvedValue({
-      data: { password_reset_token: "TKN-123", password_reset_expires_in: 86400 },
+      data: { password_email_on: true },
       error: undefined,
     });
     renderForm();
     await userEvent.type(screen.getByLabelText(/email/i), "ada@sacco.test");
     await userEvent.type(screen.getByLabelText(/full name/i), "Ada Loan");
     await userEvent.click(screen.getByRole("button", { name: /add admin/i }));
-    expect(await screen.findByText("TKN-123")).toBeInTheDocument();
+    expect(await screen.findByText(/ada@sacco.test will get an email/i)).toBeInTheDocument();
     // The platform can only add admins, so there is no role to choose or send.
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(createUser).toHaveBeenCalledWith("t1", {

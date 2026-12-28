@@ -174,15 +174,14 @@ async def test_admin_initiated_reset_publishes_notice(test_engine: AsyncEngine) 
         await s.flush()
         user_id = user.id
         svc = StaffService(session=s, redis=None)
-        _, token = await svc.initiate_password_reset(user_id=user_id)
-        assert token
+        await svc.email_password_link(user_id=user_id)
         await s.commit()
     async with factory() as s:
         await _set_path(s)
         row = (
             await s.execute(
                 select(TenantNotificationEvent).where(
-                    TenantNotificationEvent.event_code == "password_reset",
+                    TenantNotificationEvent.event_code == "staff_set_password",
                     TenantNotificationEvent.recipient_user_id == user_id,
                 )
             )

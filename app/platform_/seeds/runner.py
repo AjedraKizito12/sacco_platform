@@ -39,8 +39,8 @@ async def seed_defaults(
 
     Args:
         admin_email: If provided, inserts an admin tenant user with this email
-            (hashed_password=null). The user activates via the password reset
-            flow (Plan 08). Idempotent — safe to call multiple times.
+            (hashed_password=null) and emails them a link to choose their
+            password. Idempotent — safe to call multiple times.
     """
     factory = async_sessionmaker(engine, expire_on_commit=False)
 
@@ -170,23 +170,28 @@ async def _seed_product_templates(session: AsyncSession, schema_name: str) -> No
 async def _seed_admin_user(
     session: AsyncSession, schema_name: str, email: str
 ) -> None:
-    """Insert an admin tenant user if one does not already exist for this email."""
+    """Insert the SACCO's first admin, unless the email is already there, and
+    email them their password link."""
+    from app.modules.iam.reset_links import queue_password_link  # noqa: PLC0415
+
     try:
         async with session.begin_nested():
-            await session.execute(
+            user_id = await session.scalar(
                 text(
                     "INSERT INTO tenant_users "
                     "(id, email, full_name, is_active, is_admin, created_at, updated_at) "
                     "VALUES (gen_random_uuid(), :email, 'Admin', true, true, now(), now()) "
-                    "ON CONFLICT (email) DO NOTHING"
+                    "ON CONFLICT (email) DO NOTHING RETURNING id"
                 ),
                 {"email": email},
             )
+            if user_id is not None:
+                await queue_password_link(session, user_id=user_id, email=email)
         _log.info(
             "seed.admin_user_seeded",
             schema=schema_name,
             email=email,
-            note="hashed_password is null — user must set password via reset flow",
+            note="hashed_password is null — user sets it through the emailed link",
         )
     except ProgrammingError:
         _log.warning("seed.tenant_users_table_missing", schema=schema_name)

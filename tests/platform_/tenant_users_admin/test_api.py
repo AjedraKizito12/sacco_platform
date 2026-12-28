@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.db import get_platform_session, get_session_for_tenant_schema
 from app.main import app, lifespan
-from app.modules.iam.reset_tokens import verify_reset_token
 from app.modules.iam.tenant_users.models import TenantUser
 from app.platform_.models import PlatformUser, Tenant
 
@@ -180,7 +179,7 @@ async def test_list_returns_real_users_only(
 # ── create ───────────────────────────────────────────────────────────────────
 
 
-async def test_create_returns_user_and_reset_token(
+async def test_create_returns_no_password_code(
     test_engine: AsyncEngine, client: AsyncClient,
 ) -> None:
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
@@ -199,15 +198,7 @@ async def test_create_returns_user_and_reset_token(
         body = r.json()
         assert body["user"]["is_active"] is True
         assert body["user"]["is_admin"] is True
-        token = body["password_reset_token"]
-        assert token
-        # Verify the token is a valid HMAC reset token
-        from app.core.config import get_settings
-
-        payload = verify_reset_token(token, get_settings().app_secret_key)
-        assert payload["sub"] == body["user"]["id"]
-        # TTL is 24h
-        assert body["password_reset_expires_in"] == 86400
+        assert set(body) == {"user", "password_email_on"}
     finally:
         await _cleanup(factory)
 
@@ -322,7 +313,7 @@ async def test_patch_404_for_shadow(
 # ── password-reset ───────────────────────────────────────────────────────────
 
 
-async def test_password_reset_returns_token(
+async def test_password_reset_returns_no_password_code(
     test_engine: AsyncEngine, client: AsyncClient,
 ) -> None:
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
@@ -335,13 +326,7 @@ async def test_password_reset_returns_token(
             headers=_hdr(actor.id),
         )
         assert r.status_code == 200, r.text
-        body = r.json()
-        assert body["user_id"] == str(user.id)
-        token = body["password_reset_token"]
-        from app.core.config import get_settings
-
-        payload = verify_reset_token(token, get_settings().app_secret_key)
-        assert payload["sub"] == str(user.id)
+        assert r.json() == {"user_id": str(user.id), "password_email_on": False}
     finally:
         await _cleanup(factory)
 

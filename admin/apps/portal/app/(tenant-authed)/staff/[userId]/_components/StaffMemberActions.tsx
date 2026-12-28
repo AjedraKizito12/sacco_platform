@@ -4,13 +4,12 @@ import { useRouter } from "next/navigation";
 import { queryKeys } from "@sacco/api-client";
 import type { TenantUserOut, TenantUserPatchInput } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
-import type { PasswordCode } from "@/components/staff/CreateStaffDialog";
 import { EditStaffForm } from "@/components/staff/EditStaffForm";
-import { PasswordCodeButton } from "@/components/staff/PasswordCodeButton";
-import { passwordCodeInstructions } from "@/components/staff/copy";
+import { PasswordLinkButton } from "@/components/staff/PasswordLinkButton";
+import type { PasswordEmail } from "@/components/staff/copy";
 
 /** Everything the SACCO admin can change about one staff member. */
-export function StaffMemberActions({ user, slug }: { user: TenantUserOut; slug: string }) {
+export function StaffMemberActions({ user }: { user: TenantUserOut }) {
   const router = useRouter();
   const { resources } = useAuth();
   return (
@@ -28,14 +27,14 @@ export function StaffMemberActions({ user, slug }: { user: TenantUserOut; slug: 
         onSaved={() => router.refresh()}
       />
       <div>
-        <PasswordCodeButton
-          issue={() =>
+        <PasswordLinkButton
+          email={user.email}
+          send={() =>
             resources.staff.resetPassword(user.id) as Promise<{
-              data?: PasswordCode;
+              data?: PasswordEmail;
               error?: unknown;
             }>
           }
-          instructions={passwordCodeInstructions(slug)}
         />
       </div>
     </div>

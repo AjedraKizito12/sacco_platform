@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_tenant_session
 from app.modules.iam.dependencies import CurrentTenantAdmin
+from app.modules.iam.reset_links import password_email_on
 from app.modules.iam.tenant_users.schemas import (
     PasswordResetOut,
     StaffUserCreateIn,
@@ -19,6 +20,7 @@ from app.modules.iam.tenant_users.schemas import (
 from app.modules.iam.tenant_users.staff_service import (
     LastAdminError,
     StaffConflict,
+    StaffInactive,
     StaffNotFound,
     StaffService,
 )
@@ -39,15 +41,14 @@ async def create_staff(
 ) -> StaffUserCreateOut:
     svc = StaffService(session, redis=getattr(request.app.state, "redis", None))
     try:
-        user, token = await svc.create_user(
+        user = await svc.create_user(
             email=str(body.email), full_name=body.full_name, is_admin=body.is_admin
         )
     except StaffConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return StaffUserCreateOut(
         user=StaffUserOut.model_validate(user),
-        password_reset_token=token,
-        password_reset_expires_in=svc.admin_reset_ttl_seconds(),
+        password_email_on=password_email_on(),
     )
 
 
@@ -91,11 +92,12 @@ async def reset_staff_password(
 ) -> PasswordResetOut:
     svc = StaffService(session, redis=getattr(request.app.state, "redis", None))
     try:
-        user, token = await svc.initiate_password_reset(user_id=user_id)
+        user = await svc.email_password_link(user_id=user_id)
     except StaffNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StaffInactive as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return PasswordResetOut(
         user_id=user.id,
-        password_reset_token=token,
-        password_reset_expires_in=svc.admin_reset_ttl_seconds(),
+        password_email_on=password_email_on(),
     )

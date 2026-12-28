@@ -180,7 +180,8 @@ function ProvisioningProgress({ tenant }: { tenant: TenantOut }) {
         {current.status === "active" ? (
           <>
             <p role="status" className="text-[var(--text-secondary)]">
-              Tenant is ready. Open it to give the SACCO admin their password code.
+              Tenant is ready. Its admin gets an email with a link to choose their password. If it
+              doesn&apos;t arrive, open the tenant and send a new one.
             </p>
             <div>
               <Button asChild>

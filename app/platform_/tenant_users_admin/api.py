@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session_for_tenant_schema
+from app.modules.iam.reset_links import password_email_on
 from app.modules.iam.tenant_users.schemas import (
     AdminUserCreateIn,
     AdminUserPatchIn,
@@ -27,6 +28,7 @@ from app.modules.iam.tenant_users.schemas import (
 from app.modules.iam.tenant_users.staff_service import (
     LastAdminError,
     StaffConflict,
+    StaffInactive,
     StaffNotFound,
     StaffService,
 )
@@ -59,7 +61,7 @@ async def create_tenant_admin(
     body: AdminUserCreateIn, svc: AdminAccounts, _user: CurrentAdmin
 ) -> StaffUserCreateOut:
     try:
-        user, token = await svc.create_user(
+        user = await svc.create_user(
             email=str(body.email), full_name=body.full_name, is_admin=True
         )
     except StaffConflict as exc:
@@ -67,8 +69,7 @@ async def create_tenant_admin(
     await svc.tell_other_admins(user, change="added")
     return StaffUserCreateOut(
         user=StaffUserOut.model_validate(user),
-        password_reset_token=token,
-        password_reset_expires_in=svc.admin_reset_ttl_seconds(),
+        password_email_on=password_email_on(),
     )
 
 
@@ -103,12 +104,13 @@ async def reset_tenant_admin_password(
     user_id: uuid.UUID, svc: AdminAccounts, _user: CurrentAdmin
 ) -> PasswordResetOut:
     try:
-        user, token = await svc.initiate_password_reset(user_id=user_id)
+        user = await svc.email_password_link(user_id=user_id)
     except StaffNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    await svc.tell_other_admins(user, change="issued a new password code for")
+    except StaffInactive as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await svc.tell_other_admins(user, change="emailed a new password link to")
     return PasswordResetOut(
         user_id=user.id,
-        password_reset_token=token,
-        password_reset_expires_in=svc.admin_reset_ttl_seconds(),
+        password_email_on=password_email_on(),
     )

@@ -25,6 +25,7 @@ const ALL_CODES = [
   "tenant_offboarding_restored",
   "support_access_requested",
       "platform_admin_change",
+  "staff_set_password",
       "member_export_ready",
   "member_export_failed",
   "loan_repayment_receipt",

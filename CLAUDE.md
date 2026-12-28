@@ -122,7 +122,7 @@ C. Access token in memory. Refresh token in httpOnly Secure SameSite=Strict cook
    root layout's `AuthProvider` must not set an audience: it overwrites the page's.
 D. UI permission gating is UX only. API enforces.
 E. Strict CSP. No `dangerouslySetInnerHTML`. No user-controlled HTML rendering.
-F. Password reset tokens displayed in one-time modal. Never in URLs, query strings, or logs. **One exception:** the self-service/admin reset EMAIL carries a 15-minute single-use link with the token in the URL **fragment** (`#token=`); `ResetPasswordForm` reads it and clears it from the address bar. See "Outgoing email contracts".
+F. Password tokens are never shown to anyone but their owner (exception: a member's set-password code, shown once to staff). Never in URLs, query strings, or logs. **One exception:** the password EMAIL carries a single-use link (15 minutes when the person asked, 24 hours when an admin added or reset them) with the token in the URL **fragment** (`#token=`); `ResetPasswordForm` reads it and clears it from the address bar. See "Outgoing email contracts".
 G. Subscription-gate responses: 402 → "Subscription past due — payment required" screen with link to billing; 403 (from gate) → "Account suspended — contact platform admin". Platform admin context is NOT gated.
 H. Money via `<Money amount currency />`. Dates via `<FormattedDate>` / `<FormattedDateTime>` / `<AuditTimestamp>` / `<RelativeTime>`. Never raw `toLocaleString`.
 I. All tables: TanStack Table via `@sacco/ui` DataTable. Server-side pagination, sort, filter. URL state via nuqs.
@@ -396,9 +396,11 @@ X. Long forms (loan applications, member onboarding) wire
   notice. The last active admin can't be demoted or deactivated (409).
 - Shadow users (`impersonation_id IS NOT NULL`) never appear in either list and
   can't be edited or reset (404).
-- Creating or resetting staff returns a one-time code (24h TTL, vs 15min for
-  self-service) for the caller to hand over; it is redeemed via
-  `POST /auth/password-reset/confirm`.
+- Adding or resetting staff (by the SACCO admin, the platform, or provisioning)
+  emails the person a 24h single-use link (`staff_set_password`). The caller
+  never receives a link or code: do not return one from any staff route.
+  `password_email_on: false` in the response means this system sends no such
+  email, and the portal says so.
 - Platform user roles follow a strict hierarchy: `superuser > admin > finance > support`.
   Enforced by `get_current_platform_user_with_role(role)` in `app/platform_/auth.py`.
   `with_role("admin")` accepts admin and superuser; `with_role("finance")`
@@ -607,12 +609,15 @@ X. Long forms (loan applications, member onboarding) wire
   Default stays `null`. Boot fails if any `SMTP_*`, `EMAIL_FROM`,
   `NOTIFY_EMAIL_START_AT` or (for resets) `PORTAL_BASE_URL` value is missing.
 - For a delivering provider the dispatcher withholds email, keeping the in-app
-  notice, when the code is not in `NOTIFY_EMAIL_EVENT_CODES` (default: password
-  resets + the three receipts) or the event predates `NOTIFY_EMAIL_START_AT`
+  notice, when the code is not in `NOTIFY_EMAIL_EVENT_CODES` (default:
+  `password_reset`, `staff_set_password` + the three receipts) or the event predates `NOTIFY_EMAIL_START_AT`
   (so switching SMTP on can't flush a backlog). Withheld = no delivery row.
 - The dispatch beat commits per event. Do not go back to one commit per batch:
   a sent email can't be rolled back, so a crash would send the batch again.
-- **Reset link — the ONLY secret allowed in a message.** It is minted at send
+- **Password link — the ONLY secret allowed in a message**, carried by
+  `password_reset` (15 min, the person asked) and `staff_set_password` (24 h, an
+  admin added or reset them). Both share one Redis key per person, so the newest
+  link is the only one that works. It is minted at send
   time by the builder `reset_links.py` registers with `send_time.py`, and must
   never reach the event context, delivery row, audit log or any log line.
   `reset_url` is deliberately missing from the template's `variables`, so

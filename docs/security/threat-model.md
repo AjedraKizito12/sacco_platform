@@ -55,7 +55,7 @@ disclosure · **D**enial of service · **E**levation of privilege.
 |---|---|---|
 | S | Credential stuffing / brute force | argon2id hashing; lockout after 5 failures in 15 min, 30 min lock (`auth_lockout_*`); login rate-limit policy. |
 | S | Account enumeration | Generic 401 on login; `reset_request()` always returns `None` / 204. |
-| T | Forged or replayed reset tokens | HMAC tokens (`APP_SECRET_KEY`), single-use JTI consumed in Redis, 15 min TTL (24 h when issued by an operator). |
+| T | Forged or replayed reset tokens | HMAC tokens (`APP_SECRET_KEY`), single-use JTI consumed in Redis, 15 min TTL (24 h when an admin adds or resets staff, or staff enable a member's access). |
 | R | Untracked auth events | `write_platform_auth_event` / `write_tenant_auth_event` / `write_member_auth_event` on every auth operation. |
 | I | Signing keys at rest | Private keys AES-GCM-encrypted under `JWT_KEK`; only public keys served via JWKS. |
 | D | Lockout used to lock victims out | Accepted: lockout is time-boxed (30 min) and applies only at the login endpoint. |
@@ -180,8 +180,8 @@ disclosure · **D**enial of service · **E**levation of privilege.
 |---|---|---|
 | S | Support staff enter a SACCO without its consent | Only that SACCO's admin can approve a request (`/support-access`); no platform role can grant access; the reason must be at least 10 characters. |
 | T | A visitor changes the SACCO's records | View-only: every write by a support visitor is refused (403) in the tenant auth dependencies. |
-| E | A platform admin takes over a SACCO through its admin account | Needed to restore a locked-out SACCO. The SACCO's other admins are notified and it is audited; residual risk when there is only one admin. |
-| E | A SACCO admin adds a second person and approves their own request | The admin receives the new person's password code. Audited, not prevented. |
+| E | A platform admin takes over a SACCO through its admin account | Needed to restore a locked-out SACCO. A password link goes only to the admin's own email, never to the platform user, and the SACCO's other admins are notified. Residual: a platform admin could add an admin account under an email they control; a SACCO with one admin has nobody else to notice. |
+| E | A SACCO admin adds a second person and approves their own request | The password link is emailed only to the new person. Residual: an admin could add an email address they control. Audited, not prevented. |
 | R | Impersonated actions look like the tenant's own | `actor_label='<email> (impersonating)'` + `impersonation_id` on tenant audit rows. |
 | I | Shadow users visible to operators | Lists filter `impersonation_id IS NULL`; GET/PATCH/password reset on shadows return 404 (isolation suite). |
 | E | Long-lived impersonation | `IMPERSONATION_MAX_MINUTES` (30); only the visitor can mint tokens; the visitor, the SACCO's admin or a platform admin can end it; ending kills the shadow's sessions in the same transaction. |

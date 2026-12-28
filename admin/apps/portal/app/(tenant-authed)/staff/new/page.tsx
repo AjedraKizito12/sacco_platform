@@ -4,7 +4,7 @@ import { AddStaffForm } from "./_components/AddStaffForm";
 export const metadata = { title: "Add staff member" };
 
 export default async function NewStaffPage() {
-  const { user, slug } = await getTenantPageContext();
+  const { user } = await getTenantPageContext();
   requireSaccoAdmin(user);
-  return <AddStaffForm slug={slug} />;
+  return <AddStaffForm />;
 }

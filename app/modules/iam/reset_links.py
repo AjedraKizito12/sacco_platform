@@ -1,12 +1,16 @@
-"""Password reset links for email (the one sanctioned token-in-a-message path).
+"""Password links for email (the one sanctioned token-in-a-message path).
+
+Two notices carry one: ``password_reset`` (the person asked, 15 minutes) and
+``staff_set_password`` (an admin added them or asked for a reset, 24 hours).
+Nobody but the recipient ever sees the link, including the admin.
 
 The token is created at the moment of sending and only its SHA-256 is kept, in
-Redis, under one key per person with a 15-minute TTL. One key per person is
+Redis, under one key per person with the link's TTL. One key per person is
 what makes a retry or a newer request invalidate every earlier link. The token
 travels in the URL fragment, so browsers never send it to a server or put it in
 a Referer header.
 
-Operator-issued tokens (24h, shown once in the portal) are separate: they keep
+Codes staff issue to MEMBERS (24h, shown once in the portal) are separate: they keep
 the per-JTI key described in reset_tokens.py.
 """
 from __future__ import annotations
@@ -31,6 +35,9 @@ from app.modules.members.models import Member
 from app.platform_.models import PlatformUser
 
 LINK_TTL_SECONDS = 900
+# Someone else started this one, so the person may not be at their inbox.
+STAFF_LINK_TTL_SECONDS = 24 * 60 * 60
+_TTL = {"password_reset": LINK_TTL_SECONDS, "staff_set_password": STAFF_LINK_TTL_SECONDS}
 # A request older than this gets no link, even if an operator resends it.
 _MAX_REQUEST_AGE = timedelta(hours=1)
 # Per account, on top of the per-IP limit, so nobody can flood an inbox.
@@ -90,6 +97,30 @@ async def publish_reset_notice(
     )
 
 
+async def queue_password_link(db: AsyncSession, *, user_id: uuid.UUID, email: str) -> None:
+    """Queue the email that lets a staff member choose their password."""
+    from app.core.notifications.service import NotificationService  # noqa: PLC0415
+
+    await NotificationService(db, platform=False).publish(
+        event_code="staff_set_password",
+        recipient_kind="tenant_user",
+        recipient_user_id=user_id,
+        recipient_email=email,
+        context={},
+    )
+
+
+def password_email_on() -> bool:
+    """False when this system is set up to send no such email, so the portal
+    can say so instead of promising one."""
+    from app.core.notifications.providers import get_email_provider  # noqa: PLC0415
+
+    return (
+        get_email_provider().delivers
+        and "staff_set_password" in get_settings().notify_email_event_codes
+    )
+
+
 # ── Send ──────────────────────────────────────────────────────────────────────
 
 
@@ -136,19 +167,40 @@ async def build_reset_link(session: AsyncSession, event: Any) -> dict[str, str]:
         if not slug:
             raise SendTimeContextError("tenant not found")
         query = f"?tenant={slug}"
+    extra = (
+        await _staff_context(session, user_id)
+        if event.event_code == "staff_set_password"
+        else {}
+    )
 
+    ttl = _TTL[event.event_code]
     token, _ = make_reset_token(
-        str(user_id), settings.app_secret_key, ttl=LINK_TTL_SECONDS, token_type=LINK_TOKEN_TYPE
+        str(user_id), settings.app_secret_key, ttl=ttl, token_type=LINK_TOKEN_TYPE
     )
     client = aioredis.from_url(settings.redis_url)  # type: ignore[no-untyped-call]
     try:
-        await client.set(_key(kind, user_id), _digest(token), ex=LINK_TTL_SECONDS)
+        await client.set(_key(kind, user_id), _digest(token), ex=ttl)
     finally:
         await client.aclose()
-    return {"reset_url": f"{settings.portal_base_url}{_PATHS[kind]}{query}#token={token}"}
+    return {
+        **extra,
+        "reset_url": f"{settings.portal_base_url}{_PATHS[kind]}{query}#token={token}",
+    }
 
 
-send_time.register("password_reset", build_reset_link)
+async def _staff_context(session: AsyncSession, user_id: uuid.UUID) -> dict[str, str]:
+    """Wording for the staff email: which SACCO, and a new account or a reset."""
+    name = await session.scalar(
+        text("SELECT name FROM platform.tenants WHERE schema_name = current_schema()")
+    )
+    has_password = await session.scalar(
+        select(TenantUser.hashed_password.is_not(None)).where(TenantUser.id == user_id)
+    )
+    return {"sacco_name": str(name), "new_account": "" if has_password else "yes"}
+
+
+for _code in _TTL:
+    send_time.register(_code, build_reset_link)
 
 
 # ── Confirm ───────────────────────────────────────────────────────────────────

@@ -2,8 +2,8 @@
 
 import { queryKeys } from "@sacco/api-client";
 import { useAuth } from "@/auth/use-auth";
-import { CreateStaffDialog, type PasswordCode } from "@/components/staff/CreateStaffDialog";
-import { passwordCodeInstructions } from "@/components/staff/copy";
+import { CreateStaffDialog } from "@/components/staff/CreateStaffDialog";
+import type { PasswordEmail } from "@/components/staff/copy";
 
 /** The platform can add a SACCO admin, never ordinary staff. */
 export function CreateTenantUserForm({ tenantId }: { tenantId: string }) {
@@ -11,18 +11,17 @@ export function CreateTenantUserForm({ tenantId }: { tenantId: string }) {
   return (
     <CreateStaffDialog
       title="Add SACCO admin"
-      description="This person runs the SACCO and adds its staff. The SACCO's other admins are told."
+      description="This person runs the SACCO and adds its staff. They get an email with a link to choose their password, and the SACCO's other admins are told."
       submitLabel="Add admin"
       withRole={false}
       create={({ email, full_name }) =>
         resources.tenants.createUser(tenantId, { email, full_name }) as Promise<{
-          data?: PasswordCode;
+          data?: PasswordEmail;
           error?: unknown;
         }>
       }
       invalidates={[queryKeys.tenants.users(tenantId)]}
       listPath={`/platform/tenants/${tenantId}/users`}
-      codeInstructions={passwordCodeInstructions()}
     />
   );
 }
