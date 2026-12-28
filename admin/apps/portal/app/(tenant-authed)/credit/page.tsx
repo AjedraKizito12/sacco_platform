@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { Button } from "@sacco/ui";
 import type { LoanProductOut } from "@sacco/schemas";
+import { SACCO_ADMIN, userHasPermission } from "@/auth/permissions";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { ProductsTable } from "./_components/ProductsTable";
 
 export const metadata = { title: "Credit" };
 
 export default async function CreditProductsPage() {
-  const { resources } = await getTenantPageContext();
+  const { user, resources } = await getTenantPageContext();
   const { data } = await (resources.credit.listProducts({}) as Promise<{
     data?: LoanProductOut[];
     error?: unknown;
@@ -27,9 +28,11 @@ export default async function CreditProductsPage() {
           <Button asChild variant="secondary">
             <Link href="/credit/payroll/new">Payroll</Link>
           </Button>
-          <Button asChild>
-            <Link href="/credit/products/new">Create product</Link>
-          </Button>
+          {userHasPermission(user, SACCO_ADMIN) ? (
+            <Button asChild>
+              <Link href="/credit/products/new">Create product</Link>
+            </Button>
+          ) : null}
         </div>
       </div>
       <ProductsTable rows={data ?? []} />

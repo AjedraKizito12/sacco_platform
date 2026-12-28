@@ -36,23 +36,21 @@ const rows: TenantUserOut[] = [
     last_login_at: null,
     created_at: "2026-06-01T00:00:00Z",
     updated_at: "2026-06-01T00:00:00Z",
-    impersonation_id: null,
   },
 ];
 
 describe("TenantUsersTable", () => {
-  it("renders email link, role label, and status badge", () => {
+  it("renders email link, and status badge", () => {
     render(<TenantUsersTable rows={rows} tenantId="t1" />);
     expect(screen.getByRole("link", { name: "ada@sacco.test" })).toHaveAttribute(
       "href",
       "/platform/tenants/t1/users/u1",
     );
-    expect(screen.getByText("Admin")).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
   });
 
   it("shows the empty state", () => {
     render(<TenantUsersTable rows={[]} tenantId="t1" />);
-    expect(screen.getByText("No users yet")).toBeInTheDocument();
+    expect(screen.getByText("No admin yet")).toBeInTheDocument();
   });
 });

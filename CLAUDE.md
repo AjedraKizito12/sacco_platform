@@ -378,22 +378,27 @@ X. Long forms (loan applications, member onboarding) wire
 - All auth operations write to `audit_log` via `write_platform_auth_event` / `write_tenant_auth_event`. Do not remove these calls. For failed login attempts, actor_id may be `None` (unknown user) — the nil UUID is used as record_id in that case.
 - JWT token audiences: platform tokens use `aud="platform"`, tenant tokens use `aud="tenant:<slug>"`. A token issued for one tenant is rejected by another tenant's endpoints.
 - `CurrentPlatformUser` is exported from `app.platform_.auth`. `CurrentTenantUser` is exported from `app.modules.iam.dependencies`. Do not import the underlying dependency functions directly into route handlers.
-- Tenant-user CRUD from a platform context lives under
-  `/platform/tenants/{tenant_id}/users` (see `app/platform_/tenant_users_admin/`).
-  These endpoints use the new `get_session_for_tenant_schema(tenant_id)`
-  dependency in `app/core/db.py`. They are NOT subscription-gated — platform
-  admins must be able to manage users regardless of tenant state.
-- The list / get endpoints filter `impersonation_id IS NULL` so shadow
-  tenant_users from the impersonation flow (P1.7-02) never appear in
-  operator UI. The PATCH and password-reset endpoints also refuse to act
-  on shadows (404).
-- Admin-initiated password reset returns the HMAC reset token in the
-  response body with a 24h TTL (vs 15min for self-service). The operator
-  delivers it out of band until Phase 3 ships email. The same JTI/Redis
-  consumption rules from `app/modules/iam/reset_tokens.py` apply; the
-  user redeems via the existing `POST /auth/password-reset/confirm`.
-- The `tenant_users_admin` endpoints gate on `CurrentAdmin` (admin or
-  above), per the 4-tier role hierarchy.
+- **Who runs a SACCO.** The platform creates a SACCO with its admin
+  (`admin_email` is required), restores its admins, bills, suspends and
+  verifies. Everything inside a SACCO (members, staff, products, money)
+  belongs to its own people. Do not add platform routes that do SACCO work.
+- **SACCO roles:** `tenant_users.is_admin` true = SACCO admin, false = account
+  manager (members + daily transactions, journals, approvals). Routes that
+  control staff, products, fee types, ledger accounts, KYC settings, support
+  access and the generic `POST /approvals` use `CurrentTenantAdmin` (403).
+  `tests/security/test_sacco_roles.py` makes every staff write route declare
+  its class. The portal mirrors this with `SACCO_ADMIN` / `requireSaccoAdmin`.
+- `StaffService` (`app/modules/iam/tenant_users/staff_service.py`) is the only
+  staff CRUD. `/staff` (SACCO admin) sees all staff;
+  `/platform/tenants/{tenant_id}/users` (`CurrentAdmin`, not subscription-gated)
+  runs it with `admins_only=True`: only admins, never a role change, ordinary
+  staff → 404, and the SACCO's other admins get a `platform_admin_change`
+  notice. The last active admin can't be demoted or deactivated (409).
+- Shadow users (`impersonation_id IS NOT NULL`) never appear in either list and
+  can't be edited or reset (404).
+- Creating or resetting staff returns a one-time code (24h TTL, vs 15min for
+  self-service) for the caller to hand over; it is redeemed via
+  `POST /auth/password-reset/confirm`.
 - Platform user roles follow a strict hierarchy: `superuser > admin > finance > support`.
   Enforced by `get_current_platform_user_with_role(role)` in `app/platform_/auth.py`.
   `with_role("admin")` accepts admin and superuser; `with_role("finance")`
@@ -412,9 +417,9 @@ X. Long forms (loan applications, member onboarding) wire
   - `POST /platform/billing/invoices/{id}/payments` (record) requires
     `CurrentFinance` — recording is the finance staff's job; approval
     requires `CurrentAdmin`.
-  - Impersonation submit / active / detail / end / mint-token endpoints
-    accept any authenticated platform user (the maker-checker quorum and
-    impersonator-only checks provide the gate).
+  - Support access request / active / detail / end / mint-token endpoints
+    accept any authenticated platform user (the SACCO admin's approval and
+    the impersonator-only checks provide the gate).
 - New `/platform/*` routes should declare the required role explicitly at
   the dep level. Choose the lowest tier that is operationally correct —
   raising the bar later requires coordinating with portal permission UX.
@@ -660,34 +665,30 @@ X. Long forms (loan applications, member onboarding) wire
   `app/workers/celery_app.py`, platform migration 013, and the palette portal
   code.
 
-## Impersonation contracts (do not violate)
+## Support access (impersonation) contracts (do not violate)
 
-### Data layer (from 02a, unchanged)
+### Approval and limits
 
-- `platform.support_impersonations` rows are created **only** by the
-  `platform.start_impersonation` maker-checker executor. Direct insertion is
-  forbidden. Direct UPDATE is forbidden except via `ImpersonationService.end()`
-  and `ImpersonationService.revoke()`.
-- `ImpersonationService.request()` is the only path to submitting a
-  `platform.start_impersonation` approval. Reason must be at least 10 chars.
-  Tenant must be active at request time.
-- Self-approval is rejected by `ApprovalService.approve()`.
-- Default required-approvals quorum is `IMPERSONATION_DEFAULT_REQUIRED_APPROVALS`
-  (settings; default 1).
-- `IMPERSONATION_MAX_MINUTES` (default 30) caps the session duration. Sessions
-  expire automatically — no Celery beat job required.
-- A row in `ended` or `revoked` state is terminal — the
-  `ck_support_impersonations_not_both_ended_and_revoked` constraint disallows
-  setting both. Re-impersonation requires a new approval cycle.
-- `ApprovalService._execute` enriches the executor payload with
-  `approval_request_id`. Executors must treat that key as reserved.
+- **Only the SACCO's admin can grant access.** `ImpersonationService.request()`
+  creates a `platform.support_access_requests` row (reason ≥ 10 chars, one open
+  request per person and SACCO, lapses after 24h) and notifies the SACCO's
+  admins. `SaccoSupportAccessService.approve()` is the only code that creates
+  `platform.support_impersonations` rows. There is no platform-side approval,
+  for any role; do not bring back the old maker-checker executor.
+- **View-only.** `require_live_view_only_access` (`app/modules/iam/support_access.py`)
+  runs in both tenant auth dependencies: any method but GET/HEAD/OPTIONS → 403,
+  ended or expired access → 401 at once. Don't add exceptions.
+- `IMPERSONATION_MAX_MINUTES` (default 30) caps access; token TTLs are cut to it.
+- The SACCO decides and ends access at `/support-access` (`CurrentTenantAdmin`,
+  `sacco_api.py`); decisions are in its own audit log as table `support_access`.
+- A row in `ended` or `revoked` state is terminal. Looking again needs a new request.
 
 ### HTTP + auth + audit (added in 02b)
 
 - The `/platform/impersonations/*` router in
   `app/platform_/impersonations/api.py` is the only HTTP surface for the
-  impersonation lifecycle. Direct service calls from outside this router
-  or the executor are forbidden.
+  impersonation lifecycle. Direct service calls from outside this router or
+  `sacco_api.py` are forbidden.
 - `POST /platform/impersonations/{id}/mint-tenant-token` is the only path
   to obtain a tenant access token via impersonation. The endpoint is
   restricted to the original impersonator (platform_user_id match).
@@ -727,7 +728,16 @@ X. Long forms (loan applications, member onboarding) wire
   404 Not Found — id unknown.
 
 See `docs/superpowers/decisions/2026-06-02-impersonation-design.md` for
-the full design rationale.
+the original design. Its platform-side approval was replaced on 2026-12-28.
+
+## Audit log privacy (do not violate)
+
+- Password hashes never enter an audit row (`_NEVER_LOGGED` in
+  `app/core/audit/mixin.py`), and are stripped on read for older rows.
+- The platform's view of a SACCO's log (`AuditEntryOut.for_platform`) hides
+  before/after data and member names (`details_hidden`) for every table outside
+  its short allow-list. A new table stays hidden until added there; never add
+  one that holds member data. The SACCO sees its own log in full.
 
 ## Ledger account purposes + system numbers (do not violate)
 

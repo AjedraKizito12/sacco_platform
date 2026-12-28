@@ -12,7 +12,7 @@ export function tenants(api: FetchClient) {
       api.GET("/platform/tenants/{tenant_id}" as never, {
         params: { path: { tenant_id: id } },
       } as never),
-    create: (body: { slug: string; name: string; admin_email?: string }) =>
+    create: (body: { slug: string; name: string; admin_email: string }) =>
       api.POST("/platform/tenants" as never, { body } as never),
     retryProvisioning: (id: string) =>
       api.POST("/platform/tenants/{tenant_id}/retry-provisioning" as never, {
@@ -57,7 +57,7 @@ export function tenants(api: FetchClient) {
       api.GET("/platform/tenants/{tenant_id}/lifecycle" as never, {
         params: { path: { tenant_id: id } },
       } as never),
-    // Tenant-user admin (Phase 1.7 #7)
+    // The SACCO's admins. Its other staff are managed from inside the SACCO.
     listUsers: (id: string) =>
       api.GET("/platform/tenants/{tenant_id}/users" as never, {
         params: { path: { tenant_id: id } },
@@ -68,7 +68,7 @@ export function tenants(api: FetchClient) {
       } as never),
     createUser: (
       id: string,
-      body: { email: string; full_name: string; is_admin?: boolean },
+      body: { email: string; full_name: string },
     ) =>
       api.POST("/platform/tenants/{tenant_id}/users" as never, {
         params: { path: { tenant_id: id } },
@@ -77,7 +77,7 @@ export function tenants(api: FetchClient) {
     patchUser: (
       id: string,
       userId: string,
-      body: { full_name?: string; is_active?: boolean; is_admin?: boolean },
+      body: { full_name?: string; is_active?: boolean },
     ) =>
       api.PATCH("/platform/tenants/{tenant_id}/users/{user_id}" as never, {
         params: { path: { tenant_id: id, user_id: userId } },

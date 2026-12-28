@@ -174,7 +174,12 @@ export function AuditTable({
               {openRow ? `${openRow.operation} · ${openRow.table_name}` : "Audit entry"}
             </DialogTitle>
           </DialogHeader>
-          {openRow ? (
+          {openRow?.details_hidden ? (
+            <p className="text-[var(--text-secondary)]">
+              This entry is about the SACCO&apos;s own records. Only the SACCO can see
+              what changed.
+            </p>
+          ) : openRow ? (
             <JsonDiff before={openRow.before_state} after={openRow.after_state} />
           ) : null}
         </DialogContent>

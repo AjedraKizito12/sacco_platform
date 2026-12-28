@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@sacco/ui", async (importActual) => {
@@ -49,6 +50,13 @@ describe("AuditTable", () => {
     expect(screen.getByText("tenants")).toBeInTheDocument();
     expect(screen.getByText("update")).toBeInTheDocument();
     expect(screen.getByText("op@test")).toBeInTheDocument();
+  });
+
+  it("says so when a SACCO's details are kept private", async () => {
+    const hidden = { ...rows[0]!, before_state: null, after_state: null, details_hidden: true };
+    render(<AuditTable items={[hidden]} total={1} showImpersonation={false} />);
+    await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText(/only the SACCO can see/i)).toBeInTheDocument();
   });
 
   it("shows the empty state when no rows", () => {

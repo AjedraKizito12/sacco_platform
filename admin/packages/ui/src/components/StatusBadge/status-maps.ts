@@ -27,7 +27,8 @@ export type StatusEntity =
   | "backup_run"
   | "backup_verification"
   | "member_export"
-  | "security_incident";
+  | "security_incident"
+  | "support_access_request";
 
 interface MapEntry {
   variant: NonNullable<BadgeProps["variant"]>;
@@ -227,6 +228,14 @@ export const SECURITY_INCIDENT_STATUS: StatusMap = {
   closed: { variant: "neutral", label: "Closed" },
 };
 
+export const SUPPORT_ACCESS_REQUEST_STATUS: StatusMap = {
+  pending: { variant: "warning", label: "Waiting" },
+  approved: { variant: "success", label: "Allowed" },
+  rejected: { variant: "danger", label: "Refused" },
+  cancelled: { variant: "neutral", label: "Withdrawn" },
+  expired: { variant: "neutral", label: "Expired" },
+};
+
 const ENTITY_MAPS: Record<StatusEntity, StatusMap> = {
   loan: LOAN_STATUS,
   member: MEMBER_STATUS,
@@ -252,6 +261,7 @@ const ENTITY_MAPS: Record<StatusEntity, StatusMap> = {
   backup_verification: BACKUP_VERIFICATION_STATUS,
   member_export: MEMBER_EXPORT_STATUS,
   security_incident: SECURITY_INCIDENT_STATUS,
+  support_access_request: SUPPORT_ACCESS_REQUEST_STATUS,
 };
 
 export function resolveStatus(

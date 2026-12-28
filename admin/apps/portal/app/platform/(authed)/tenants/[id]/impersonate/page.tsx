@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import type { TenantOut } from "@sacco/schemas";
+import type { SupportAccessRequestOut, TenantOut } from "@sacco/schemas";
 import {
   getPlatformPageContext,
   requirePlatformPermission,
@@ -9,7 +9,7 @@ import {
   type ActiveImpersonation,
 } from "./_components/ImpersonateTenantPanel";
 
-export const metadata = { title: "Impersonate Tenant" };
+export const metadata = { title: "Support access" };
 
 interface ImpersonationOut {
   id: string;
@@ -40,14 +40,24 @@ export default async function ImpersonateTenantPage({
       error?: unknown;
     }>
   );
+  const { data: requests } = await (
+    resources.impersonations.listRequests(id) as Promise<{
+      data?: SupportAccessRequestOut[];
+      error?: unknown;
+    }>
+  );
   const activeForTenant: ActiveImpersonation[] = (active ?? [])
     .filter((imp) => imp.tenant_id === id && !imp.ended_at && !imp.revoked_at)
     .map((imp) => ({ id: imp.id, expires_at: imp.expires_at }));
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-[var(--text-h3)] font-semibold">Impersonate {tenant.name}</h1>
-      <ImpersonateTenantPanel tenant={tenant} activeForTenant={activeForTenant} />
+      <h1 className="text-[var(--text-h3)] font-semibold">Support access to {tenant.name}</h1>
+      <ImpersonateTenantPanel
+        tenant={tenant}
+        activeForTenant={activeForTenant}
+        latestRequest={requests?.[0] ?? null}
+      />
     </div>
   );
 }

@@ -20,7 +20,7 @@ from typing import Any
 
 import structlog
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.core.config import get_settings
@@ -226,6 +226,13 @@ class TenantAuthService:
             private_key_pem=private_key_pem,
             algorithm=algorithm,
             ttl_seconds=settings.jwt_refresh_ttl_tenant_seconds,
+        )
+
+        # A targeted UPDATE, so a routine sign-in adds no audit row (as for members).
+        await self._db.execute(
+            update(TenantUser)
+            .where(TenantUser.id == user.id)
+            .values(last_login_at=datetime.now(UTC))
         )
 
         await write_tenant_auth_event(

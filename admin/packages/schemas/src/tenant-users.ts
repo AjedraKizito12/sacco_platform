@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// Mirrors app/platform_/tenant_users_admin/schemas.py.
+// Mirrors app/modules/iam/tenant_users/schemas.py.
 export interface TenantUserOut {
   id: string;
   email: string;
@@ -10,7 +10,6 @@ export interface TenantUserOut {
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
-  impersonation_id: string | null;
 }
 
 export const tenantUserCreateSchema = z.object({
@@ -28,5 +27,5 @@ export const tenantUserPatchSchema = z.object({
 export type TenantUserPatchInput = z.infer<typeof tenantUserPatchSchema>;
 
 export function tenantUserRoleLabel(isAdmin: boolean): string {
-  return isAdmin ? "Admin" : "Member";
+  return isAdmin ? "SACCO admin" : "Account manager";
 }

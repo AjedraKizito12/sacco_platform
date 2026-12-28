@@ -12,6 +12,7 @@ import {
   getServerTenantSlug,
 } from "./server-helpers";
 import {
+  SACCO_ADMIN,
   type CurrentUserShape,
   userHasPermission,
 } from "./permissions";
@@ -141,4 +142,9 @@ export function requirePlatformPermission(
   if (!userHasPermission(user, permission)) {
     redirect("/permission-denied");
   }
+}
+
+/** Sends an account manager away from a page only the SACCO's admin can use. */
+export function requireSaccoAdmin(user: CurrentUserShape): void {
+  requirePlatformPermission(user, SACCO_ADMIN);
 }

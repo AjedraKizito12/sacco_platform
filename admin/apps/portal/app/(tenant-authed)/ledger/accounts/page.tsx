@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { Button } from "@sacco/ui";
 import type { AccountOut } from "@sacco/schemas";
+import { SACCO_ADMIN, userHasPermission } from "@/auth/permissions";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { AccountsTable } from "./_components/AccountsTable";
 
 export const metadata = { title: "Ledger" };
 
 export default async function LedgerAccountsPage() {
-  const { resources } = await getTenantPageContext();
+  const { user, resources } = await getTenantPageContext();
   const { data } = await (resources.ledger.listAccounts({}) as Promise<{
     data?: AccountOut[];
     error?: unknown;
@@ -21,9 +22,11 @@ export default async function LedgerAccountsPage() {
           <Button asChild variant="secondary">
             <Link href="/ledger/journal-entries">Journal</Link>
           </Button>
-          <Button asChild>
-            <Link href="/ledger/accounts/new">Create account</Link>
-          </Button>
+          {userHasPermission(user, SACCO_ADMIN) ? (
+            <Button asChild>
+              <Link href="/ledger/accounts/new">Create account</Link>
+            </Button>
+          ) : null}
         </div>
       </div>
       <AccountsTable rows={data ?? []} />

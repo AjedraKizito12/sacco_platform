@@ -1,11 +1,12 @@
 import type { MemberKycRequirementsOut } from "@sacco/schemas";
-import { getTenantPageContext } from "@/auth/server-page-context";
+import { getTenantPageContext, requireSaccoAdmin } from "@/auth/server-page-context";
 import { MemberKycRequirementsForm } from "./_components/MemberKycRequirementsForm";
 
 export const metadata = { title: "Member KYC requirements" };
 
 export default async function MemberKycRequirementsPage() {
-  const { resources } = await getTenantPageContext();
+  const { user, resources } = await getTenantPageContext();
+  requireSaccoAdmin(user);
 
   // getKycRequirements is typed Promise<never> (as-never paths); cast to
   // the real { data, error } shape.

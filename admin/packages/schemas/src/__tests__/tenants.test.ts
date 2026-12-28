@@ -17,18 +17,18 @@ describe("createTenantSchema", () => {
     expect(res.success).toBe(true);
   });
 
-  it("accepts an empty admin_email (optional seed user)", () => {
+  it("rejects an empty admin_email: a SACCO needs an admin", () => {
     const res = createTenantSchema.safeParse({ slug: "k1", name: "K1", admin_email: "" });
-    expect(res.success).toBe(true);
+    expect(res.success).toBe(false);
   });
 
   it("rejects an uppercase slug", () => {
-    const res = createTenantSchema.safeParse({ slug: "Kampala", name: "X", admin_email: "" });
+    const res = createTenantSchema.safeParse({ slug: "Kampala", name: "X", admin_email: "a@b.co" });
     expect(res.success).toBe(false);
   });
 
   it("rejects a slug over 40 chars", () => {
-    const res = createTenantSchema.safeParse({ slug: "a".repeat(41), name: "X", admin_email: "" });
+    const res = createTenantSchema.safeParse({ slug: "a".repeat(41), name: "X", admin_email: "a@b.co" });
     expect(res.success).toBe(false);
   });
 
@@ -43,12 +43,12 @@ describe("createTenantSchema", () => {
   });
 
   it("rejects a whitespace-only name", () => {
-    const res = createTenantSchema.safeParse({ slug: "ok", name: "   ", admin_email: "" });
+    const res = createTenantSchema.safeParse({ slug: "ok", name: "   ", admin_email: "a@b.co" });
     expect(res.success).toBe(false);
   });
 
   it("accepts a slug at exactly 40 chars", () => {
-    const res = createTenantSchema.safeParse({ slug: "a".repeat(40), name: "X", admin_email: "" });
+    const res = createTenantSchema.safeParse({ slug: "a".repeat(40), name: "X", admin_email: "a@b.co" });
     expect(res.success).toBe(true);
   });
 });

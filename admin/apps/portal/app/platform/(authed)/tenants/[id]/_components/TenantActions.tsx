@@ -57,7 +57,7 @@ export function TenantActions({
     <div className="flex items-center gap-2">
       {canImpersonate ? (
         <Button asChild variant="secondary">
-          <Link href={`/platform/tenants/${tenant.id}/impersonate`}>Impersonate</Link>
+          <Link href={`/platform/tenants/${tenant.id}/impersonate`}>Support access</Link>
         </Button>
       ) : null}
       {canAssignPlan ? (

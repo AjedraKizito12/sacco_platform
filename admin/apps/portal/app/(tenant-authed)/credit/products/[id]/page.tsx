@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Card, FormattedDateTime, Money, Percentage } from "@sacco/ui";
 import type { FeeTypeOut, LoanProductOut } from "@sacco/schemas";
+import { SACCO_ADMIN, userHasPermission } from "@/auth/permissions";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { loanFeeTypes } from "@/lib/loan-fee-types";
 import { EditProductForm } from "./_components/EditProductForm";
@@ -24,7 +25,7 @@ export default async function LoanProductDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { user, resources } = await getTenantPageContext();
   const [{ data: product }, { data: feeTypes }] = await Promise.all([
     resources.credit.getProduct(id) as Promise<{ data?: LoanProductOut; error?: unknown }>,
     resources.fees.listTypes({}) as Promise<{ data?: FeeTypeOut[]; error?: unknown }>,
@@ -76,10 +77,12 @@ export default async function LoanProductDetailPage({
         <Row label="Updated"><FormattedDateTime value={product.updated_at} /></Row>
       </Card>
 
-      <Card className="flex flex-col gap-3 p-6">
-        <h2 className="text-[var(--text-h5)] font-semibold">Edit</h2>
-        <EditProductForm product={product} feeTypes={loanFeeTypes(feeTypes ?? [])} />
-      </Card>
+      {userHasPermission(user, SACCO_ADMIN) ? (
+        <Card className="flex flex-col gap-3 p-6">
+          <h2 className="text-[var(--text-h5)] font-semibold">Edit</h2>
+          <EditProductForm product={product} feeTypes={loanFeeTypes(feeTypes ?? [])} />
+        </Card>
+      ) : null}
     </div>
   );
 }

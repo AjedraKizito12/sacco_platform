@@ -1,11 +1,12 @@
 import type { OrganizationKycOut } from "@sacco/schemas";
-import { getTenantPageContext } from "@/auth/server-page-context";
+import { getTenantPageContext, requireSaccoAdmin } from "@/auth/server-page-context";
 import { OrganizationKycScreen } from "./_components/OrganizationKycScreen";
 
 export const metadata = { title: "Organization KYC" };
 
 export default async function OrganizationKycPage() {
-  const { resources } = await getTenantPageContext();
+  const { user, resources } = await getTenantPageContext();
+  requireSaccoAdmin(user);
 
   // getKyc is typed Promise<never> (as-never paths); cast to the real
   // { data, error } shape. GET lazily get-or-creates the singleton, so a

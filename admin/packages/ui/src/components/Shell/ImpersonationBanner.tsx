@@ -28,8 +28,8 @@ export function ImpersonationBanner({
       className="flex items-center justify-between gap-4 bg-[var(--status-warning-bg)] px-6 py-2 text-[13px] text-[var(--text-warning)]"
     >
       <span>
-        <strong className="font-semibold">Impersonating {tenantName}</strong>
-        {" · ends "}
+        <strong className="font-semibold">Viewing {tenantName} for support</strong>
+        {" · view only · ends "}
         <FormattedDateTime value={expiresAt} />
       </span>
       <Button variant="secondary" size="sm" onClick={onEnd} disabled={busy}>

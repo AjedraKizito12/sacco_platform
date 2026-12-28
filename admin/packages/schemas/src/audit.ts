@@ -13,6 +13,8 @@ export interface AuditEntryOut {
   occurred_at: string;
   request_id: string | null;
   impersonation_id: string | null;
+  /** The platform view left out what changed: that data belongs to the SACCO. */
+  details_hidden?: boolean;
 }
 
 export interface AuditLogPage {

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Card, Money } from "@sacco/ui";
 import type { FeeTypeOut } from "@sacco/schemas";
+import { SACCO_ADMIN, userHasPermission } from "@/auth/permissions";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { EditFeeTypeForm } from "./_components/EditFeeTypeForm";
 
@@ -23,7 +24,7 @@ export default async function FeeTypeDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { user, resources } = await getTenantPageContext();
   const { data: feeType } = await (resources.fees.getType(id) as Promise<{
     data?: FeeTypeOut;
     error?: unknown;
@@ -73,10 +74,12 @@ export default async function FeeTypeDetailPage({
         <Row label="Requires collection">{feeType.requires_collection ? "Yes" : "No"}</Row>
       </Card>
 
-      <Card className="flex flex-col gap-3 p-6">
-        <h2 className="text-[var(--text-h5)] font-semibold">Edit</h2>
-        <EditFeeTypeForm feeType={feeType} />
-      </Card>
+      {userHasPermission(user, SACCO_ADMIN) ? (
+        <Card className="flex flex-col gap-3 p-6">
+          <h2 className="text-[var(--text-h5)] font-semibold">Edit</h2>
+          <EditFeeTypeForm feeType={feeType} />
+        </Card>
+      ) : null}
     </div>
   );
 }

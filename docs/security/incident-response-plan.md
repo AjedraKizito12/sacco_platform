@@ -18,7 +18,7 @@ the log.
 |---|---|---|
 | Incident lead | First platform admin to confirm the incident, until handed over | Owns the log entry, makes containment calls, coordinates communication |
 | Responder(s) | Engineers with host/DB access | Containment, eradication, recovery |
-| Approver(s) | Second platform admin / superuser | Second signature on maker-checker actions (tenant cancel, impersonation) |
+| Approver(s) | Second platform admin / superuser | Second signature on maker-checker actions (e.g. tenant cancel) |
 | Comms | Founder / account owner | Tenant SACCO notification and regulator notification |
 
 Fill in names and phone numbers before launch (launch-readiness item):
@@ -64,7 +64,7 @@ incident description.
 |---|---|---|
 | Compromised platform user | Deactivate the user; revoke all their sessions | Platform users page / `SessionService.revoke_all_for_user` |
 | Compromised tenant user / member | Deactivate; revoke sessions; reset password | Tenant users admin (`/platform/tenants/{id}/users`) |
-| Active impersonation abuse | Revoke the impersonation (superuser), which kills the shadow's sessions in the same transaction | `POST /platform/impersonations/{id}/revoke` |
+| Active impersonation abuse | End it from the SACCO's Support access page, or revoke it (platform admin), which kills the shadow's sessions in the same transaction | `POST /platform/impersonations/{id}/revoke` |
 | Tenant must be stopped | Suspend the tenant (maker-checker) | `tenant.suspend` |
 | Signing key compromise | Emergency rotate both audiences (`secrets-management.md`, step 4). **Limitation:** the old key still verifies for 75 min, so also revoke the sessions of every account that could have been targeted. If the risk can't wait 75 min, stop the API (maintenance) until the key retires. | `KeyService.rotate` |
 | `JWT_KEK` / host / DB dump compromise | Rotate the KEK + signing keys, then every secret in `secrets-management.md` | Manual procedure |

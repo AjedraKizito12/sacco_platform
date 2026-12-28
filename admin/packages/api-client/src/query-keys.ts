@@ -104,6 +104,12 @@ export const queryKeys = {
       ["approvals", "tenant", filters ?? {}] as const,
     detail: (id: string) => ["approvals", "detail", id] as const,
   },
+  staff: {
+    root: () => ["staff"] as const,
+  },
+  supportAccess: {
+    root: () => ["supportAccess"] as const,
+  },
   impersonations: {
     root: () => ["impersonations"] as const,
     active: () => ["impersonations", "active"] as const,

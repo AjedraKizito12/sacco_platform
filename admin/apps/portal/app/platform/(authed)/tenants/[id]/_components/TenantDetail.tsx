@@ -57,7 +57,7 @@ export function TenantDetail({
               href={`/platform/tenants/${t.id}/users`}
               className="text-[13px] text-[var(--text-link)]"
             >
-              Users
+              Admins
             </a>
           ) : null}
           {canViewAudit ? (

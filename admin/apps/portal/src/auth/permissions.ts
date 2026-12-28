@@ -18,7 +18,12 @@ export interface CurrentUserShape {
   is_superuser: boolean;
   /** Phase 1.7-05 column. Defaults to "support" until set. */
   role?: "superuser" | "admin" | "finance" | "support";
+  /** SACCO staff only: true for the SACCO's admin, false for an account manager. */
+  is_admin?: boolean;
 }
+
+/** Held by a SACCO's own admin. No platform role grants it. */
+export const SACCO_ADMIN = "sacco.admin";
 
 const ROLE_RANK: Record<NonNullable<CurrentUserShape["role"]>, number> = {
   superuser: 4,
@@ -70,6 +75,7 @@ export function userHasPermission(
   permission: string,
 ): boolean {
   if (!user) return false;
+  if (permission === SACCO_ADMIN) return user.is_admin === true;
   if (user.is_superuser) return true;
   const required = PERMISSION_MIN_ROLE[permission];
   if (!required) return false;

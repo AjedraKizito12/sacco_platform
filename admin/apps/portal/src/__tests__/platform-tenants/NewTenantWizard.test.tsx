@@ -78,11 +78,13 @@ describe("NewTenantWizard", () => {
     get.mockResolvedValue({ data: tenant({ status: "active", provisioning_state: null }), error: undefined });
     renderWizard();
     await userEvent.type(screen.getByLabelText(/^name/i), "Kampala Teachers");
+    await userEvent.type(screen.getByLabelText(/admin email/i), "admin@example.com");
     await userEvent.click(screen.getByRole("button", { name: /provision tenant/i }));
     await waitFor(() =>
       expect(create).toHaveBeenCalledWith({
         slug: "kampala-teachers",
         name: "Kampala Teachers",
+        admin_email: "admin@example.com",
       }),
     );
     expect(await screen.findByText(/tenant is ready/i)).toBeInTheDocument();
@@ -103,29 +105,19 @@ describe("NewTenantWizard", () => {
     });
     renderWizard();
     await userEvent.type(screen.getByLabelText(/^name/i), "Kampala Teachers");
+    await userEvent.type(screen.getByLabelText(/admin email/i), "admin@example.com");
     await userEvent.click(screen.getByRole("button", { name: /provision tenant/i }));
     expect(await screen.findByText(/provisioning failed/i)).toBeInTheDocument();
     expect(screen.getByText(/alembic timeout/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /open tenant/i })).toBeInTheDocument();
   });
 
-  it("includes admin_email in the payload when provided", async () => {
-    create.mockResolvedValue({
-      data: { tenant: tenant({}), status_url: "/platform/tenants/t9" },
-      error: undefined,
-    });
-    get.mockResolvedValue({ data: tenant({ status: "active", provisioning_state: null }), error: undefined });
+  it("won't create a SACCO without someone to run it", async () => {
     renderWizard();
     await userEvent.type(screen.getByLabelText(/^name/i), "Kampala Teachers");
-    await userEvent.type(screen.getByLabelText(/initial admin email/i), "admin@example.com");
     await userEvent.click(screen.getByRole("button", { name: /provision tenant/i }));
-    await waitFor(() =>
-      expect(create).toHaveBeenCalledWith({
-        slug: "kampala-teachers",
-        name: "Kampala Teachers",
-        admin_email: "admin@example.com",
-      }),
-    );
+    expect(await screen.findByText(/valid email/i)).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("surfaces a duplicate-slug error and stays on the form", async () => {
@@ -135,6 +127,7 @@ describe("NewTenantWizard", () => {
     });
     renderWizard();
     await userEvent.type(screen.getByLabelText(/^name/i), "Kampala Teachers");
+    await userEvent.type(screen.getByLabelText(/admin email/i), "admin@example.com");
     await userEvent.click(screen.getByRole("button", { name: /provision tenant/i }));
     expect(await screen.findByText(/already exists/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/slug/i)).toBeInTheDocument();

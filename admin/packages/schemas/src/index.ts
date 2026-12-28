@@ -13,6 +13,7 @@ export * from "./tenants";
 export * from "./approvals";
 export * from "./audit";
 export * from "./tenant-users";
+export * from "./support-access";
 export * from "./dashboard";
 export * from "./kyc";
 export * from "./notifications";

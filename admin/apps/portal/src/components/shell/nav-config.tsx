@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { SACCO_ADMIN } from "@/auth/permissions";
 import {
   Activity,
   BadgeCheck,
@@ -17,6 +18,7 @@ import {
   Landmark,
   Layers,
   LayoutGrid,
+  LifeBuoy,
   ListChecks,
   Palette,
   PieChart,
@@ -54,6 +56,8 @@ export interface NavItem {
 export interface NavGroup {
   label?: string;
   items: NavItem[];
+  /** UX-only gate for the whole group, heading included. */
+  permission?: string;
 }
 
 export type ShellVariant = "platform" | "tenant" | "member";
@@ -143,8 +147,11 @@ const TENANT_NAV: NavGroup[] = [
   },
   { label: "Billing", items: [{ label: "Billing", href: "/billing", icon: Wallet }] },
   {
-    label: "Organization",
+    label: "Administration",
+    permission: SACCO_ADMIN,
     items: [
+      { label: "Staff", href: "/staff", icon: Users },
+      { label: "Support access", href: "/support-access", icon: LifeBuoy },
       { label: "Organization KYC", href: "/organization/kyc", icon: ShieldCheck },
       {
         label: "Member KYC requirements",

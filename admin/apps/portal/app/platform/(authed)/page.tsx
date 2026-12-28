@@ -172,7 +172,7 @@ export default async function PlatformDashboard() {
             },
             {
               icon: <ShieldAlert size={16} />,
-              label: "Active impersonation sessions",
+              label: "Active support visits",
               href: "/platform/operations",
               count: data.active_impersonations,
               value: <Count value={data.active_impersonations} />,

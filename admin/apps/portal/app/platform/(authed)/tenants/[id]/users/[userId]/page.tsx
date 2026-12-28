@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Button, Card, FormattedDate, RelativeTime, StatusBadge } from "@sacco/ui";
-import { tenantUserRoleLabel, type TenantUserOut } from "@sacco/schemas";
+import type { TenantUserOut } from "@sacco/schemas";
 import {
   getPlatformPageContext,
   requirePlatformPermission,
@@ -10,7 +10,7 @@ import {
 import { userHasPermission } from "@/auth/permissions";
 import { ResetPasswordButton } from "./_components/ResetPasswordButton";
 
-export const metadata = { title: "Tenant user" };
+export const metadata = { title: "SACCO admin" };
 
 export default async function TenantUserDetailPage({
   params,
@@ -44,7 +44,6 @@ export default async function TenantUserDetailPage({
 
       <Card className="grid grid-cols-2 gap-5 p-6">
         <Row label="Email" value={data.email} />
-        <Row label="Role" value={tenantUserRoleLabel(data.is_admin)} />
         <Row
           label="Status"
           value={

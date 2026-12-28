@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -8,7 +9,7 @@ import {
   Card,
   FormattedDateTime,
   FormField,
-  MakerCheckerConfirmDialog,
+  StatusBadge,
   Textarea,
   toast,
 } from "@sacco/ui";
@@ -16,6 +17,7 @@ import { useTypedMutation } from "@sacco/api-client";
 import {
   impersonationRequestSchema,
   type ImpersonationRequestInput,
+  type SupportAccessRequestOut,
   type TenantOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
@@ -29,13 +31,14 @@ export interface ActiveImpersonation {
 export function ImpersonateTenantPanel({
   tenant,
   activeForTenant,
+  latestRequest,
 }: {
   tenant: TenantOut;
   activeForTenant: ActiveImpersonation[];
+  latestRequest: SupportAccessRequestOut | null;
 }) {
+  const router = useRouter();
   const { resources } = useAuth();
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [pending, setPending] = useState<ImpersonationRequestInput | null>(null);
   const [entering, setEntering] = useState<string | null>(null);
 
   const form = useForm<ImpersonationRequestInput>({
@@ -57,17 +60,41 @@ export function ImpersonateTenantPanel({
     },
     {
       onSuccess: () => {
-        toast.success("Approval request created", {
-          description: "Another platform user must approve before you can enter the tenant session.",
+        toast.success("Request sent", {
+          description: `${tenant.name}'s admin decides. Come back here once they have answered.`,
         });
-        setConfirmOpen(false);
-        setPending(null);
         form.reset();
+        router.refresh();
       },
       onError: (error) => {
-        toast.error("The impersonation was not requested", {
+        toast.error("The request was not sent", {
           description: apiErrorMessage(error, "Please try again."),
         });
+      },
+    },
+  );
+
+  const withdrawal = useTypedMutation<unknown, string>(
+    async (requestId) => {
+      const res = await (
+        resources.impersonations.cancelRequest(requestId) as Promise<{
+          data?: unknown;
+          error?: unknown;
+        }>
+      );
+      if (res.error) throw res.error;
+      return res.data;
+    },
+    {
+      onSuccess: () => {
+        toast.success("Request withdrawn");
+        router.refresh();
+      },
+      onError: (error) => {
+        toast.error("The request was not withdrawn", {
+          description: apiErrorMessage(error, "Please try again."),
+        });
+        router.refresh();
       },
     },
   );
@@ -86,8 +113,8 @@ export function ImpersonateTenantPanel({
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { detail?: string } | null;
-        toast.error("Couldn’t enter the tenant session", {
-          description: apiErrorMessage(body, "The session may have expired. Request a new one."),
+        toast.error("Couldn’t open the SACCO", {
+          description: apiErrorMessage(body, "Access may have ended. Ask again."),
         });
         return;
       }
@@ -99,70 +126,93 @@ export function ImpersonateTenantPanel({
     }
   }
 
+  const waiting = latestRequest?.status === "pending" ? latestRequest : null;
+
   return (
     <div className="flex max-w-xl flex-col gap-6">
       {activeForTenant.length > 0 ? (
         <Card className="flex flex-col gap-3 p-6">
-          <h2 className="text-[var(--text-h5)] font-semibold">Approved sessions</h2>
+          <h2 className="text-[var(--text-h5)] font-semibold">Access allowed</h2>
           {activeForTenant.map((imp) => (
             <div key={imp.id} className="flex items-center justify-between gap-4">
               <span className="text-[var(--text-secondary)]">
-                Expires <FormattedDateTime value={imp.expires_at} />
+                View only, until <FormattedDateTime value={imp.expires_at} />
               </span>
               <Button
                 variant="primary"
                 disabled={entering !== null}
                 onClick={() => void enterSession(imp.id)}
               >
-                Enter session
+                Open SACCO
               </Button>
             </div>
           ))}
         </Card>
       ) : null}
 
-      <Card className="flex flex-col gap-4 p-6">
-        <h2 className="text-[var(--text-h5)] font-semibold">Request impersonation</h2>
-        <p className="text-[var(--text-secondary)]">
-          Impersonation requires approval from another platform user and is
-          time-limited. All actions during the session are audited as yours.
-        </p>
-        <form
-          noValidate
-          className="flex flex-col gap-5"
-          onSubmit={form.handleSubmit((values) => {
-            setPending(values);
-            setConfirmOpen(true);
-          })}
-        >
-          <FormField
-            control={form.control}
-            name="reason"
-            label="Reason"
-            required
-            helpText="Recorded on the approval request and the audit trail. Minimum 10 characters."
-            render={({ field, id, describedBy, invalid }) => (
-              <Textarea id={id} rows={3} aria-describedby={describedBy} aria-invalid={invalid} {...field} />
-            )}
-          />
-          <div>
-            <Button type="submit" disabled={requestMutation.isPending}>
-              Request Impersonation
-            </Button>
+      {latestRequest ? (
+        <Card className="flex flex-col gap-3 p-6">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-[var(--text-h5)] font-semibold">Your latest request</h2>
+            <StatusBadge entity="support_access_request" status={latestRequest.status} />
           </div>
-        </form>
-      </Card>
+          <p className="text-[var(--text-secondary)]">{latestRequest.reason}</p>
+          {waiting ? (
+            <>
+              <p className="text-[var(--text-secondary)]">
+                Waiting for {tenant.name}&apos;s admin. The request lapses{" "}
+                <FormattedDateTime value={waiting.expires_at} />.
+              </p>
+              <div>
+                <Button
+                  variant="secondary"
+                  disabled={withdrawal.isPending}
+                  onClick={() => withdrawal.mutate(waiting.id)}
+                >
+                  Withdraw request
+                </Button>
+              </div>
+            </>
+          ) : null}
+        </Card>
+      ) : null}
 
-      <MakerCheckerConfirmDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
-        operationLabel="tenant impersonation"
-        subjectLabel={tenant.name}
-        busy={requestMutation.isPending}
-        onConfirm={() => {
-          if (pending) requestMutation.mutate(pending);
-        }}
-      />
+      {waiting ? null : (
+        <Card className="flex flex-col gap-4 p-6">
+          <h2 className="text-[var(--text-h5)] font-semibold">Ask the SACCO for access</h2>
+          <p className="text-[var(--text-secondary)]">
+            Only this SACCO&apos;s admin can allow it. Access is view only and time-limited, and
+            the SACCO can end it at any time.
+          </p>
+          <form
+            noValidate
+            className="flex flex-col gap-5"
+            onSubmit={form.handleSubmit((values) => requestMutation.mutate(values))}
+          >
+            <FormField
+              control={form.control}
+              name="reason"
+              label="Reason"
+              required
+              helpText="The SACCO's admin reads this. Minimum 10 characters."
+              render={({ field, id, describedBy, invalid }) => (
+                <Textarea
+                  id={id}
+                  rows={3}
+                  aria-describedby={describedBy}
+                  aria-invalid={invalid}
+                  {...field}
+                />
+              )}
+            />
+            <div>
+              <Button type="submit" disabled={requestMutation.isPending}>
+                Ask for access
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
     </div>
   );
 }

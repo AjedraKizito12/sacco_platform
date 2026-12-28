@@ -43,11 +43,11 @@ describe("TenantActions", () => {
     toast.dismiss();
   });
 
-  it("shows Edit + Suspend + Impersonate for an active tenant with full perms", () => {
+  it("shows Edit + Suspend + Support access for an active tenant with full perms", () => {
     renderActions(tenant({ status: "active" }));
     expect(screen.getByRole("link", { name: /edit/i })).toHaveAttribute("href", "/platform/tenants/t1/edit");
     expect(screen.getByRole("link", { name: /suspend/i })).toHaveAttribute("href", "/platform/tenants/t1/suspend");
-    expect(screen.getByRole("link", { name: /impersonate/i })).toHaveAttribute("href", "/platform/tenants/t1/impersonate");
+    expect(screen.getByRole("link", { name: /support access/i })).toHaveAttribute("href", "/platform/tenants/t1/impersonate");
     expect(screen.queryByRole("button", { name: /reactivate/i })).toBeNull();
   });
 
@@ -57,11 +57,11 @@ describe("TenantActions", () => {
     expect(screen.queryByRole("link", { name: /suspend/i })).toBeNull();
   });
 
-  it("hides write actions without write permission but keeps impersonate", () => {
+  it("hides write actions without write permission but keeps support access", () => {
     renderActions(tenant({ status: "active" }), { canWrite: false, canImpersonate: true });
     expect(screen.queryByRole("link", { name: /edit/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /suspend/i })).toBeNull();
-    expect(screen.getByRole("link", { name: /impersonate/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /support access/i })).toBeInTheDocument();
   });
 
   it("shows Assign plan when canAssignPlan", () => {

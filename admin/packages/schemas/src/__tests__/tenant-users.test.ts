@@ -17,7 +17,7 @@ describe("tenant-user schemas", () => {
     expect(tenantUserPatchSchema.safeParse({ is_active: false }).success).toBe(true);
   });
   it("role label maps is_admin", () => {
-    expect(tenantUserRoleLabel(true)).toBe("Admin");
-    expect(tenantUserRoleLabel(false)).toBe("Member");
+    expect(tenantUserRoleLabel(true)).toBe("SACCO admin");
+    expect(tenantUserRoleLabel(false)).toBe("Account manager");
   });
 });

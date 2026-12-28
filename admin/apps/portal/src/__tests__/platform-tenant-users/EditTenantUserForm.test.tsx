@@ -20,11 +20,10 @@ const user: TenantUserOut = {
   email: "ada@sacco.test",
   full_name: "Ada Loan",
   is_active: true,
-  is_admin: false,
+  is_admin: true,
   last_login_at: null,
   created_at: "2026-06-01T00:00:00Z",
   updated_at: "2026-06-01T00:00:00Z",
-  impersonation_id: null,
 };
 
 function renderForm() {
@@ -51,6 +50,10 @@ describe("EditTenantUserForm", () => {
     expect(screen.queryByText(/approval request/i)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
-    await waitFor(() => expect(patchUser).toHaveBeenCalledWith("t1", "u1", expect.any(Object)));
+    await waitFor(() => expect(patchUser).toHaveBeenCalledWith("t1", "u1", {
+        full_name: "Ada Loan",
+        is_active: true,
+      }),
+    );
   });
 });

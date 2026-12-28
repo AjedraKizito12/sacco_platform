@@ -206,9 +206,11 @@ export function SidebarNav({
   const isActive = useIsActive();
   return (
     <nav className="flex flex-col gap-1" aria-label="Primary">
-      {groups.map((group, idx) => (
+      {groups.map((group, idx) => {
+        const key = group.label ?? `g${idx}`;
+        const node = (
         <div
-          key={group.label ?? `g${idx}`}
+          key={key}
           className={cn("flex flex-col gap-0.5", idx > 0 && "mt-3")}
         >
           {!collapsed && group.label ? (
@@ -225,7 +227,15 @@ export function SidebarNav({
             />
           ))}
         </div>
-      ))}
+        );
+        return group.permission ? (
+          <PermissionGuard key={key} permission={group.permission}>
+            {node}
+          </PermissionGuard>
+        ) : (
+          node
+        );
+      })}
     </nav>
   );
 }

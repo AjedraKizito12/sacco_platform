@@ -25,6 +25,8 @@ import { ops } from "./ops";
 import { rateLimits } from "./rateLimits";
 import { exports } from "./exports";
 import { security } from "./security";
+import { staff } from "./staff";
+import { supportAccess } from "./supportAccess";
 
 export function buildResources(api: FetchClient) {
   return {
@@ -54,6 +56,8 @@ export function buildResources(api: FetchClient) {
     rateLimits: rateLimits(api),
     exports: exports(api),
     security: security(api),
+    staff: staff(api),
+    supportAccess: supportAccess(api),
   } as const;
 }
 

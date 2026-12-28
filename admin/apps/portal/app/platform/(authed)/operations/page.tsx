@@ -88,7 +88,7 @@ export default async function OperationsPage() {
           href="/platform/approvals?status=pending"
         />
         <StatCard
-          label="Active impersonations"
+          label="Active support visits"
           value={<Count value={data.active_impersonations} />}
         />
       </div>

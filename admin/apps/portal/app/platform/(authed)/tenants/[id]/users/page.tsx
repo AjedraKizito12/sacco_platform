@@ -8,7 +8,7 @@ import {
 import { userHasPermission } from "@/auth/permissions";
 import { TenantUsersTable } from "./_components/TenantUsersTable";
 
-export const metadata = { title: "Tenant users" };
+export const metadata = { title: "SACCO admins" };
 
 export default async function TenantUsersPage({
   params,
@@ -27,13 +27,16 @@ export default async function TenantUsersPage({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-[var(--text-h3)] font-semibold">Tenant users</h1>
+        <h1 className="text-[var(--text-h3)] font-semibold">SACCO admins</h1>
         {canWrite ? (
           <Button asChild>
-            <Link href={`/platform/tenants/${id}/users/new`}>Add user</Link>
+            <Link href={`/platform/tenants/${id}/users/new`}>Add admin</Link>
           </Button>
         ) : null}
       </div>
+      <p className="max-w-2xl text-[var(--text-secondary)]">
+        The people who run this SACCO. They add and manage its other staff themselves.
+      </p>
       <TenantUsersTable rows={data ?? []} tenantId={id} />
     </div>
   );

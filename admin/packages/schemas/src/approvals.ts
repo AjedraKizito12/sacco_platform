@@ -38,7 +38,6 @@ export const PLATFORM_OPERATION_LABELS: Record<string, string> = {
   "billing.confirm_payment": "Confirm payment",
   "tenant.suspend": "Suspend tenant",
   "tenant.retry_provisioning": "Retry provisioning",
-  "platform.start_impersonation": "Start impersonation",
 };
 
 export const TENANT_OPERATION_LABELS: Record<string, string> = {

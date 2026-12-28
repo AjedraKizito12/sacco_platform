@@ -12,7 +12,7 @@ describe("ImpersonationBanner", () => {
         onEnd={() => {}}
       />,
     );
-    expect(screen.getByText(/impersonating/i)).toBeInTheDocument();
+    expect(screen.getByText(/for support/i)).toBeInTheDocument();
     expect(screen.getByText(/alpha sacco/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /end now/i })).toBeInTheDocument();
   });

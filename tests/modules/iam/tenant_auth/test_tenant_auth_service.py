@@ -193,6 +193,34 @@ async def test_tenant_login_returns_token_response(
         await _cleanup(test_engine, user.id)
 
 
+async def test_tenant_login_records_the_time_without_an_audit_row(
+    test_engine: AsyncEngine, mock_key_service: MagicMock
+) -> None:
+    """The staff page shows the last sign-in; a routine one is not a record change."""
+    user = await _create_user(test_engine, "tenant-last-login@example.com")
+    try:
+        async with _factory(test_engine)() as session:
+            await _set_search_path(session)
+            await _make_service(session, mock_key_service).login(
+                email=user.email, password=_PASSWORD, user_agent=None, ip_address=None
+            )
+            await session.commit()
+        async with _factory(test_engine)() as session:
+            await _set_search_path(session)
+            assert await session.scalar(
+                text("SELECT last_login_at FROM tenant_users WHERE id = :id"), {"id": user.id}
+            )
+            assert not await session.scalar(
+                text(
+                    "SELECT count(*) FROM audit_log WHERE table_name = 'tenant_users' "
+                    "AND operation = 'update' AND record_id = :id"
+                ),
+                {"id": user.id},
+            )
+    finally:
+        await _cleanup(test_engine, user.id)
+
+
 async def test_tenant_login_access_token_has_tenant_audience(
     test_engine: AsyncEngine,
     mock_key_service: MagicMock,

@@ -6,6 +6,7 @@ import { CommandPalette, type CommandPaletteItem } from "@sacco/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/auth/use-auth";
+import { useCurrentUser } from "@/auth/use-current-user";
 import { navActions } from "@/components/search/nav-actions";
 
 const DEBOUNCE_MS = 200;
@@ -39,6 +40,7 @@ export function AppShellCommandPalette({
   onOpenChange,
 }: AppShellCommandPaletteProps) {
   const { resources } = useAuth();
+  const user = useCurrentUser();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -83,7 +85,7 @@ export function AppShellCommandPalette({
 
   // Nav actions come from nav-config, filtered by the query (client-side).
   const q = debounced.trim().toLowerCase();
-  const navItems: CommandPaletteItem[] = navActions(variant)
+  const navItems: CommandPaletteItem[] = navActions(variant, user)
     .filter((a) => a.label.toLowerCase().includes(q))
     .map((a) => ({
       id: `nav:${a.url}`,

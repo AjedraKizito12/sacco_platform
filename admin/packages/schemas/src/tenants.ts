@@ -5,9 +5,8 @@ import { z } from "zod";
 // after create.
 export const TENANT_SLUG_RE = /^[a-z0-9-]{1,40}$/;
 
-// Mirrors CreateTenantRequest. admin_email is optional server-side; the
-// form models "not provided" as "" and the submit site strips it
-// (conditional spread) so the wire payload omits the key entirely.
+// Mirrors CreateTenantRequest. The admin is required: nobody on the platform
+// side can run the SACCO in their place.
 export const createTenantSchema = z.object({
   slug: z
     .string()
@@ -17,8 +16,7 @@ export const createTenantSchema = z.object({
     .string()
     .trim()
     .toLowerCase()
-    .email("Enter a valid email address")
-    .or(z.literal("")),
+    .email("Enter a valid email address"),
 });
 export type CreateTenantInput = z.infer<typeof createTenantSchema>;
 

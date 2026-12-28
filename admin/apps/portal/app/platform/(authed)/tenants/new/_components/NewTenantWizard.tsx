@@ -47,18 +47,11 @@ export function NewTenantWizard() {
 
   const mutation = useTypedMutation<CreateTenantResponse, CreateTenantInput>(
     async (vars) => {
-      // Backend treats admin_email as optional; "" means "no seed admin" —
-      // strip it so the wire payload omits the key (exactOptionalPropertyTypes).
-      const body = {
-        slug: vars.slug,
-        name: vars.name,
-        ...(vars.admin_email ? { admin_email: vars.admin_email } : {}),
-      };
       // resources.tenants.create is typed Promise<never> because tenants.ts
       // uses `as never` on its openapi-fetch paths; cast to the real
       // { data, error } shape until those resource types tighten.
       const res = await (
-        resources.tenants.create(body) as Promise<{
+        resources.tenants.create(vars) as Promise<{
           data?: CreateTenantResponse;
           error?: unknown;
         }>
@@ -142,8 +135,9 @@ export function NewTenantWizard() {
         <FormField
           control={form.control}
           name="admin_email"
-          label="Initial admin email"
-          helpText="Optional. Seeds an admin user who sets their password via the reset flow."
+          label="SACCO admin email"
+          required
+          helpText="This person runs the SACCO: they add its staff and approve support access."
           render={({ field, id, describedBy, invalid }) => (
             <Input id={id} type="email" aria-describedby={describedBy} aria-invalid={invalid} {...field} />
           )}
@@ -185,7 +179,9 @@ function ProvisioningProgress({ tenant }: { tenant: TenantOut }) {
 
         {current.status === "active" ? (
           <>
-            <p role="status" className="text-[var(--text-secondary)]">Tenant is ready.</p>
+            <p role="status" className="text-[var(--text-secondary)]">
+              Tenant is ready. Open it to give the SACCO admin their password code.
+            </p>
             <div>
               <Button asChild>
                 <Link href={`/platform/tenants/${current.id}`}>View tenant</Link>

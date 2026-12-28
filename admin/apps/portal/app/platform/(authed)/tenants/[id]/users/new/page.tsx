@@ -4,7 +4,7 @@ import {
 } from "@/auth/server-page-context";
 import { CreateTenantUserForm } from "./_components/CreateTenantUserForm";
 
-export const metadata = { title: "Add tenant user" };
+export const metadata = { title: "Add SACCO admin" };
 
 export default async function NewTenantUserPage({
   params,

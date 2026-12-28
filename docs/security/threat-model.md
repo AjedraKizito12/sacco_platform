@@ -178,10 +178,13 @@ disclosure · **D**enial of service · **E**levation of privilege.
 
 | | Threat | Mitigation |
 |---|---|---|
-| S | Support staff act as a tenant without approval | `platform.start_impersonation` maker-checker; self-approval rejected; the reason must be at least 10 characters. |
+| S | Support staff enter a SACCO without its consent | Only that SACCO's admin can approve a request (`/support-access`); no platform role can grant access; the reason must be at least 10 characters. |
+| T | A visitor changes the SACCO's records | View-only: every write by a support visitor is refused (403) in the tenant auth dependencies. |
+| E | A platform admin takes over a SACCO through its admin account | Needed to restore a locked-out SACCO. The SACCO's other admins are notified and it is audited; residual risk when there is only one admin. |
+| E | A SACCO admin adds a second person and approves their own request | The admin receives the new person's password code. Audited, not prevented. |
 | R | Impersonated actions look like the tenant's own | `actor_label='<email> (impersonating)'` + `impersonation_id` on tenant audit rows. |
 | I | Shadow users visible to operators | Lists filter `impersonation_id IS NULL`; GET/PATCH/password reset on shadows return 404 (isolation suite). |
-| E | Long-lived impersonation | `IMPERSONATION_MAX_MINUTES` (30); only the impersonator can mint tokens or end the session; revoke kills the shadow's sessions in the same transaction. |
+| E | Long-lived impersonation | `IMPERSONATION_MAX_MINUTES` (30); only the visitor can mint tokens; the visitor, the SACCO's admin or a platform admin can end it; ending kills the shadow's sessions in the same transaction. |
 | T/D | — | Terminal states are constraint-enforced. |
 
 ---
