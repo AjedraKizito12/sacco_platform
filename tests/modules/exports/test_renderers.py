@@ -8,7 +8,9 @@ from types import SimpleNamespace
 import openpyxl
 import pytest
 
+from app.modules.exports import renderers
 from app.modules.exports.renderers import SECTIONS_FOR, render_export
+from app.modules.reporting._base import render_html
 
 
 class _M:  # minimal member stand-in (template reads full_name + member_number)
@@ -135,6 +137,30 @@ def test_pdf_starts_with_magic() -> None:
     assert data[:4] == b"%PDF"
     assert mime == "application/pdf"
     assert name.endswith(".pdf")
+
+
+@pytest.mark.parametrize("export_type", sorted(SECTIONS_FOR))
+def test_pdf_contains_only_the_sections_of_its_type(
+    export_type: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Capture the HTML handed to WeasyPrint: PDF text streams are compressed.
+    monkeypatch.setattr(
+        renderers, "render_pdf", lambda name, ctx: render_html(name, ctx).encode()
+    )
+    data, _name, _mime = render_export(
+        export_type=export_type, format="pdf", context=_context(), watermark=WM
+    )
+    html = data.decode()
+    marker = {
+        "savings": ("<h2>Savings</h2>", "Ordinary Savings"),
+        "shares": ("<h2>Shares</h2>", "Share Capital"),
+        "loans": ("<h2>Loans</h2>", "LN-001"),
+        "fees": ("<h2>Fees</h2>", "Annual membership"),
+    }
+    for section, texts in marker.items():
+        for text in texts:
+            assert (text in html) is (section in SECTIONS_FOR[export_type]), (section, text)
+    assert WM in html
 
 
 def test_empty_sections_render_without_crashing() -> None:

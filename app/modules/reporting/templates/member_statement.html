@@ -28,6 +28,10 @@
     Generated: {{ generated_at.strftime('%Y-%m-%d %H:%M UTC') }}
   </div>
 
+  {# `sections` limits the statement to an export's own sections; without it, all four render. #}
+  {% set shown = sections | default(['savings', 'shares', 'loans', 'fees']) %}
+
+  {% if 'savings' in shown %}
   <h2>Savings</h2>
   {% if not savings %}<p class="empty">No savings accounts.</p>{% endif %}
   {% for s in savings %}
@@ -50,7 +54,9 @@
   </table>
   {% endif %}
   {% endfor %}
+  {% endif %}
 
+  {% if 'shares' in shown %}
   <h2>Shares</h2>
   {% if not shares %}<p class="empty">No share accounts.</p>{% endif %}
   {% for sh in shares %}
@@ -71,7 +77,9 @@
   </table>
   {% endif %}
   {% endfor %}
+  {% endif %}
 
+  {% if 'loans' in shown %}
   <h2>Loans</h2>
   {% if not loans %}<p class="empty">No loans.</p>{% endif %}
   {% for l in loans %}
@@ -96,7 +104,9 @@
   </table>
   {% endif %}
   {% endfor %}
+  {% endif %}
 
+  {% if 'fees' in shown %}
   <h2>Fees</h2>
   {% if not fees %}<p class="empty">No fee assessments in this period.</p>{% else %}
   <table>
@@ -112,6 +122,7 @@
       {% endfor %}
     </tbody>
   </table>
+  {% endif %}
   {% endif %}
 
   {% if watermark %}
