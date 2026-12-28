@@ -16,7 +16,7 @@ Schema-per-tenant on PostgreSQL. Each tenant SACCO gets its own schema.
 1. Modular monolith. Modules live under app/modules/<name>/.
 2. Cross-module communication via service interfaces or domain events, NEVER direct model imports.
 3. Every monetary state change posts a balanced double-entry journal in the same DB transaction.
-4. Financial tables (journal_entries, journal_lines, savings_transactions, share_transactions, loan_repayments) are append-only. Reversals = new entries. Enforced by Postgres triggers that reject UPDATE/DELETE/TRUNCATE (`app/modules/ledger/append_only.py`, tenant migration 021; the test schema installs the same lock). Test cleanup gets past it only via `tests/ledger_lock.allow_ledger_cleanup`; app code never touches `session_replication_role` (a guard test enforces it).
+4. Financial tables (journal_entries, journal_lines, savings_transactions, share_transactions, loan_repayments) are append-only. Reversals = new entries. Enforced by Postgres triggers that reject UPDATE/DELETE/TRUNCATE (`app/modules/ledger/append_only.py`, tenant migration 021; the test schema installs the same lock). Test cleanup gets past it only via `tests/ledger_lock.allow_ledger_cleanup`; app code never touches `session_replication_role` (a guard test enforces it). The deployed app runs as `sacco_app` (DML only, owns nothing, no UPDATE/DELETE/TRUNCATE on these tables), so it cannot disable the triggers — see "Database roles" below.
 5. Money is stored as integer minor units or DECIMAL(19,4). NEVER float.
 6. Multi-tenancy via Postgres schemas. Tenant resolved by middleware, applied via SET LOCAL search_path.
 7. Maker-checker required for: loan approvals, transaction reversals, manual GL entries, fee waivers, member status changes.
@@ -82,6 +82,18 @@ Sequential total: ~24 weeks. Parallel (5-person team): ~16 weeks.
   `docs/superpowers/{specs/2026-07-16,plans/2026-07-17}-staging-deployment*.md`.
   NOT production: no backups (Phase 4), observability (Phase 5), or rate
   limiting (Phase 6) yet — staging data is volume-only.
+- **Database roles** (launch-readiness C2, 2026-12-28). api/worker/beat connect
+  as `sacco_app` (no superuser, owns nothing, DML only); `sacco_owner` owns
+  every schema object and is used only by `migrate` and the `provisioner`
+  Celery worker, which alone consumes the `provisioning` queue
+  (`provision_tenant` is routed there in `app/workers/celery_app.py`). The
+  `sacco` superuser is for `scripts/setup_db_roles.py` (one-shot `db-roles`,
+  run by `deploy.sh` before migrating; `make db-roles`, which `make migrate`
+  calls, on dev) and infra only. App code runs NO DDL: new runtime DDL needs
+  the owner role, so put it in a migration or an owner-run `SECURITY DEFINER`
+  function (precedent: `platform.next_invoice_seq_value`, platform migration
+  017). Never make `sacco_app` a member of `sacco_owner` or grant it CREATE.
+  Design: `docs/superpowers/specs/2026-12-28-db-role-split-design.md`.
 
 ### Phase 2 — Admin Portal key decisions
 - **Stack**: Next.js 15 App Router + React 19, TypeScript strict (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), Tailwind v4 + shadcn/ui, Playwright e2e.
@@ -801,8 +813,10 @@ the full design rationale.
   from the maker-checker executor module, never from HTTP route handlers.
 - Invoice numbers are issued via per-year Postgres SEQUENCE named
   `platform.invoice_seq_YYYY`. Format: `INV-YYYY-NNNNNN` (6-digit
-  zero-padded). The InvoiceService creates new yearly sequences lazily
-  via `CREATE SEQUENCE IF NOT EXISTS`; do not hand-roll numbers.
+  zero-padded). New yearly sequences are created lazily by the
+  `platform.next_invoice_seq_value(year)` SECURITY DEFINER function
+  (platform migration 017) — the app role cannot create objects; do not
+  hand-roll numbers.
 - `InvoiceService.generate_for_subscription()` is the only path to
   creating an Invoice row. Direct `Invoice(...)` instantiation outside
   the service is forbidden. The function is idempotent on

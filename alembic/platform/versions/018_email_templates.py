@@ -7,8 +7,8 @@ Rows are frozen here (not imported) so later edits to seed_templates.py can't
 rewrite this migration. ON CONFLICT DO NOTHING: on a fresh database, migration
 011 has already seeded them from the live DEFAULT_TEMPLATES.
 
-Revision: 017
-Depends on: 016
+Revision: 018
+Depends on: 017
 """
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "017"
-down_revision = "016"
+revision = "018"
+down_revision = "017"
 branch_labels = None
 depends_on = None
 

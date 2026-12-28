@@ -49,11 +49,16 @@ Review date: ______  Reviewers: ______  Decision: GO / NO-GO
       are migrated to 021; `scripts/deploy.sh` runs
       `scripts/migrate_all_tenants.py` on every deploy (active and suspended
       tenants).
-- [ ] Separate DB roles: migrations run as a role that owns the tenant
-      tables; the app runs as a non-owner, non-superuser role with DML only.
-      Until then the ledger triggers stop bugs and stray statements, but SQL
-      running as the app's role (today a superuser that owns the tables) can
-      still disable them.
+- [x] Separate DB roles: api/worker/beat run as `sacco_app` (no superuser,
+      owns nothing, DML only, and no UPDATE/DELETE/TRUNCATE on the money
+      tables); `sacco_owner` owns every schema object and is used only by
+      migrations and the `provisioner` worker. `scripts/setup_db_roles.py`
+      (run by `deploy.sh` before migrating), platform migration 017, tenant
+      migration 022; proven by `tests/security/test_db_roles.py`. Design:
+      `docs/superpowers/specs/2026-12-28-db-role-split-design.md`. Infra (the
+      backup sidecar, offboarding archival) still connects as the `sacco`
+      superuser. **Rollout:** on an existing host, once:
+      `git pull --ff-only && scripts/add_db_role_secrets.sh && make deploy`.
 - [ ] Signing-key emergency revoke: a committed, tested script for
       emergency rotation, and a decision on whether the 75-min retiring
       window needs an "immediate retire" path.

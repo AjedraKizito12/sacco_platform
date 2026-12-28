@@ -126,6 +126,9 @@ async def test_engine() -> AsyncGenerator[AsyncEngine, None]:
     import app.platform_.security.models  # noqa: F401 — registers DependencyScanResult, SecurityIncident in Base.metadata
     from app.core.db import Base  # noqa: F401 — triggers metadata registration
     from app.modules.ledger.append_only import install_statements
+    from app.platform_.billing.invoice_sequence import (
+        INSTALL_STATEMENTS as INVOICE_SEQ_STATEMENTS,
+    )
 
     url = os.environ["DATABASE_URL"]
     _assert_test_database(url)
@@ -144,6 +147,9 @@ async def test_engine() -> AsyncGenerator[AsyncEngine, None]:
         # rewrites a money row fails here exactly as it would in production.
         # Cleanups that delete fixtures use tests/ledger_lock.allow_ledger_cleanup.
         for statement in install_statements():
+            await conn.execute(text(statement))
+        # Platform migration 017's invoice-number function (not in metadata).
+        for statement in INVOICE_SEQ_STATEMENTS:
             await conn.execute(text(statement))
         # Create tenant sequences that are not part of SQLAlchemy metadata
         await conn.execute(

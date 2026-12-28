@@ -90,16 +90,29 @@ the previous key keeps verifying tokens for 75 minutes
   self-service, 24-h operator-issued). Tell operators to reissue any
   set-password tokens handed out in the last 24 h.
 
-### `POSTGRES_PASSWORD` / `DATABASE_URL`
+### `POSTGRES_PASSWORD` / `DATABASE_URL` (the `sacco` superuser)
+
+Only the one-shot `db-roles` service and infra (backup sidecar, archival) use
+it; api/worker/beat/provisioner/migrate containers get it blanked.
 
 - **Rotation:**
   1. `openssl rand -hex 24`.
-  2. `docker compose exec postgres psql -U postgres -c "ALTER ROLE <app_role> PASSWORD '<new>'"`.
+  2. `docker compose exec postgres psql -U sacco -c "ALTER ROLE sacco PASSWORD '<new>'"`.
   3. Update both `POSTGRES_PASSWORD` and the password inside `DATABASE_URL`.
-  4. Restart `api`, `worker`, `beat`. `migrate` picks it up on its next run.
-  5. Update the backup sidecar's connection settings if they use the same
-     role.
-- Verify: `/readyz` is 200 and the beat logs show no auth errors.
+  4. Update the backup sidecar's connection settings.
+- Verify: the next `make deploy` gets past "Setting up DB roles".
+
+### `DB_OWNER_PASSWORD` / `DB_APP_PASSWORD` (`sacco_owner` / `sacco_app`)
+
+`docker-compose.staging.yml` builds each service's `DATABASE_URL` from these:
+api/worker/beat → `sacco_app`, migrate/provisioner → `sacco_owner`. Generated
+by `scripts/gen_staging_env.sh`; hosts set up before the role split add them
+with `scripts/add_db_role_secrets.sh` (appends only missing keys).
+
+- **Rotation:** replace the value in `.env.staging` (`openssl rand -hex 24`),
+  then `make deploy` — `db-roles` re-sets the role's password to the env value
+  before anything else starts.
+- Verify: `/readyz` is 200 and the worker/provisioner logs show no auth errors.
 
 ### `RABBITMQ_PASSWORD` / `RABBITMQ_URL`
 
@@ -146,7 +159,7 @@ real SMS provider yet.
 | JWT signing keys | 90 days (automatic) | Suspected key compromise |
 | `JWT_KEK` | Annually, or when a person with host access leaves | DB dump or host compromise |
 | `APP_SECRET_KEY` | Annually | Host compromise |
-| DB / RabbitMQ passwords | Annually, or when a person with host access leaves | Host compromise |
+| DB (`sacco`, `sacco_owner`, `sacco_app`) / RabbitMQ passwords | Annually, or when a person with host access leaves | Host compromise |
 | `LOGFIRE_TOKEN` | When a person with project access leaves | Token exposure |
 | `SMTP_PASSWORD` | Annually, or when a person with Zoho access leaves | Host compromise, or mail you did not send |
 | Backup / archive keys | Per provider policy | Host compromise (cipher pass: new stanza) |

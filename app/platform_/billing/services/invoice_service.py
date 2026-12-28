@@ -2,7 +2,8 @@
 
 Invoice numbering: per-year Postgres SEQUENCE named `invoice_seq_YYYY` in
 the `platform` schema. Format: INV-YYYY-NNNNNN. Sequences are created
-lazily via `CREATE SEQUENCE IF NOT EXISTS`.
+on first use by `platform.next_invoice_seq_value()` (SECURITY DEFINER, platform
+migration 017) — the service itself runs no DDL.
 
 v1 line items: one base-price line per invoice. Per-user/per-member
 billing lines are out of scope.
@@ -48,14 +49,14 @@ class InvoiceService:
     async def _next_invoice_number(self, *, today: date | None = None) -> str:
         """Allocate the next invoice number from this year's sequence.
 
-        Creates the sequence lazily if it doesn't exist (e.g., first invoice
-        of a new year). CREATE SEQUENCE IF NOT EXISTS is idempotent across
-        racing callers.
+        ``platform.next_invoice_seq_value`` creates the year's sequence on
+        first use and runs as its owner, so the app's DB role needs no CREATE
+        privilege (see ``app/platform_/billing/invoice_sequence.py``).
         """
         d = today or date.today()
-        seq_name = f"platform.invoice_seq_{d.year}"
-        await self._s.execute(text(f"CREATE SEQUENCE IF NOT EXISTS {seq_name}"))
-        n = await self._s.scalar(text(f"SELECT nextval('{seq_name}')"))
+        n = await self._s.scalar(
+            text("SELECT platform.next_invoice_seq_value(:year)"), {"year": d.year}
+        )
         if n is None:  # pragma: no cover — nextval cannot return null
             raise RuntimeError("nextval returned None")
         return f"INV-{d.year}-{int(n):06d}"

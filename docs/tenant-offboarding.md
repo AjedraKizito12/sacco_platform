@@ -108,7 +108,10 @@ There is **no in-app download**. To recover a physically archived tenant:
    `age -d -i key.txt t.sql.age > t.sql`.
 4. `psql` the dump into a fresh schema on a recovery instance and reconcile
    manually. This is a deliberate manual runbook, not an API surface —
-   physical archival is meant to be a rare, audited recovery.
+   physical archival is meant to be a rare, audited recovery. If the schema is
+   restored into a live database as the `sacco` superuser, re-run the
+   `db-roles` one-shot afterwards so `sacco_owner` owns it and `sacco_app` can
+   reach it.
 
 ## Monitoring
 

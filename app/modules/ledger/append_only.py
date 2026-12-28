@@ -4,8 +4,9 @@ CLAUDE.md rule 4: financial rows are never updated or deleted; a reversal is a
 new entry. Application code already behaves that way; these triggers make
 Postgres refuse anything else, so a bug or a hand-run statement cannot rewrite
 financial history. A role that is a superuser or owns the tables can still
-disable triggers, so against an attacker running arbitrary SQL this holds only
-once the app's runtime DB role is neither (see docs/security/threat-model.md).
+disable triggers; the app's runtime role (``sacco_app``, ``app/core/db_roles.py``)
+is neither, so SQL on the app's connection cannot (see
+docs/security/threat-model.md).
 
 For each table in ``APPEND_ONLY_TABLES`` a row-level ``BEFORE UPDATE OR
 DELETE`` trigger and a statement-level ``BEFORE TRUNCATE`` trigger call one
@@ -20,6 +21,8 @@ The SQL is unqualified, so every object is created in the tenant schema that
 ``tests/conftest.py``), never in ``public``.
 """
 from __future__ import annotations
+
+import re
 
 # The tables locked today. Migration 021 keeps its own frozen copy of this
 # list: adding a table here means writing a new tenant migration that installs
@@ -83,3 +86,19 @@ def uninstall_statements(tables: tuple[str, ...] = APPEND_ONLY_TABLES) -> list[s
         ]
     statements.append(f"DROP FUNCTION IF EXISTS {_FUNCTION}()")
     return statements
+
+
+_ROLE_RE = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+
+
+def revoke_mutation_statements(
+    role: str, tables: tuple[str, ...] = APPEND_ONLY_TABLES
+) -> list[str]:
+    """SQL that takes UPDATE/DELETE/TRUNCATE on ``tables`` away from ``role``.
+
+    A second lock beside the triggers: the app role cannot even attempt a
+    rewrite. Unqualified, like ``install_statements``: resolved via search_path.
+    """
+    if not _ROLE_RE.match(role):
+        raise ValueError(f"Invalid role name: {role!r}")
+    return [f"REVOKE UPDATE, DELETE, TRUNCATE ON {table} FROM {role}" for table in tables]

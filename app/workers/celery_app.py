@@ -8,6 +8,12 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
+# Tenant provisioning (CREATE SCHEMA + tenant migrations) needs the DB owner
+# role, so it runs only on the `provisioner` worker, which consumes this queue
+# alone and connects as sacco_owner. Every other worker runs as the DML-only
+# sacco_app role and consumes the default `celery` queue.
+PROVISIONING_QUEUE = "provisioning"
+
 celery_app = Celery(
     "sacco",
     broker=settings.redis_url,  # Redis as broker (rabbitmq for events, redis for tasks)
@@ -46,6 +52,9 @@ celery_app.conf.update(
     enable_utc=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
+    task_routes={
+        "app.platform_.provisioning.tasks.provision_tenant": {"queue": PROVISIONING_QUEUE},
+    },
     beat_schedule={
         "emit-business-metrics-gauges": {
             "task": "app.core.observability.beat.emit_business_metrics_gauges",
