@@ -55,15 +55,25 @@ Internet
 | **api** | build `./Dockerfile` → `sacco-api:staging` | FastAPI (uvicorn), port 8000 internal | `unless-stopped` |
 | **worker** | same `sacco-api:staging` image | Celery worker (`--concurrency=2`) | `unless-stopped` |
 | **beat** | same `sacco-api:staging` image | Celery beat (periodic jobs) — single instance | `unless-stopped` |
-| **migrate** | same `sacco-api:staging` image | One-shot `alembic upgrade head` | `"no"` |
+| **provisioner** | same `sacco-api:staging` image | Celery worker for the `provisioning` queue only (tenant schema creation + tenant migrations), as `sacco_owner` | `unless-stopped` |
+| **db-roles** | same `sacco-api:staging` image | One-shot, as the `sacco` superuser: create/rotate `sacco_owner` + `sacco_app`, re-assert ownership and grants | `"no"` |
+| **migrate** | same `sacco-api:staging` image | One-shot `alembic upgrade head`, as `sacco_owner` | `"no"` |
 | **postgres** | `postgres:16` | Primary datastore | `unless-stopped` |
 | **redis** | `redis:7` | Cache, sessions, rate-limit counters | `unless-stopped` |
 | **rabbitmq** | `rabbitmq:3.12-management` | Event bus / Celery broker | `unless-stopped` |
 | **elasticsearch** | `elasticsearch:8.17.0` | Search index (heap capped at 1 GB) | `unless-stopped` |
 
 The api image is **built once** (on the `api` service) and reused by `worker`,
-`beat`, and `migrate` via the shared `sacco-api:staging` tag — so a deploy builds
-the backend exactly once.
+`beat`, `provisioner`, `db-roles` and `migrate` via the shared
+`sacco-api:staging` tag — so a deploy builds the backend exactly once.
+
+**Database roles.** api, worker and beat connect as `sacco_app`: not a
+superuser, owns nothing, DML only, so SQL on the app's connection cannot
+disable the ledger append-only triggers. `migrate` and `provisioner` connect as
+`sacco_owner`, which owns every schema object. Each service's `DATABASE_URL` is
+set in `docker-compose.staging.yml` from `DB_APP_PASSWORD` /
+`DB_OWNER_PASSWORD` (overriding the superuser `DATABASE_URL` line in
+`.env.staging`), and passwords a container has no use for are blanked.
 
 ### Request & auth flow
 
@@ -235,15 +245,22 @@ scripts/deploy.sh        # or: make deploy
 1. `git pull --ff-only` — fast-forward to latest `main`.
 2. `docker compose … build` — build the api and portal images (first run is slow:
    Python deps + a full pnpm/Next production build; expect several minutes).
-3. `docker compose … run --rm migrate` — `alembic upgrade head` (platform schema)
+3. `docker compose … run --rm db-roles` — as the `sacco` superuser: create (or
+   re-password) `sacco_owner` / `sacco_app`, give `sacco_owner` everything in
+   `platform` + `tenant_*`, grant `sacco_app` DML. Idempotent.
+4. `docker compose … run --rm migrate` — `alembic upgrade head` (platform schema)
    as a **discrete step**, so a failed migration **aborts the deploy before** new
    app containers start.
-4. `docker compose … run --rm migrate python -m scripts.migrate_all_tenants` —
+5. `docker compose … run --rm migrate python -m scripts.migrate_all_tenants` —
    tenant migrations for every provisioned tenant schema (status `active` or
    `suspended`, schema present). Any tenant failing aborts the deploy the same way;
    tenants that did migrate stay migrated (each is its own Alembic run).
-5. `docker compose … up -d` — start/replace all long-running services.
-6. `docker compose … ps` — print status.
+6. `docker compose … up -d` — start/replace all long-running services.
+7. `docker compose … ps` — print status.
+
+Before any of this, `deploy.sh` refuses to run if `DB_OWNER_PASSWORD` or
+`DB_APP_PASSWORD` is missing from `.env.staging`. **Hosts set up before the DB
+role split:** run `scripts/add_db_role_secrets.sh` once, then deploy.
 
 ### 4.4 Seed the login-capable superuser
 
@@ -435,6 +452,21 @@ The JSON `checks` object names the culprit (`postgres`/`redis`/`rabbitmq`/
   **before** new app containers start. Read the migrate output (tenant failures are
   listed as `[FAIL] tenant_…`), fix the migration, redeploy.
   The previous app version keeps running.
+
+### "permission denied for table …" / "must be owner of …"
+- Something was created by the `sacco` superuser (a hand-run migration, a
+  manual tenant restore), so `sacco_owner` doesn't own it or `sacco_app` has no
+  grant. Re-run `docker compose -f docker-compose.staging.yml --env-file
+  .env.staging run --rm db-roles` (idempotent), then restart the affected
+  service.
+- Escape hatch while you investigate: point the failing service's
+  `DATABASE_URL` back at the `sacco` superuser (superuser bypasses grants),
+  then switch back once fixed — this also re-opens the ledger lock to that
+  connection, so don't leave it.
+
+### A new tenant stays `pending`
+- Tenant provisioning runs only on the `provisioner` service (queue
+  `provisioning`). Check `docker compose … ps provisioner` and its logs.
 
 ### Build runs out of memory / is very slow
 - On-box builds (Python deps + full pnpm/Next build) are the heaviest operation.

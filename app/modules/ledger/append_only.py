@@ -4,8 +4,9 @@ CLAUDE.md rule 4: financial rows are never updated or deleted; a reversal is a
 new entry. Application code already behaves that way; these triggers make
 Postgres refuse anything else, so a bug or a hand-run statement cannot rewrite
 financial history. A role that is a superuser or owns the tables can still
-disable triggers, so against an attacker running arbitrary SQL this holds only
-once the app's runtime DB role is neither (see docs/security/threat-model.md).
+disable triggers; the app's runtime role (``sacco_app``, ``app/core/db_roles.py``)
+is neither, so SQL on the app's connection cannot (see
+docs/security/threat-model.md).
 
 For each table in ``APPEND_ONLY_TABLES`` a row-level ``BEFORE UPDATE OR
 DELETE`` trigger and a statement-level ``BEFORE TRUNCATE`` trigger call one
