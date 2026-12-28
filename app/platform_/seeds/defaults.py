@@ -42,8 +42,8 @@ DEFAULT_FEE_TYPES: list[dict[str, object]] = [
         "trigger_kind": "schedule",
         "event_name": None,
         "schedule_config": {"recurrence": "yearly", "month": 1, "day": 1},
-        "gl_income_account_code": "4101",  # Annual Sub Income
-        "gl_receivable_account_code": "1201",  # Annual Sub Receivable
+        "gl_income_account_code": "4200",  # Annual Subscription Fees
+        "gl_receivable_account_code": "1200",  # Fee Receivable (shared with MEMBERSHIP)
         "is_active": True,
         "requires_collection": True,
     },
