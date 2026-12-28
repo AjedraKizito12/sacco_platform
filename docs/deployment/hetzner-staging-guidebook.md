@@ -260,7 +260,9 @@ scripts/deploy.sh        # or: make deploy
 
 Before any of this, `deploy.sh` refuses to run if `DB_OWNER_PASSWORD` or
 `DB_APP_PASSWORD` is missing from `.env.staging`. **Hosts set up before the DB
-role split:** run `scripts/add_db_role_secrets.sh` once, then deploy.
+role split** (one time): `git pull --ff-only && scripts/add_db_role_secrets.sh
+&& make deploy` — the script only exists once the new code is pulled, and it
+appends the two passwords without touching anything else.
 
 ### 4.4 Seed the login-capable superuser
 

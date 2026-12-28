@@ -57,9 +57,8 @@ Review date: ______  Reviewers: ______  Decision: GO / NO-GO
       migration 022; proven by `tests/security/test_db_roles.py`. Design:
       `docs/superpowers/specs/2026-12-28-db-role-split-design.md`. Infra (the
       backup sidecar, offboarding archival) still connects as the `sacco`
-      superuser. **Rollout:** existing hosts run
-      `scripts/add_db_role_secrets.sh` once before the first deploy of this
-      change.
+      superuser. **Rollout:** on an existing host, once:
+      `git pull --ff-only && scripts/add_db_role_secrets.sh && make deploy`.
 - [ ] Signing-key emergency revoke: a committed, tested script for
       emergency rotation, and a decision on whether the 75-min retiring
       window needs an "immediate retire" path.
