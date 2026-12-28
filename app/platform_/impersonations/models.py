@@ -1,6 +1,6 @@
-"""SQLAlchemy model for platform.support_impersonations.
+"""SQLAlchemy models for support access: the request and the granted access.
 
-Carries AuditableMixin so every insert/update/delete writes to platform.audit_log.
+Both carry AuditableMixin so every insert/update/delete writes to platform.audit_log.
 """
 from __future__ import annotations
 
@@ -96,4 +96,49 @@ class SupportImpersonation(AuditableMixin, Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False
+    )
+
+
+class SupportAccessRequest(AuditableMixin, Base):
+    """A platform user asking a SACCO to let them look in. Only the SACCO's
+    admin can approve it (sacco_service.py)."""
+
+    __tablename__ = "support_access_requests"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','approved','rejected','cancelled','expired')",
+            name="ck_support_access_requests_status",
+        ),
+        Index(
+            "uq_support_access_requests_open",
+            "tenant_id",
+            "platform_user_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+        {"schema": "platform"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("platform.tenants.id"), nullable=False
+    )
+    platform_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("platform.platform_users.id"), nullable=False
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, default="pending", server_default="pending"
+    )
+    requested_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    # A tenant_users id in the SACCO's own schema, so no foreign key.
+    decided_by_tenant_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    impersonation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("platform.support_impersonations.id"), nullable=True
     )

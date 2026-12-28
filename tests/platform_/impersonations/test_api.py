@@ -18,13 +18,11 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-import app.platform_.impersonations.executors  # noqa: F401
 from app.core.db import get_platform_session
 from app.main import app, lifespan
-from app.modules.maker_checker.service import ApprovalService
 from app.platform_.impersonations.models import SupportImpersonation
-from app.platform_.impersonations.service import ImpersonationService
 from app.platform_.models import PlatformUser, Tenant
+from tests.platform_.impersonations.helpers import grant_support_access
 
 
 def _make_platform_session_override(engine: AsyncEngine):  # type: ignore[no-untyped-def]
@@ -61,7 +59,7 @@ async def _seed(
         )
         tenant = Tenant(
             slug=f"t-{uuid.uuid4().hex[:6]}",
-            schema_name=f"tenant_t_{uuid.uuid4().hex[:6]}",
+            schema_name="tenant_test",
             name="T", is_active=True,
             created_at=datetime.now(UTC), updated_at=datetime.now(UTC),
         )
@@ -83,30 +81,10 @@ async def _seed_extra_user(
     return u
 
 
-async def _approve(
-    factory: async_sessionmaker[AsyncSession],
-    maker_id: uuid.UUID, checker_id: uuid.UUID, tenant_id: uuid.UUID,
-) -> uuid.UUID:
-    async with factory() as s, s.begin():
-        await s.execute(text("SET LOCAL search_path TO platform"))
-        s.sync_session.info["is_platform"] = True
-        approval = await ImpersonationService(s).request(
-            platform_user_id=maker_id, tenant_id=tenant_id,
-            reason="Investigating reported issue with member balance",
-        )
-        approval_id = approval.id
-    async with factory() as s, s.begin():
-        await s.execute(text("SET LOCAL search_path TO platform"))
-        s.sync_session.info["is_platform"] = True
-        executed = await ApprovalService(s).approve(
-            request_id=approval_id, actor_user_id=checker_id,
-        )
-        return uuid.UUID(executed.execution_result["impersonation_id"])  # type: ignore[index]
-
-
 async def _cleanup(factory: async_sessionmaker[AsyncSession]) -> None:
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO platform"))
+        await s.execute(text("DELETE FROM platform.support_access_requests"))
         await s.execute(text("DELETE FROM platform.support_impersonations"))
         await s.execute(text("DELETE FROM platform.approval_actions"))
         await s.execute(text("DELETE FROM platform.approval_requests"))
@@ -114,6 +92,12 @@ async def _cleanup(factory: async_sessionmaker[AsyncSession]) -> None:
         await s.execute(text("DELETE FROM platform.tenants"))
         await s.execute(text("DELETE FROM platform.platform_users"))
         await s.execute(text("DELETE FROM platform.audit_log"))
+    async with factory() as s, s.begin():
+        await s.execute(text("SET LOCAL search_path TO tenant_test, platform"))
+        await s.execute(text("DELETE FROM notification_events"))
+        await s.execute(text("DELETE FROM tenant_sessions"))
+        await s.execute(text("DELETE FROM tenant_users"))
+        await s.execute(text("DELETE FROM audit_log"))
 
 
 @pytest.fixture
@@ -131,7 +115,7 @@ def _hdr(actor_id: uuid.UUID) -> dict[str, str]:
     return {"X-Platform-Actor-ID": str(actor_id)}
 
 
-async def test_post_submit_returns_approval_request(
+async def test_post_submit_waits_for_the_sacco(
     test_engine: AsyncEngine, client: AsyncClient,
 ) -> None:
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
@@ -147,8 +131,8 @@ async def test_post_submit_returns_approval_request(
         )
         assert r.status_code == 202, r.text
         body = r.json()
-        assert "approval_request_id" in body
-        assert body["status"] == "pending_approval"
+        assert body["id"]
+        assert body["status"] == "pending"
     finally:
         await _cleanup(factory)
 
@@ -176,8 +160,8 @@ async def test_get_active_returns_only_mine(
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     maker, checker, tenant = await _seed(factory)
     other = await _seed_extra_user(factory)
-    await _approve(factory, maker.id, checker.id, tenant.id)
-    await _approve(factory, other.id, checker.id, tenant.id)
+    await grant_support_access(factory, maker.id, tenant.id)
+    await grant_support_access(factory, other.id, tenant.id)
     try:
         r = await client.get("/platform/impersonations/active", headers=_hdr(maker.id))
         assert r.status_code == 200
@@ -194,8 +178,8 @@ async def test_get_all_returns_every_active(
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     maker, checker, tenant = await _seed(factory)
     other = await _seed_extra_user(factory)
-    await _approve(factory, maker.id, checker.id, tenant.id)
-    await _approve(factory, other.id, checker.id, tenant.id)
+    await grant_support_access(factory, maker.id, tenant.id)
+    await grant_support_access(factory, other.id, tenant.id)
     try:
         r = await client.get("/platform/impersonations/all", headers=_hdr(maker.id))
         assert r.status_code == 200
@@ -209,7 +193,7 @@ async def test_delete_marks_ended_by_owner(
 ) -> None:
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     maker, checker, tenant = await _seed(factory)
-    imp_id = await _approve(factory, maker.id, checker.id, tenant.id)
+    imp_id = await grant_support_access(factory, maker.id, tenant.id)
     try:
         r = await client.delete(
             f"/platform/impersonations/{imp_id}", headers=_hdr(maker.id),
@@ -232,7 +216,7 @@ async def test_delete_rejects_non_owner(
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     maker, checker, tenant = await _seed(factory)
     other = await _seed_extra_user(factory)
-    imp_id = await _approve(factory, maker.id, checker.id, tenant.id)
+    imp_id = await grant_support_access(factory, maker.id, tenant.id)
     try:
         r = await client.delete(
             f"/platform/impersonations/{imp_id}", headers=_hdr(other.id),
@@ -248,7 +232,7 @@ async def test_revoke_by_other_user(
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     maker, checker, tenant = await _seed(factory)
     revoker = await _seed_extra_user(factory)
-    imp_id = await _approve(factory, maker.id, checker.id, tenant.id)
+    imp_id = await grant_support_access(factory, maker.id, tenant.id)
     try:
         r = await client.post(
             f"/platform/impersonations/{imp_id}/revoke",

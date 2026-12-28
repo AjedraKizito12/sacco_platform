@@ -1,7 +1,9 @@
 """HTTP API for /platform/impersonations/*.
 
 Endpoints:
-    POST   /platform/impersonations                        — submit (maker-checker)
+    POST   /platform/impersonations                        — ask the SACCO for access
+    GET    /platform/impersonations/requests               — my requests
+    POST   /platform/impersonations/requests/{id}/cancel   — withdraw my request
     GET    /platform/impersonations/active                 — list mine
     GET    /platform/impersonations/all                    — list all (admin)
     GET    /platform/impersonations/{id}                   — detail
@@ -9,10 +11,8 @@ Endpoints:
     POST   /platform/impersonations/{id}/revoke            — revoke (admin)
     POST   /platform/impersonations/{id}/mint-tenant-token — mint a tenant JWT pair
 
-Role gating (admin / superuser) currently delegates to the existing
-get_current_superuser dep. When P1.7-05 ships 4-tier roles, swap the
-`get_all` and `revoke` deps to require role>=admin without changing
-call sites.
+The SACCO's admin approves or rejects a request in sacco_api.py. No platform
+user can grant access, whatever their role.
 """
 from __future__ import annotations
 
@@ -31,11 +31,14 @@ from app.platform_.auth import (
 from app.platform_.impersonations.exceptions import (
     ImpersonationGone,
     ImpersonationNotActive,
+    SupportRequestClosed,
+    SupportRequestNotFound,
 )
 from app.platform_.impersonations.schemas import (
     ImpersonationOut,
     ImpersonationStartIn,
     MintTenantTokenOut,
+    SupportAccessRequestOut,
 )
 from app.platform_.impersonations.service import ImpersonationService
 
@@ -44,23 +47,18 @@ router = APIRouter(prefix="/platform/impersonations", tags=["platform-impersonat
 Session = Annotated[AsyncSession, Depends(get_platform_session)]
 
 
-class _SubmitOut(BaseModel):
-    approval_request_id: uuid.UUID
-    status: str
-
-
 class _RevokeIn(BaseModel):
     reason: str = ""
 
 
-@router.post("", response_model=_SubmitOut, status_code=202)
-async def submit_impersonation(
+@router.post("", response_model=SupportAccessRequestOut, status_code=202)
+async def request_support_access(
     body: ImpersonationStartIn,
     session: Session,
     user: CurrentPlatformUser,
-) -> _SubmitOut:
+) -> SupportAccessRequestOut:
     try:
-        approval = await ImpersonationService(session).request(
+        request = await ImpersonationService(session).request(
             platform_user_id=user.id,
             tenant_id=body.tenant_id,
             reason=body.reason,
@@ -68,9 +66,32 @@ async def submit_impersonation(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await session.commit()
-    return _SubmitOut(
-        approval_request_id=approval.id, status="pending_approval"
+    return SupportAccessRequestOut.model_validate(request)
+
+
+@router.get("/requests", response_model=list[SupportAccessRequestOut])
+async def list_my_requests(
+    session: Session, user: CurrentPlatformUser, tenant_id: uuid.UUID | None = None
+) -> list[SupportAccessRequestOut]:
+    rows = await ImpersonationService(session).my_requests(
+        platform_user_id=user.id, tenant_id=tenant_id
     )
+    return [SupportAccessRequestOut.model_validate(r) for r in rows]
+
+
+@router.post("/requests/{request_id}/cancel", response_model=SupportAccessRequestOut)
+async def cancel_my_request(
+    request_id: uuid.UUID, session: Session, user: CurrentPlatformUser
+) -> SupportAccessRequestOut:
+    try:
+        request = await ImpersonationService(session).cancel_request(
+            request_id=request_id, platform_user_id=user.id
+        )
+    except SupportRequestNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except SupportRequestClosed as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return SupportAccessRequestOut.model_validate(request)
 
 
 @router.get("/active", response_model=list[ImpersonationOut])

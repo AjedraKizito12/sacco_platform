@@ -1,14 +1,11 @@
-"""Lifecycle management for platform-user → tenant impersonation sessions.
+"""The platform's side of support access to a SACCO.
 
-The service handles the *request*, *end*, *revoke*, and *queries* paths.
-The *create-on-approval* path runs inside the maker-checker executor
-(see executors.py), so callers never insert support_impersonations rows
-directly.
+A platform user asks (``request``); only the SACCO's admin can grant it
+(sacco_service.py), which creates the support_impersonations row. This service
+then mints the view-only sign-in, and ends or revokes it.
 
-All methods operate against a platform-scoped session (the caller is
-responsible for SET LOCAL search_path TO platform + setting
-session.sync_session.info["is_platform"]=True; the standard
-get_platform_session dependency does both).
+``request``, the queries and ``mint_tenant_token`` need a platform-scoped
+session (get_platform_session). ``revoke`` also runs from a tenant session.
 """
 from __future__ import annotations
 
@@ -16,11 +13,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy import text as sql_text
+from sqlalchemy.exc import IntegrityError
 
 from app.core import db as _core_db  # accessed at call time for testability
 from app.core.config import get_settings
+from app.core.notifications.service import NotificationService
 from app.modules.iam.keys.service import KeyService
 from app.modules.iam.sessions.models import TenantSession
 from app.modules.iam.sessions.service import SessionService
@@ -29,15 +28,20 @@ from app.modules.iam.tokens.service import (
     encode_access_token,
     encode_refresh_token,
 )
-from app.modules.maker_checker.models.platform import PlatformApprovalRequest
-from app.modules.maker_checker.service import ApprovalService
-from app.platform_.impersonations.exceptions import ImpersonationGone
-from app.platform_.impersonations.models import SupportImpersonation
+from app.platform_.impersonations.exceptions import (
+    ImpersonationGone,
+    SupportRequestClosed,
+    SupportRequestNotFound,
+)
+from app.platform_.impersonations.models import SupportAccessRequest, SupportImpersonation
 from app.platform_.impersonations.schemas import MintTenantTokenOut
 from app.platform_.models import PlatformUser, Tenant
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+
+# An unanswered request lapses, so an old one can't be approved by surprise.
+_REQUEST_LIFETIME = timedelta(hours=24)
 
 
 class ImpersonationService:
@@ -50,15 +54,12 @@ class ImpersonationService:
         platform_user_id: uuid.UUID,
         tenant_id: uuid.UUID,
         reason: str,
-    ) -> PlatformApprovalRequest:
-        """Submit an ApprovalRequest for a new impersonation session.
-
-        Returns the pending approval request; the impersonation row is
-        created later by the executor when the checker approves.
+    ) -> SupportAccessRequest:
+        """Ask the SACCO's admin for view-only access. Grants nothing itself.
 
         Raises:
-            ValueError: if reason is too short, tenant unknown/inactive,
-                or platform_user_id has no matching active user.
+            ValueError: reason too short, tenant unknown/inactive, or a
+                request from this user is already waiting.
         """
         if len(reason.strip()) < 10:
             raise ValueError("reason must be at least 10 characters")
@@ -67,18 +68,98 @@ class ImpersonationService:
         if tenant is None or not tenant.is_active:
             raise ValueError(f"Tenant {tenant_id} not found or inactive")
 
-        settings = get_settings()
-        approval = await ApprovalService(self._session).submit(
-            operation_type="platform.start_impersonation",
-            payload={
-                "platform_user_id": str(platform_user_id),
-                "tenant_id": str(tenant_id),
-                "reason": reason,
-            },
-            requested_by=platform_user_id,
-            required_approvals=settings.impersonation_default_required_approvals,
+        now = datetime.now(UTC)
+        await self._session.execute(
+            update(SupportAccessRequest)
+            .where(
+                SupportAccessRequest.tenant_id == tenant_id,
+                SupportAccessRequest.platform_user_id == platform_user_id,
+                SupportAccessRequest.status == "pending",
+                SupportAccessRequest.expires_at <= now,
+            )
+            .values(status="expired")
         )
-        return approval  # type: ignore[return-value]
+        request = SupportAccessRequest(
+            tenant_id=tenant_id,
+            platform_user_id=platform_user_id,
+            reason=reason.strip(),
+            status="pending",
+            requested_at=now,
+            expires_at=now + _REQUEST_LIFETIME,
+        )
+        self._session.add(request)
+        try:
+            await self._session.flush()
+        except IntegrityError as exc:
+            await self._session.rollback()
+            raise ValueError(
+                "A request is already waiting for this SACCO's admin"
+            ) from exc
+        await self._notify_sacco_admins(tenant, platform_user_id, request.reason)
+        return request
+
+    async def _notify_sacco_admins(
+        self, tenant: Tenant, platform_user_id: uuid.UUID, reason: str
+    ) -> None:
+        requester = await self._session.get(PlatformUser, platform_user_id)
+        async with _core_db.AsyncSessionFactory() as tenant_db, tenant_db.begin():
+            await tenant_db.execute(
+                sql_text(f"SET LOCAL search_path TO {tenant.schema_name}, platform")
+            )
+            admins = await tenant_db.scalars(
+                select(TenantUser).where(
+                    TenantUser.is_admin.is_(True),
+                    TenantUser.is_active.is_(True),
+                    TenantUser.impersonation_id.is_(None),
+                )
+            )
+            notices = NotificationService(tenant_db)
+            for admin in admins.all():
+                await notices.publish(
+                    event_code="support_access_requested",
+                    recipient_kind="tenant_user",
+                    recipient_user_id=admin.id,
+                    recipient_email=admin.email,
+                    context={
+                        "requested_by": requester.full_name if requester else "A platform user",
+                        "reason": reason,
+                        "minutes": str(get_settings().impersonation_max_minutes),
+                    },
+                )
+
+    async def my_requests(
+        self, *, platform_user_id: uuid.UUID, tenant_id: uuid.UUID | None = None
+    ) -> list[SupportAccessRequest]:
+        """A platform user's own requests, newest first."""
+        q = select(SupportAccessRequest).where(
+            SupportAccessRequest.platform_user_id == platform_user_id
+        )
+        if tenant_id is not None:
+            q = q.where(SupportAccessRequest.tenant_id == tenant_id)
+        rows = await self._session.scalars(
+            q.order_by(SupportAccessRequest.requested_at.desc()).limit(50)
+        )
+        return list(rows.all())
+
+    async def cancel_request(
+        self, *, request_id: uuid.UUID, platform_user_id: uuid.UUID
+    ) -> SupportAccessRequest:
+        """Withdraw one's own waiting request."""
+        request = await self._session.scalar(
+            select(SupportAccessRequest)
+            .where(
+                SupportAccessRequest.id == request_id,
+                SupportAccessRequest.platform_user_id == platform_user_id,
+            )
+            .with_for_update()
+        )
+        if request is None:
+            raise SupportRequestNotFound("Support access request not found")
+        if request.status != "pending":
+            raise SupportRequestClosed("This request is no longer waiting for a decision")
+        request.status = "cancelled"
+        request.decided_at = datetime.now(UTC)
+        return request
 
     async def get_by_id(
         self, impersonation_id: uuid.UUID
@@ -154,12 +235,12 @@ class ImpersonationService:
         self,
         *,
         impersonation_id: uuid.UUID,
-        revoked_by: uuid.UUID,
+        revoked_by: uuid.UUID | None,
     ) -> SupportImpersonation:
         """Forcibly revoke an impersonation (admin action).
 
-        Caller must verify revoked_by has the authority. 02b's API gates
-        this on a role check via P1.7-05.
+        Callers verify the authority: a platform admin (revoked_by set), or
+        the SACCO's own admin through sacco_service.py (revoked_by None).
 
         Deactivates the shadow tenant_user (if minted) and revokes all its
         tenant sessions in the same cross-schema transaction.
@@ -219,6 +300,10 @@ class ImpersonationService:
 
         settings = get_settings()
         audience = f"tenant:{tenant.slug}"
+        # Neither token may outlive the access the SACCO granted.
+        seconds_left = max(1, int((imp.expires_at - datetime.now(UTC)).total_seconds()))
+        access_ttl = min(settings.jwt_access_ttl_seconds, seconds_left)
+        refresh_ttl = min(settings.jwt_refresh_ttl_tenant_seconds, seconds_left)
 
         # Cross-schema work: a new session bound to the tenant's schema.
         # Validation of schema_name was performed when the tenant was created.
@@ -267,7 +352,7 @@ class ImpersonationService:
                 jti=jti,
                 user_agent=user_agent,
                 ip_address=ip_address,
-                refresh_ttl_seconds=settings.jwt_refresh_ttl_tenant_seconds,
+                refresh_ttl_seconds=refresh_ttl,
             )
             await tenant_db.flush()
 
@@ -279,7 +364,7 @@ class ImpersonationService:
                 kid=kid,
                 private_key_pem=private_key_pem,
                 algorithm=algorithm,
-                ttl_seconds=settings.jwt_access_ttl_seconds,
+                ttl_seconds=access_ttl,
             )
             refresh_token = encode_refresh_token(
                 sub=str(shadow.id),
@@ -289,7 +374,7 @@ class ImpersonationService:
                 kid=kid,
                 private_key_pem=private_key_pem,
                 algorithm=algorithm,
-                ttl_seconds=settings.jwt_refresh_ttl_tenant_seconds,
+                ttl_seconds=refresh_ttl,
             )
             await tenant_db.commit()
 
@@ -300,7 +385,7 @@ class ImpersonationService:
         return MintTenantTokenOut(
             access_token=access_token,
             refresh_token=refresh_token,
-            expires_in=settings.jwt_access_ttl_seconds,
+            expires_in=access_ttl,
             tenant_slug=tenant.slug,
             impersonation_id=impersonation_id,
             impersonation_expires_at=imp.expires_at,

@@ -1,12 +1,5 @@
-"""End-to-end cross-context flow:
-    1. Maker submits impersonation request
-    2. Checker approves via /platform/approvals/{id}/approve
-    3. Maker mints a tenant token
-    4. Shadow tenant_user exists with impersonation_id set
-    5. Using stub auth against the shadow user, /members responds
-    6. The audit_log row for the member registration has impersonation_id set
-    7. Maker DELETEs the impersonation
-    8. Shadow user is_active=False; tenant sessions revoked
+"""Support access from request to end, over HTTP: the SACCO admin decides, the
+visitor can only look, and access stops at once when it expires or is ended.
 """
 from __future__ import annotations
 
@@ -16,15 +9,14 @@ from datetime import UTC, datetime
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-import app.platform_.impersonations.executors  # noqa: F401
-from app.core.audit.models import TenantAuditLog
 from app.core.db import get_platform_session, get_tenant_session
 from app.main import app, lifespan
-from app.modules.iam.tenant_users.models import TenantUser
 from app.platform_.models import PlatformUser, Tenant
+from tests.platform_.impersonations.helpers import REASON, seed_sacco_admin
+from tests.security.conftest import operator_headers, platform_headers
 
 
 def _make_platform_session_override(engine: AsyncEngine):  # type: ignore[no-untyped-def]
@@ -122,6 +114,7 @@ async def _seed_platform_actors(
 async def _cleanup_all(factory: async_sessionmaker[AsyncSession]) -> None:
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO platform"))
+        await s.execute(text("DELETE FROM platform.support_access_requests"))
         await s.execute(text("DELETE FROM platform.support_impersonations"))
         await s.execute(text("DELETE FROM platform.approval_actions"))
         await s.execute(text("DELETE FROM platform.approval_requests"))
@@ -133,124 +126,155 @@ async def _cleanup_all(factory: async_sessionmaker[AsyncSession]) -> None:
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO tenant_test, platform"))
         await s.execute(text("DELETE FROM members"))
+        await s.execute(text("DELETE FROM notification_events"))
         await s.execute(text("DELETE FROM tenant_sessions"))
         await s.execute(text("DELETE FROM tenant_users"))
         await s.execute(text("DELETE FROM audit_log"))
 
 
-async def test_full_cross_context_flow(
+async def _shadow_id(factory: async_sessionmaker[AsyncSession]) -> uuid.UUID:
+    async with factory() as s:
+        await s.execute(text("SET LOCAL search_path TO tenant_test, platform"))
+        found: uuid.UUID = await s.scalar(
+            text("SELECT id FROM tenant_users WHERE impersonation_id IS NOT NULL")
+        )
+        return found
+
+
+async def _open_support_session(
+    client: AsyncClient,
+    factory: async_sessionmaker[AsyncSession],
+    maker: PlatformUser,
+    tenant: Tenant,
+    admin_h: dict[str, str],
+) -> tuple[str, dict[str, str]]:
+    """Returns (support session id, headers acting as the visitor)."""
+    sub = await client.post(
+        "/platform/impersonations",
+        json={"tenant_id": str(tenant.id), "reason": REASON},
+        headers=platform_headers(maker.id),
+    )
+    assert sub.status_code == 202, sub.text
+    seen = await client.get("/support-access", headers=admin_h)
+    assert [r["reason"] for r in seen.json()["requests"]] == [REASON]
+    assert seen.json()["requests"][0]["requested_by_name"] == maker.full_name
+    ok = await client.post(
+        f"/support-access/requests/{sub.json()['id']}/approve", headers=admin_h
+    )
+    assert ok.status_code == 200, ok.text
+    imp_id = ok.json()["impersonation_id"]
+    mint = await client.post(
+        f"/platform/impersonations/{imp_id}/mint-tenant-token",
+        headers=platform_headers(maker.id),
+    )
+    assert mint.status_code == 200, mint.text
+    return imp_id, operator_headers(await _shadow_id(factory), tenant.slug)
+
+
+async def test_visitor_can_look_but_not_change_anything(
     test_engine: AsyncEngine, client: AsyncClient,
 ) -> None:
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     await _seed_signing_key(factory)
-    maker, checker, tenant = await _seed_platform_actors(factory)
+    maker, _checker, tenant = await _seed_platform_actors(factory)
+    admin_h = operator_headers((await seed_sacco_admin(factory)).id, tenant.slug)
+    member = {"full_name": "Mary", "date_of_birth": "1990-01-01", "gender": "female"}
     try:
-        # 1. Submit
-        sub = await client.post(
-            "/platform/impersonations",
-            json={
-                "tenant_id": str(tenant.id),
-                "reason": "Investigating member balance reported by tenant admin",
-            },
-            headers={"X-Platform-Actor-ID": str(maker.id)},
-        )
-        assert sub.status_code == 202, sub.text
-        approval_id = sub.json()["approval_request_id"]
+        _imp, visitor = await _open_support_session(client, factory, maker, tenant, admin_h)
+        assert (await client.get("/members", headers=visitor)).status_code == 200
+        r = await client.post("/members", json=member, headers=visitor)
+        assert r.status_code == 403, r.text
+        assert "view-only" in r.json()["detail"]
+        r = await client.post("/members", json=member, headers=admin_h)
+        assert r.status_code == 201, "positive control: the SACCO itself can"
+    finally:
+        await _cleanup_all(factory)
 
-        # 2. Approve
-        apr = await client.post(
-            f"/platform/approvals/{approval_id}/approve",
-            json={"comment": "ticket verified"},
-            headers={"X-Platform-Actor-ID": str(checker.id)},
-        )
-        assert apr.status_code == 200, apr.text
-        assert apr.json()["status"] == "executed"
-        imp_id = uuid.UUID(apr.json()["execution_result"]["impersonation_id"])
 
-        # 3. Mint
+async def test_access_stops_when_time_is_up(
+    test_engine: AsyncEngine, client: AsyncClient,
+) -> None:
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    await _seed_signing_key(factory)
+    maker, _checker, tenant = await _seed_platform_actors(factory)
+    admin_h = operator_headers((await seed_sacco_admin(factory)).id, tenant.slug)
+    try:
+        _imp, visitor = await _open_support_session(client, factory, maker, tenant, admin_h)
+        assert (await client.get("/members", headers=visitor)).status_code == 200
+        async with factory() as s, s.begin():
+            await s.execute(
+                text(
+                    "UPDATE platform.support_impersonations "
+                    "SET expires_at = now() - interval '1 second'"
+                )
+            )
+        assert (await client.get("/members", headers=visitor)).status_code == 401
+    finally:
+        await _cleanup_all(factory)
+
+
+async def test_sacco_admin_can_end_access_early(
+    test_engine: AsyncEngine, client: AsyncClient,
+) -> None:
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    await _seed_signing_key(factory)
+    maker, _checker, tenant = await _seed_platform_actors(factory)
+    admin_h = operator_headers((await seed_sacco_admin(factory)).id, tenant.slug)
+    try:
+        imp_id, visitor = await _open_support_session(client, factory, maker, tenant, admin_h)
+        listed = await client.get("/support-access", headers=admin_h)
+        assert [x["id"] for x in listed.json()["sessions"]] == [imp_id]
+        r = await client.post(f"/support-access/sessions/{imp_id}/end", headers=admin_h)
+        assert r.status_code == 204, r.text
+        assert (await client.get("/members", headers=visitor)).status_code in (401, 403)
         mint = await client.post(
             f"/platform/impersonations/{imp_id}/mint-tenant-token",
-            headers={"X-Platform-Actor-ID": str(maker.id)},
+            headers=platform_headers(maker.id),
         )
-        assert mint.status_code == 200, mint.text
-        assert mint.json()["access_token"]
-        assert mint.json()["tenant_slug"] == tenant.slug
+        assert mint.status_code == 410
+    finally:
+        await _cleanup_all(factory)
 
-        # 4. Shadow tenant_user exists
-        async with factory() as s:
-            await s.execute(text("SET LOCAL search_path TO tenant_test, platform"))
-            shadow = await s.scalar(
-                select(TenantUser).where(TenantUser.impersonation_id == imp_id)
-            )
-            assert shadow is not None
-            shadow_id = shadow.id
 
-        # 5. Use the shadow identity via stub auth to register a member
-        reg = await client.post(
-            "/members",
+async def test_only_the_sacco_admin_decides(
+    test_engine: AsyncEngine, client: AsyncClient,
+) -> None:
+    from tests.security.conftest import Seeded, _seed_tenant_user
+
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    maker, checker, tenant = await _seed_platform_actors(factory)
+    admin_h = operator_headers((await seed_sacco_admin(factory)).id, tenant.slug)
+    manager = await _seed_tenant_user(
+        test_engine, "tenant_test", seeded=Seeded(), is_admin=False
+    )
+    try:
+        sub = await client.post(
+            "/platform/impersonations",
+            json={"tenant_id": str(tenant.id), "reason": REASON},
+            headers=platform_headers(maker.id),
+        )
+        url = f"/support-access/requests/{sub.json()['id']}"
+        r = await client.post(f"{url}/approve", headers=operator_headers(manager, tenant.slug))
+        assert r.status_code == 403
+        # The old route in: a platform approval request a colleague could sign off.
+        r = await client.post(
+            "/platform/approvals",
             json={
-                "full_name": "Mary Test",
-                "date_of_birth": "1990-01-01",
-                "gender": "female",
+                "operation_type": "platform.start_impersonation",
+                "payload": {
+                    "platform_user_id": str(maker.id),
+                    "tenant_id": str(tenant.id),
+                    "reason": REASON,
+                },
             },
-            headers={
-                "X-Tenant-Slug": tenant.slug,
-                "X-Tenant-Actor-ID": str(shadow_id),
-            },
+            headers=platform_headers(checker.id),
         )
-        assert reg.status_code == 201, reg.text
+        assert r.status_code == 400, r.text
 
-        # 6. Audit row for the registration carries impersonation_id
+        assert (await client.post(f"{url}/reject", headers=admin_h)).status_code == 200
+        r = await client.post(f"{url}/approve", headers=admin_h)
+        assert r.status_code == 409, "a rejected request can't be approved later"
         async with factory() as s:
-            await s.execute(text("SET LOCAL search_path TO tenant_test, platform"))
-            audit_rows = (
-                await s.execute(
-                    select(TenantAuditLog)
-                    .where(TenantAuditLog.table_name == "members")
-                    .order_by(TenantAuditLog.occurred_at.desc())
-                    .limit(1)
-                )
-            ).scalars().all()
-            assert audit_rows, "no audit row for member insert"
-            assert audit_rows[0].impersonation_id == imp_id
-            assert audit_rows[0].actor_type == "tenant_user"
-            assert audit_rows[0].actor_id == shadow_id
-
-        # 7. End
-        end = await client.delete(
-            f"/platform/impersonations/{imp_id}",
-            headers={"X-Platform-Actor-ID": str(maker.id)},
-        )
-        assert end.status_code == 204, end.text
-
-        # 8. Shadow inactive; sessions revoked
-        async with factory() as s:
-            await s.execute(text("SET LOCAL search_path TO tenant_test, platform"))
-            shadow2 = await s.get(TenantUser, shadow_id)
-            assert shadow2 is not None
-            assert shadow2.is_active is False
-            revoked_count = await s.scalar(
-                text(
-                    "SELECT COUNT(*) FROM tenant_sessions "
-                    "WHERE tenant_user_id = :uid AND revoked_at IS NOT NULL"
-                ),
-                {"uid": shadow_id},
-            )
-            assert revoked_count and revoked_count > 0
-
-        # Subsequent stub-auth request as the shadow returns 403 (inactive)
-        reg2 = await client.post(
-            "/members",
-            json={
-                "full_name": "Late Mary",
-                "date_of_birth": "1990-01-01",
-                "gender": "female",
-            },
-            headers={
-                "X-Tenant-Slug": tenant.slug,
-                "X-Tenant-Actor-ID": str(shadow_id),
-            },
-        )
-        assert reg2.status_code == 403, reg2.text
+            assert await s.scalar(text("SELECT count(*) FROM platform.support_impersonations")) == 0
     finally:
         await _cleanup_all(factory)

@@ -10,13 +10,12 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-import app.platform_.impersonations.executors  # noqa: F401 — register executor
 from app.modules.iam.tenant_users.models import TenantUser
-from app.modules.maker_checker.service import ApprovalService
 from app.platform_.impersonations.exceptions import ImpersonationGone
 from app.platform_.impersonations.models import SupportImpersonation
 from app.platform_.impersonations.service import ImpersonationService
 from app.platform_.models import PlatformUser, Tenant
+from tests.platform_.impersonations.helpers import grant_support_access
 
 
 async def _seed_signing_key(factory: async_sessionmaker[AsyncSession]) -> None:
@@ -55,34 +54,10 @@ async def _seed(
     return maker, checker, tenant
 
 
-async def _approve_request(
-    factory: async_sessionmaker[AsyncSession],
-    maker_id: uuid.UUID,
-    checker_id: uuid.UUID,
-    tenant_id: uuid.UUID,
-    reason: str = "Investigating member balance issue reported by ops",
-) -> uuid.UUID:
-    """Create impersonation request and approve it. Returns impersonation_id."""
-    async with factory() as s, s.begin():
-        await s.execute(text("SET LOCAL search_path TO platform"))
-        s.sync_session.info["is_platform"] = True
-        approval = await ImpersonationService(s).request(
-            platform_user_id=maker_id, tenant_id=tenant_id, reason=reason,
-        )
-        approval_id = approval.id
-
-    async with factory() as s, s.begin():
-        await s.execute(text("SET LOCAL search_path TO platform"))
-        s.sync_session.info["is_platform"] = True
-        executed = await ApprovalService(s).approve(
-            request_id=approval_id, actor_user_id=checker_id,
-        )
-        return uuid.UUID(executed.execution_result["impersonation_id"])  # type: ignore[index]
-
-
 async def _cleanup(factory: async_sessionmaker[AsyncSession]) -> None:
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO platform"))
+        await s.execute(text("DELETE FROM platform.support_access_requests"))
         await s.execute(text("DELETE FROM platform.support_impersonations"))
         await s.execute(text("DELETE FROM platform.approval_actions"))
         await s.execute(text("DELETE FROM platform.approval_requests"))
@@ -93,6 +68,7 @@ async def _cleanup(factory: async_sessionmaker[AsyncSession]) -> None:
         await s.execute(text("DELETE FROM platform.jwt_signing_keys"))
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO tenant_test, platform"))
+        await s.execute(text("DELETE FROM notification_events"))
         await s.execute(text("DELETE FROM tenant_sessions"))
         await s.execute(text("DELETE FROM tenant_users"))
         await s.execute(text("DELETE FROM audit_log"))
@@ -104,7 +80,7 @@ async def test_mint_creates_shadow_user_first_call(
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     await _seed_signing_key(factory)
     maker, checker, tenant = await _seed(factory)
-    imp_id = await _approve_request(factory, maker.id, checker.id, tenant.id)
+    imp_id = await grant_support_access(factory, maker.id, tenant.id)
     try:
         async with factory() as s, s.begin():
             await s.execute(text("SET LOCAL search_path TO platform"))
@@ -146,7 +122,7 @@ async def test_mint_reuses_shadow_user_on_subsequent_calls(
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     await _seed_signing_key(factory)
     maker, checker, tenant = await _seed(factory)
-    imp_id = await _approve_request(factory, maker.id, checker.id, tenant.id)
+    imp_id = await grant_support_access(factory, maker.id, tenant.id)
     try:
         async with factory() as s, s.begin():
             await s.execute(text("SET LOCAL search_path TO platform"))
@@ -182,7 +158,7 @@ async def test_mint_rejects_when_ended(test_engine: AsyncEngine) -> None:
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     await _seed_signing_key(factory)
     maker, checker, tenant = await _seed(factory)
-    imp_id = await _approve_request(factory, maker.id, checker.id, tenant.id)
+    imp_id = await grant_support_access(factory, maker.id, tenant.id)
     # Force-end the impersonation
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO platform"))
@@ -204,7 +180,7 @@ async def test_mint_rejects_when_expired(test_engine: AsyncEngine) -> None:
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     await _seed_signing_key(factory)
     maker, checker, tenant = await _seed(factory)
-    imp_id = await _approve_request(factory, maker.id, checker.id, tenant.id)
+    imp_id = await grant_support_access(factory, maker.id, tenant.id)
     # Force-expire by setting expires_at in the past
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO platform"))
@@ -224,5 +200,27 @@ async def test_mint_rejects_when_expired(test_engine: AsyncEngine) -> None:
                 await ImpersonationService(s).mint_tenant_token(
                     impersonation_id=imp_id, user_agent="x", ip_address="x",
                 )
+    finally:
+        await _cleanup(factory)
+
+
+async def test_minted_session_cannot_outlive_the_support_access(
+    test_engine: AsyncEngine,
+) -> None:
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    await _seed_signing_key(factory)
+    maker, _checker, tenant = await _seed(factory)
+    imp_id = await grant_support_access(factory, maker.id, tenant.id)
+    try:
+        async with factory() as s, s.begin():
+            await s.execute(text("SET LOCAL search_path TO platform"))
+            s.sync_session.info["is_platform"] = True
+            minted = await ImpersonationService(s).mint_tenant_token(
+                impersonation_id=imp_id, user_agent="x", ip_address="x",
+            )
+        async with factory() as s:
+            await s.execute(text("SET LOCAL search_path TO tenant_test, platform"))
+            session_expiry = await s.scalar(text("SELECT expires_at FROM tenant_sessions"))
+        assert session_expiry <= minted.impersonation_expires_at
     finally:
         await _cleanup(factory)

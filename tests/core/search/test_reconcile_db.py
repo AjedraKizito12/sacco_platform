@@ -6,6 +6,7 @@ unreachable or the test DB lacks the platform tables.
 """
 from __future__ import annotations
 
+import os
 import uuid
 
 import pytest
@@ -18,7 +19,7 @@ from app.core.search.reconcile import _reconcile_entity
 from app.core.search.registry import SEARCH_ENTITIES
 from app.core.search.service import SearchService
 
-TEST_DB = "postgresql+asyncpg://sacco:sacco@localhost:5433/sacco_test"
+TEST_DB = os.environ["DATABASE_URL"]
 _TENANT_ENTITY = next(e for e in SEARCH_ENTITIES if e.entity_type == "tenant")
 
 

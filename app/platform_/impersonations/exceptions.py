@@ -15,3 +15,11 @@ class ImpersonationNotActive(Exception):
 
     Mapped to HTTP 409 by the API layer.
     """
+
+
+class SupportRequestNotFound(Exception):
+    """No such request or access for this SACCO (404)."""
+
+
+class SupportRequestClosed(Exception):
+    """The request was already decided, withdrawn or has lapsed (409)."""

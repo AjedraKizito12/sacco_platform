@@ -40,3 +40,40 @@ class ImpersonationOut(BaseModel):
     revoked_by: uuid.UUID | None
 
     model_config = {"from_attributes": True}
+
+
+class SupportAccessRequestOut(BaseModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    reason: str
+    status: str
+    requested_at: datetime
+    expires_at: datetime
+    decided_at: datetime | None
+    impersonation_id: uuid.UUID | None
+
+    model_config = {"from_attributes": True}
+
+
+class SaccoSupportRequestOut(BaseModel):
+    id: uuid.UUID
+    requested_by_name: str
+    requested_by_email: str
+    reason: str
+    requested_at: datetime
+    expires_at: datetime
+
+
+class SaccoSupportSessionOut(BaseModel):
+    id: uuid.UUID
+    visitor_name: str
+    visitor_email: str
+    reason: str
+    started_at: datetime
+    expires_at: datetime
+
+
+class SaccoSupportAccessOut(BaseModel):
+    access_minutes: int
+    requests: list[SaccoSupportRequestOut]
+    sessions: list[SaccoSupportSessionOut]

@@ -22,10 +22,16 @@ def _serialize(val: Any) -> Any:
     return val
 
 
+# Credentials never belong in a log people can read. A password change still
+# gets its row (and its own password_reset_confirmed event), without the hash.
+_NEVER_LOGGED = frozenset({"hashed_password"})
+
+
 def _snapshot(mapper: Any, target: Any) -> dict[str, Any]:
     return {
         attr.key: _serialize(getattr(target, attr.key, None))
         for attr in mapper.column_attrs
+        if attr.key not in _NEVER_LOGGED
     }
 
 
@@ -33,6 +39,8 @@ def _before_snapshot(mapper: Any, target: Any) -> dict[str, Any]:
     """Return pre-flush values for all columns (for update events)."""
     result: dict[str, Any] = {}
     for attr in mapper.column_attrs:
+        if attr.key in _NEVER_LOGGED:
+            continue
         hist = attributes.get_history(target, attr.key)
         old_val = hist.deleted[0] if hist.deleted else getattr(target, attr.key, None)
         result[attr.key] = _serialize(old_val)

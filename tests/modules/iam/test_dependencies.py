@@ -153,6 +153,7 @@ def _make_mock_tenant_user(*, active: bool = True) -> MagicMock:
     user.id = uuid.uuid4()
     user.email = "member@sacco.org"
     user.is_active = active
+    user.impersonation_id = None
     return user
 
 
@@ -283,6 +284,53 @@ async def test_tenant_jwt_dep_returns_user_for_valid_token(rsa_keypair):
         )
 
     assert result is mock_user
+
+
+@pytest.mark.parametrize(
+    ("live", "method", "expected"),
+    [(True, "GET", None), (True, "POST", 403), (None, "GET", 401)],
+)
+@pytest.mark.anyio
+async def test_tenant_jwt_dep_holds_support_visitors_to_live_view_only_access(
+    rsa_keypair, live, method, expected
+):
+    from fastapi import HTTPException
+
+    private_pem, public_pem = rsa_keypair
+    slug = "test-sacco"
+    token = _make_tenant_token(private_pem, uuid.uuid4(), uuid.uuid4(), slug)
+    visitor = _make_mock_tenant_user()
+    visitor.impersonation_id = uuid.uuid4()
+    tenant_db = AsyncMock()
+    tenant_db.execute.return_value = MagicMock(scalar_one_or_none=lambda: visitor)
+    tenant_db.scalar.return_value = live  # is the support access still live?
+    request = _mock_request(slug)
+    request.method = method
+
+    async def call() -> object:
+        return await get_current_tenant_user_jwt(
+            credentials=_credentials(token),
+            tenant_db=tenant_db,
+            platform_db=AsyncMock(),
+            request=request,
+        )
+
+    with (
+        patch(
+            "app.modules.iam.dependencies.KeyService",
+            return_value=_make_mock_key_service(public_pem, "tenant"),
+        ),
+        patch("app.modules.iam.dependencies.SessionService") as session_service,
+    ):
+        session_service.return_value.get_by_session_id = AsyncMock(
+            return_value=_make_mock_session_row()
+        )
+        if expected is None:
+            assert await call() is visitor
+        else:
+            with pytest.raises(HTTPException) as exc_info:
+                await call()
+            assert exc_info.value.status_code == expected
 
 
 @pytest.mark.anyio

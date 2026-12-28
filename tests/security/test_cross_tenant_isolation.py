@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -574,5 +574,51 @@ async def test_impersonation_shadow_tenant_user_invisible_in_listing(
                     method, path, headers={**hdr, "Idempotency-Key": uuid.uuid4().hex}, json=body
                 )
                 assert r.status_code == 404, f"{method} {path} on a shadow → {r.status_code}"
+    finally:
+        await seeded.cleanup(test_engine)
+
+
+# ── Support access: a SACCO admin decides only about their own SACCO ─────────
+
+
+async def test_sacco_admin_cannot_see_or_decide_another_saccos_support_request(
+    test_engine: AsyncEngine,
+) -> None:
+    from app.platform_.impersonations.models import SupportAccessRequest
+
+    seeded = Seeded()
+    try:
+        own = await _ensure_test_tenant(test_engine, seeded=seeded)
+        other = await _seed_tenant(test_engine, seeded=seeded)
+        visitor = await _seed_platform_user(test_engine, role="support", seeded=seeded)
+        admin = await _seed_tenant_user(test_engine, TEST_TENANT_SCHEMA, seeded=seeded)
+        now = datetime.now(UTC)
+        ids = {}
+        async with _tenant_session(test_engine, TEST_TENANT_SCHEMA) as s:
+            for name, tenant in (("own", own), ("other", other)):
+                row = SupportAccessRequest(
+                    tenant_id=tenant.id,
+                    platform_user_id=visitor,
+                    reason="Isolation suite request",
+                    status="pending",
+                    requested_at=now,
+                    expires_at=now + timedelta(hours=1),
+                )
+                s.add(row)
+                await s.flush()
+                ids[name] = seeded.track(row)
+        async with (
+            tenant_db_override(test_engine, TEST_TENANT_SCHEMA),
+            platform_db_override(test_engine),
+            _client() as c,
+        ):
+            hdr = operator_headers(admin)
+            listed = {r["id"] for r in (await c.get("/support-access", headers=hdr)).json()["requests"]}
+            assert listed == {str(ids["own"])}
+            for verb in ("approve", "reject"):
+                r = await c.post(f"/support-access/requests/{ids['other']}/{verb}", headers=hdr)
+                assert r.status_code == 404, f"{verb}: {r.text}"
+            r = await c.post(f"/support-access/requests/{ids['own']}/reject", headers=hdr)
+            assert r.status_code == 200, f"positive control: {r.text}"
     finally:
         await seeded.cleanup(test_engine)

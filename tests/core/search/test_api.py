@@ -6,6 +6,7 @@ offline. Proves the operator-search schema-isolation guarantee end to end.
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
 from collections.abc import AsyncGenerator
 from types import SimpleNamespace
@@ -27,7 +28,7 @@ from app.main import app
 from app.modules.iam.dependencies import get_current_tenant_user
 from app.platform_.auth import get_current_platform_user
 
-TEST_DB = "postgresql+asyncpg://sacco:sacco@localhost:5433/sacco_test"
+TEST_DB = os.environ["DATABASE_URL"]
 
 ALPHA = "tenant_alpha"
 BETA = "tenant_beta"

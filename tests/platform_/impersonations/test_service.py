@@ -11,19 +11,20 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.modules.maker_checker.registry import approval_registry
 from app.platform_.impersonations.models import SupportImpersonation
 from app.platform_.impersonations.service import ImpersonationService
 from app.platform_.models import PlatformUser, Tenant
+from tests.platform_.impersonations.helpers import REASON, seed_sacco_admin
 
 
-async def _seed(factory: async_sessionmaker[AsyncSession]) -> tuple[PlatformUser, Tenant]:
+async def _seed(
+    factory: async_sessionmaker[AsyncSession], schema: str = "tenant_test"
+) -> tuple[PlatformUser, Tenant]:
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO platform"))
         u = PlatformUser(
@@ -36,7 +37,7 @@ async def _seed(factory: async_sessionmaker[AsyncSession]) -> tuple[PlatformUser
         )
         t = Tenant(
             slug=f"t-{uuid.uuid4().hex[:6]}",
-            schema_name=f"tenant_t_{uuid.uuid4().hex[:6]}",
+            schema_name=schema,
             name="T",
             is_active=True,
             created_at=datetime.now(UTC),
@@ -49,6 +50,7 @@ async def _seed(factory: async_sessionmaker[AsyncSession]) -> tuple[PlatformUser
 async def _cleanup(factory: async_sessionmaker[AsyncSession]) -> None:
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO platform"))
+        await s.execute(text("DELETE FROM platform.support_access_requests"))
         await s.execute(text("DELETE FROM platform.support_impersonations"))
         await s.execute(text("DELETE FROM platform.approval_actions"))
         await s.execute(text("DELETE FROM platform.approval_requests"))
@@ -56,33 +58,57 @@ async def _cleanup(factory: async_sessionmaker[AsyncSession]) -> None:
         await s.execute(text("DELETE FROM platform.tenants"))
         await s.execute(text("DELETE FROM platform.platform_users"))
         await s.execute(text("DELETE FROM platform.audit_log"))
+    async with factory() as s, s.begin():
+        await s.execute(text("SET LOCAL search_path TO tenant_test, platform"))
+        await s.execute(text("DELETE FROM notification_events"))
+        await s.execute(text("DELETE FROM tenant_sessions"))
+        await s.execute(text("DELETE FROM tenant_users"))
+        await s.execute(text("DELETE FROM audit_log"))
 
 
-# Register a no-op stub for the executor — the real one lands in Task 6;
-# the service tests do not exercise the executor.
-approval_registry.setdefault(
-    "platform.start_impersonation",
-    AsyncMock(return_value={"impersonation_id": str(uuid.uuid4())}),
-)
-
-
-async def test_request_submits_approval(test_engine: AsyncEngine) -> None:
+async def test_request_waits_for_the_sacco(test_engine: AsyncEngine) -> None:
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     user, tenant = await _seed(factory)
+    admin = await seed_sacco_admin(factory)
     try:
         async with factory() as s, s.begin():
             await s.execute(text("SET LOCAL search_path TO platform"))
             s.sync_session.info["is_platform"] = True
-            approval = await ImpersonationService(s).request(
-                platform_user_id=user.id,
-                tenant_id=tenant.id,
-                reason="Investigating reported balance discrepancy in tenant",
+            request = await ImpersonationService(s).request(
+                platform_user_id=user.id, tenant_id=tenant.id, reason=REASON
             )
-            assert approval.operation_type == "platform.start_impersonation"
-            assert approval.payload["platform_user_id"] == str(user.id)
-            assert approval.payload["tenant_id"] == str(tenant.id)
-            assert approval.payload["reason"].startswith("Investigating")
-            assert approval.status == "pending"
+            assert request.status == "pending"
+            assert request.impersonation_id is None
+        async with factory() as s:
+            await s.execute(text("SET LOCAL search_path TO tenant_test, platform"))
+            told = await s.scalar(
+                text(
+                    "SELECT count(*) FROM notification_events WHERE recipient_user_id = :u "
+                    "AND event_code = 'support_access_requested'"
+                ),
+                {"u": admin.id},
+            )
+            assert told == 1
+    finally:
+        await _cleanup(factory)
+
+
+async def test_second_request_while_one_is_open_is_refused(test_engine: AsyncEngine) -> None:
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    user, tenant = await _seed(factory)
+    try:
+        for expected_error in (False, True):
+            async with factory() as s:
+                await s.execute(text("SET LOCAL search_path TO platform"))
+                s.sync_session.info["is_platform"] = True
+                svc = ImpersonationService(s)
+                call = svc.request(platform_user_id=user.id, tenant_id=tenant.id, reason=REASON)
+                if expected_error:
+                    with pytest.raises(ValueError, match="already waiting"):
+                        await call
+                else:
+                    await call
+                    await s.commit()
     finally:
         await _cleanup(factory)
 
@@ -159,7 +185,7 @@ async def test_revoke_marks_revoked_by_different_user(
 ) -> None:
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     maker, tenant = await _seed(factory)
-    other, _ = await _seed(factory)
+    other, _ = await _seed(factory, f"tenant_t_{uuid.uuid4().hex[:6]}")
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO platform"))
         imp = SupportImpersonation(
@@ -231,7 +257,7 @@ async def test_get_active_for_user_filters_correctly(
 ) -> None:
     factory = async_sessionmaker(test_engine, expire_on_commit=False)
     user_a, tenant = await _seed(factory)
-    user_b, _ = await _seed(factory)
+    user_b, _ = await _seed(factory, f"tenant_t_{uuid.uuid4().hex[:6]}")
     now = datetime.now(UTC)
     async with factory() as s, s.begin():
         await s.execute(text("SET LOCAL search_path TO platform"))

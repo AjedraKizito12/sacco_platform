@@ -90,7 +90,11 @@ async def list_tenant_audit(
         page=page,
         page_size=page_size,
     )
-    return _page(rows, total, page, page_size)
+    result = _page(rows, total, page, page_size)
+    # The SACCO's members are the SACCO's business; its own staff see the
+    # full rows through /audit-log.
+    result.items = [entry.for_platform() for entry in result.items]
+    return result
 
 
 @tenant_router.get("/audit-log", response_model=AuditLogPage)

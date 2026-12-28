@@ -38,6 +38,7 @@ from app.core.observability import bind_actor_context
 from app.modules.iam.keys.service import KeyService
 from app.modules.iam.sessions.models import MemberSession, PlatformSession, TenantSession
 from app.modules.iam.sessions.service import SessionService
+from app.modules.iam.support_access import require_live_view_only_access
 from app.modules.iam.tenant_users.models import TenantUser
 from app.modules.iam.tokens.service import decode_token, get_unverified_kid
 from app.modules.members.models import Member
@@ -113,6 +114,7 @@ async def get_current_platform_user_jwt(
 async def get_current_tenant_user_stub(
     x_tenant_actor_id: Annotated[str, Header(alias="X-Tenant-Actor-ID")],
     session: Annotated[AsyncSession, Depends(get_tenant_session)],
+    request: Request,
 ) -> TenantUser:
     """Stub: validates X-Tenant-Actor-ID against tenant_users. NOT production auth.
 
@@ -141,6 +143,8 @@ async def get_current_tenant_user_stub(
         raise HTTPException(status_code=401, detail="Tenant actor not found")
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Tenant actor is inactive")
+    if user.impersonation_id is not None:
+        await require_live_view_only_access(session, user.impersonation_id, request.method)
 
     bind_kwargs: dict[str, str] = {
         "actor_type": "tenant_user",
@@ -215,6 +219,9 @@ async def get_current_tenant_user_jwt(
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="User not found or inactive")
+
+    if user.impersonation_id is not None:
+        await require_live_view_only_access(tenant_db, user.impersonation_id, request.method)
 
     bind_kwargs: dict[str, str] = {
         "actor_type": "tenant_user",
