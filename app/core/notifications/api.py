@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.db import get_platform_session, get_tenant_session
 from app.core.notifications.catalog import BY_CODE, CHANNELS
 from app.core.notifications.models import (
@@ -25,8 +26,10 @@ from app.core.notifications.models import (
     TenantNotificationEvent,
     TenantNotificationPreference,
 )
+from app.core.notifications.providers import get_email_provider, get_sms_provider
 from app.core.notifications.renderer import render
 from app.core.notifications.schemas import (
+    NotificationDeliveryStatusOut,
     NotificationEventAdminOut,
     NotificationFeedItemOut,
     NotificationPreferenceIn,
@@ -159,6 +162,8 @@ async def _put_preferences(
         if pref.channel not in CHANNELS:
             raise HTTPException(status_code=422, detail=f"Unknown channel '{pref.channel}'")
     for pref in body:
+        # Clients PUT the whole matrix, so correct a required channel, don't 422.
+        enabled = pref.enabled or pref.channel in BY_CODE[pref.event_code].required_channels
         existing = await session.scalar(
             select(model).where(
                 model.recipient_kind == kind,
@@ -174,11 +179,11 @@ async def _put_preferences(
                     user_id=user_id,
                     event_code=pref.event_code,
                     channel=pref.channel,
-                    enabled=pref.enabled,
+                    enabled=enabled,
                 )
             )
         else:
-            existing.enabled = pref.enabled
+            existing.enabled = enabled
     await session.flush()
     return await _get_preferences(session, model, kind, user_id)
 
@@ -319,6 +324,22 @@ async def member_put_preferences(
 
 
 # ── Platform admin ───────────────────────────────────────────────────────────
+
+
+@platform_admin_router.get("/delivery-status", response_model=NotificationDeliveryStatusOut)
+async def delivery_status(_user: CurrentSupport) -> NotificationDeliveryStatusOut:
+    """What the configuration lets out of the system. No addresses or secrets.
+
+    This is configuration, not health: failed sends show on the events list.
+    """
+    settings = get_settings()
+    email = get_email_provider().delivers
+    return NotificationDeliveryStatusOut(
+        email_delivers=email,
+        email_event_codes=settings.notify_email_event_codes if email else [],
+        email_start_at=settings.notify_email_start_at if email else None,
+        sms_delivers=get_sms_provider().delivers,
+    )
 
 
 @platform_admin_router.get("/templates", response_model=list[NotificationTemplateOut])

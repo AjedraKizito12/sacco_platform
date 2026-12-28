@@ -32,6 +32,13 @@ class NotificationPreferenceOut(BaseModel):
     enabled: bool
 
 
+class NotificationDeliveryStatusOut(BaseModel):
+    email_delivers: bool
+    email_event_codes: list[str]
+    email_start_at: datetime | None
+    sms_delivers: bool
+
+
 class NotificationTemplateIn(BaseModel):
     code: str
     channel: str

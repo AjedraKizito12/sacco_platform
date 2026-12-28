@@ -39,8 +39,11 @@ export function NotificationPreferencesForm({
     ),
   );
 
-  const isEnabled = (code: string, channel: string) =>
-    prefs[prefKey(code, channel)] ?? true;
+  const isRequired = (code: string, channel: NotificationChannel) =>
+    rows.find((row) => row.code === code)?.required?.includes(channel) ?? false;
+
+  const isEnabled = (code: string, channel: NotificationChannel) =>
+    isRequired(code, channel) || (prefs[prefKey(code, channel)] ?? true);
 
   const mutation = useTypedMutation<
     unknown,
@@ -99,6 +102,7 @@ export function NotificationPreferencesForm({
                   <Checkbox
                     aria-label={`${row.label} via ${CHANNEL_LABELS[channel]}`}
                     checked={isEnabled(row.code, channel)}
+                    disabled={isRequired(row.code, channel)}
                     onCheckedChange={(checked) =>
                       setPrefs((prev) => ({
                         ...prev,
@@ -107,6 +111,7 @@ export function NotificationPreferencesForm({
                     }
                   />
                   {CHANNEL_LABELS[channel]}
+                  {isRequired(row.code, channel) && " (required)"}
                 </label>
               ))}
             </span>

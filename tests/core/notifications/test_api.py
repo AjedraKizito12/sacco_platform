@@ -13,12 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
+from app.core.config import get_settings
 from app.core.db import get_platform_session, get_tenant_session
 from app.core.notifications.seed_templates import seed_default_templates
 from app.core.notifications.service import NotificationService
 from app.main import app, lifespan
 from app.modules.members.models import Member
 from app.platform_.models import PlatformUser
+from tests.core.notifications.test_smtp_email import SMTP_ENV
 
 SCHEMA = "tenant_test"
 HEADERS = {"X-Tenant-Slug": "test-tenant"}
@@ -270,6 +272,41 @@ async def test_preferences_roundtrip(client: AsyncClient) -> None:
         headers=HEADERS,
     )
     assert bad.status_code == 422
+
+
+async def test_password_reset_email_cannot_be_switched_off(client: AsyncClient) -> None:
+    put = await client.put(
+        "/notifications/me/preferences",
+        json=[
+            {"event_code": "password_reset", "channel": "email", "enabled": False},
+            {"event_code": "password_reset", "channel": "in_app", "enabled": False},
+        ],
+        headers=HEADERS,
+    )
+    assert put.status_code == 200, put.text
+    assert {p["channel"]: p["enabled"] for p in put.json()} == {"email": True, "in_app": False}
+
+
+async def test_delivery_status_follows_the_configuration(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "/platform/notifications/delivery-status"
+    off = await client.get(url)
+    assert off.status_code == 200, off.text
+    assert off.json() == {
+        "email_delivers": False, "email_event_codes": [],
+        "email_start_at": None, "sms_delivers": False,
+    }
+    with monkeypatch.context() as m:
+        for key, value in SMTP_ENV.items():
+            m.setenv(key, value)
+        get_settings.cache_clear()
+        on = await client.get(url)
+    get_settings.cache_clear()
+    assert on.json()["email_delivers"] is True
+    assert "password_reset" in on.json()["email_event_codes"]
+    assert on.json()["email_start_at"] == "2020-01-01T00:00:00Z"
+    assert SMTP_ENV["SMTP_PASSWORD"] not in on.text
 
 
 # ── Platform admin ────────────────────────────────────────────────────────────

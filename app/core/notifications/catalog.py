@@ -19,10 +19,13 @@ class NotificationEventSpec:
     code: str
     default_channels: tuple[str, ...]
     recipient_kinds: tuple[str, ...]
+    # Channels a recipient can't switch off: without the reset email they would
+    # be locked out with no explanation.
+    required_channels: tuple[str, ...] = ()
 
 
 NOTIFICATION_CATALOG: tuple[NotificationEventSpec, ...] = (
-    NotificationEventSpec("password_reset", _EMAIL_IN_APP, _ALL),
+    NotificationEventSpec("password_reset", _EMAIL_IN_APP, _ALL, required_channels=("email",)),
     NotificationEventSpec("maker_checker_pending", _EMAIL_IN_APP, _STAFF),
     NotificationEventSpec("maker_checker_approved", _EMAIL_IN_APP, _STAFF),
     NotificationEventSpec("maker_checker_rejected", _EMAIL_IN_APP, _STAFF),

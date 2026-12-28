@@ -4,6 +4,7 @@ import {
   requirePlatformPermission,
 } from "@/auth/server-page-context";
 import { NotificationsProviderBanner } from "@/components/NotificationsProviderBanner";
+import { loadDeliveryStatus } from "@/lib/notification-delivery-status";
 import { EventsTable } from "./_components/EventsTable";
 
 export const metadata = { title: "Notification events" };
@@ -16,6 +17,7 @@ export default async function NotificationEventsPage({
   const sp = await searchParams;
   const { user, resources } = await getPlatformPageContext();
   requirePlatformPermission(user, "settings.read");
+  const deliveryStatus = await loadDeliveryStatus(resources);
 
   const one = (k: string): string | undefined =>
     typeof sp[k] === "string" ? (sp[k] as string) : undefined;
@@ -47,7 +49,7 @@ export default async function NotificationEventsPage({
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-[var(--text-h3)] font-semibold">Notification events</h1>
-      <NotificationsProviderBanner />
+      <NotificationsProviderBanner status={deliveryStatus} />
       <EventsTable rows={rows} totalRows={totalRows} />
     </div>
   );

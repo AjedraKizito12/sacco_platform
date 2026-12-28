@@ -22,6 +22,8 @@ export function notifications(api: FetchClient) {
       api.PUT(`${SELF_PREFIX[audience]}/preferences` as never, {
         body,
       } as never),
+    deliveryStatus: () =>
+      api.GET("/platform/notifications/delivery-status" as never),
     listTemplates: () => api.GET("/platform/notifications/templates" as never),
     createTemplate: (body: Record<string, unknown>) =>
       api.POST("/platform/notifications/templates" as never, {

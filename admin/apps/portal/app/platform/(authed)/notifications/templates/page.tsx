@@ -4,6 +4,7 @@ import {
   requirePlatformPermission,
 } from "@/auth/server-page-context";
 import { NotificationsProviderBanner } from "@/components/NotificationsProviderBanner";
+import { loadDeliveryStatus } from "@/lib/notification-delivery-status";
 import { TemplatesTable } from "./_components/TemplatesTable";
 
 export const metadata = { title: "Notification templates" };
@@ -11,6 +12,7 @@ export const metadata = { title: "Notification templates" };
 export default async function NotificationTemplatesPage() {
   const { user, resources } = await getPlatformPageContext();
   requirePlatformPermission(user, "settings.read");
+  const deliveryStatus = await loadDeliveryStatus(resources);
 
   // listTemplates is typed Promise<never> (as-never paths); cast to the
   // real { data, error } shape.
@@ -29,7 +31,7 @@ export default async function NotificationTemplatesPage() {
       <h1 className="text-[var(--text-h3)] font-semibold">
         Notification templates
       </h1>
-      <NotificationsProviderBanner />
+      <NotificationsProviderBanner status={deliveryStatus} />
       <TemplatesTable rows={data} />
     </div>
   );

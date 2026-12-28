@@ -536,7 +536,8 @@ X. Long forms (loan applications, member onboarding) wire
   flips event `status` (the admin resend endpoint re-queues; it never marks sent);
   the self API touches only `read_at` and preferences.
 - Preferences default to enabled (absence of a row = enabled) and are enforced at
-  dispatch, never at publish. Retries cap at 3 attempts per channel; a channel
+  dispatch, never at publish. Exception: a catalog row's `required_channels`
+  (password_reset email) can't be switched off; stored opt-outs are ignored. Retries cap at 3 attempts per channel; a channel
   with a `sent` delivery is never re-sent.
 - Self API paths per audience: `/platform/notifications/me*`, `/notifications/me*`,
   `/member/notifications/me*`. Cross-recipient access → 404.
@@ -561,9 +562,9 @@ X. Long forms (loan applications, member onboarding) wire
   Admin template/event screens live at `/platform/notifications/templates` and
   `/platform/notifications/events` (settings.read to view; the API enforces
   admin for writes). Resend is a direct admin action via plain `ConfirmDialog`
-  — no maker-checker. The banner copy "Notifications: provider=null — real
-  delivery disabled" (`NotificationsProviderBanner`) is fixed until a real
-  provider ships and renders on the platform templates/events/settings pages.
+  — no maker-checker. `NotificationsProviderBanner` on the platform
+  templates/events/settings pages shows what the API is configured to deliver,
+  from `GET /platform/notifications/delivery-status` (support+, no secrets).
   Template edit sends a diff-based PATCH (only changed fields). Phase 3 is
   complete.
 

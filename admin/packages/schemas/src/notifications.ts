@@ -11,6 +11,8 @@ export interface NotificationCatalogRow {
   label: string;
   audiences: NotificationAudience[];
   channels: NotificationChannel[];
+  /** Channels the recipient cannot switch off (backend required_channels). */
+  required?: NotificationChannel[];
 }
 
 const STAFF: NotificationAudience[] = ["platform", "tenant"];
@@ -20,7 +22,7 @@ const TENANT: NotificationAudience[] = ["tenant"];
 const BOTH: NotificationChannel[] = ["email", "in_app"];
 
 export const PORTAL_NOTIFICATION_CATALOG: readonly NotificationCatalogRow[] = [
-  { code: "password_reset", label: "Password reset requested", audiences: ALL, channels: BOTH },
+  { code: "password_reset", label: "Password reset requested", audiences: ALL, channels: BOTH, required: ["email"] },
   { code: "maker_checker_pending", label: "Approval requests awaiting review", audiences: STAFF, channels: BOTH },
   { code: "maker_checker_approved", label: "Your requests approved", audiences: STAFF, channels: BOTH },
   { code: "maker_checker_rejected", label: "Your requests rejected", audiences: STAFF, channels: BOTH },
@@ -68,6 +70,13 @@ export interface NotificationPreferenceOut {
   event_code: string;
   channel: string;
   enabled: boolean;
+}
+
+export interface NotificationDeliveryStatusOut {
+  email_delivers: boolean;
+  email_event_codes: string[];
+  email_start_at: string | null;
+  sms_delivers: boolean;
 }
 
 export interface NotificationTemplateOut {

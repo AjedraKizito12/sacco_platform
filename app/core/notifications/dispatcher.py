@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.notifications.catalog import BY_CODE
 from app.core.notifications.models import (
     NotificationTemplate,
     PlatformNotificationDelivery,
@@ -54,6 +55,9 @@ async def dispatch_event(session: AsyncSession, event: Any) -> str:
             )
         ).scalars()
     }
+    spec = BY_CODE.get(event.event_code)
+    if spec is not None:
+        disabled -= set(spec.required_channels)
     resolved = [
         c
         for c in event.channels

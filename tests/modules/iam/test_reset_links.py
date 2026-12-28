@@ -20,7 +20,7 @@ from structlog.testing import capture_logs
 from app.core.config import Settings, get_settings
 from app.core.notifications import dispatcher, send_time
 from app.core.notifications.beat import _dispatch_for_schema
-from app.core.notifications.models import TenantNotificationEvent
+from app.core.notifications.models import TenantNotificationEvent, TenantNotificationPreference
 from app.core.notifications.seed_templates import seed_default_templates
 from app.core.notifications.service import NotificationService
 from app.modules.iam import reset_tokens
@@ -53,6 +53,7 @@ async def _data(test_engine: AsyncEngine):  # noqa: ANN201
         for statement in (
             "DELETE FROM tenant_test.notification_deliveries",
             "DELETE FROM tenant_test.notification_events",
+            "DELETE FROM tenant_test.notification_preferences",
             "DELETE FROM platform.notification_deliveries",
             "DELETE FROM platform.notification_events",
             "DELETE FROM audit_log WHERE table_name IN ('tenant_users', 'members')",
@@ -329,6 +330,23 @@ async def test_impersonation_shadow_never_gets_a_link(
     await redis_client.set(f"iam:pwreset:{jti}", "1", ex=60)
     with pytest.raises(HTTPException):
         await _confirm(test_engine, "tenant_user", token, redis_client)
+
+
+async def test_link_is_sent_even_if_the_email_was_switched_off(
+    test_engine: AsyncEngine, smtp, redis_client  # noqa: ANN001, F811
+) -> None:
+    """Covers preference rows saved before the channel became required."""
+    user_id, email = await _account(test_engine, "member")
+    async with async_sessionmaker(test_engine)() as s:
+        await _path(s)
+        s.add(TenantNotificationPreference(
+            recipient_kind="member", user_id=user_id,
+            event_code="password_reset", channel="email", enabled=False,
+        ))
+        await s.commit()
+    await _request(test_engine, "member", email, redis_client)
+    await _dispatch(test_engine, "member")
+    assert len(_links(smtp)) == 1
 
 
 async def test_missing_builder_fails_closed(

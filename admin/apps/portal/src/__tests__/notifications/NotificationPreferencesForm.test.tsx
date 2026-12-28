@@ -58,6 +58,34 @@ describe("NotificationPreferencesForm", () => {
     ).toBeChecked();
   });
 
+  it("locks the password reset email on, even over a stored opt-out", async () => {
+    const user = userEvent.setup();
+    render(
+      <NotificationPreferencesForm
+        audience="member"
+        initial={[
+          { event_code: "password_reset", channel: "email", enabled: false },
+        ]}
+      />,
+      { wrapper },
+    );
+    const box = screen.getByRole("checkbox", {
+      name: "Password reset requested via Email",
+    });
+    expect(box).toBeChecked();
+    expect(box).toBeDisabled();
+    expect(
+      screen.getByRole("checkbox", { name: "Password reset requested via In-app" }),
+    ).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Save preferences" }));
+    await waitFor(() => expect(putPreferences).toHaveBeenCalled());
+    expect(putPreferences.mock.calls[0]?.[1]).toContainEqual({
+      event_code: "password_reset",
+      channel: "email",
+      enabled: true,
+    });
+  });
+
   it("PUTs the full rendered matrix with the toggled row disabled", async () => {
     const user = userEvent.setup();
     render(<NotificationPreferencesForm audience="member" initial={[]} />, {
