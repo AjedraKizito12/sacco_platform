@@ -17,8 +17,14 @@ RUN pip install --no-cache-dir --prefix=/install .
 # ── Stage 2: runtime ──────────────────────────────────────────────────────────
 FROM python:3.11.12-slim AS runtime
 
+# Pango/HarfBuzz are WeasyPrint's native libraries; the slim image has no fonts,
+# so Liberation (metric-compatible with Arial) is installed for PDF text.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
+    libpango-1.0-0 \
+    libpangoft2-1.0-0 \
+    libharfbuzz-subset0 \
+    fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /install /usr/local
