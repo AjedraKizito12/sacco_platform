@@ -254,3 +254,29 @@ def test_app_role_can_execute_functions_closed_to_public(env: Env) -> None:
             assert cur.fetchone() == (2,)
     finally:
         app.close()
+
+
+def test_tenant_migration_022_is_noop_without_app_role() -> None:
+    """A fresh tenant upgrades through 022 on a cluster with no sacco_app role
+    (the test cluster), exactly the path provisioning takes."""
+    from app.core.db_roles import APP_ROLE
+    from app.platform_.provisioning.migrations import run_tenant_migrations
+
+    schema = f"tenant_mig22_{uuid.uuid4().hex[:6]}"
+    conn = psycopg2.connect(_url())
+    conn.autocommit = True
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (APP_ROLE,))
+            assert cur.fetchone() is None
+            cur.execute(f"CREATE SCHEMA {schema}")
+        try:
+            run_tenant_migrations(schema)
+            with conn.cursor() as cur:
+                cur.execute(f"SELECT version_num FROM {schema}.alembic_version")  # noqa: S608
+                assert cur.fetchone() == ("022",)
+        finally:
+            with conn.cursor() as cur:
+                cur.execute(f"DROP SCHEMA {schema} CASCADE")
+    finally:
+        conn.close()
