@@ -177,7 +177,7 @@ staging-logs: ## Tail staging logs (SVC=api to filter)
 
 staging-seed-admin: ## Create a login-capable platform superuser. EMAIL=<email>
 	@test -n "$(EMAIL)" || (echo "Usage: make staging-seed-admin EMAIL=admin@you.tld" && exit 2)
-	$(STAGING_COMPOSE) run --rm api python scripts/seed_platform_admin.py --email $(EMAIL)
+	$(STAGING_COMPOSE) run --rm api python -m scripts.seed_platform_admin --email $(EMAIL)
 
-deploy: ## Full redeploy (pull, build, migrate, up)
+deploy: ## Full redeploy (pull, build, platform + tenant migrations, up)
 	scripts/deploy.sh

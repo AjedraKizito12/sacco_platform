@@ -46,8 +46,9 @@ Review date: ______  Reviewers: ______  Decision: GO / NO-GO
       `savings_transactions`, `share_transactions` and `loan_repayments`
       (`app/modules/ledger/append_only.py`, tenant migration 021, commit
       812fd15). **Rollout:** an environment is covered only once its tenants
-      are migrated to 021 with `scripts/migrate_all_tenants.py`;
-      `scripts/deploy.sh` does not run tenant migrations yet.
+      are migrated to 021; `scripts/deploy.sh` runs
+      `scripts/migrate_all_tenants.py` on every deploy (active and suspended
+      tenants).
 - [ ] Separate DB roles: migrations run as a role that owns the tenant
       tables; the app runs as a non-owner, non-superuser role with DML only.
       Until then the ledger triggers stop bugs and stray statements, but SQL

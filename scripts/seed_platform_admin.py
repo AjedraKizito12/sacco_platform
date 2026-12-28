@@ -5,7 +5,7 @@ bootstrap admin cannot log into the portal. This seed sets a password directly,
 mirroring scripts/e2e_seed.py, and is idempotent by email.
 
 Usage (on the server, inside the api image):
-    python scripts/seed_platform_admin.py --email admin@you.tld --full-name "Ops Admin"
+    python -m scripts.seed_platform_admin --email admin@you.tld --full-name "Ops Admin"
 The password is read from SEED_ADMIN_PASSWORD or prompted interactively.
 """
 from __future__ import annotations

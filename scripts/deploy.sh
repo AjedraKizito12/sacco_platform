@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Redeploy the SACCO staging stack: pull, build, migrate, restart.
+# Redeploy the SACCO staging stack: pull, build, migrate (platform, then every
+# provisioned tenant schema), restart.
 # Run as the deploy user on the VPS, from the repo root.
 set -euo pipefail
 
@@ -14,8 +15,11 @@ git pull --ff-only
 echo "==> Building images"
 $COMPOSE build
 
-echo "==> Running migrations"
+echo "==> Running platform migrations"
 $COMPOSE run --rm migrate
+
+echo "==> Running tenant migrations"
+$COMPOSE run --rm migrate python -m scripts.migrate_all_tenants
 
 echo "==> Starting services"
 $COMPOSE up -d

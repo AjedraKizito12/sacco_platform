@@ -235,10 +235,15 @@ scripts/deploy.sh        # or: make deploy
 1. `git pull --ff-only` — fast-forward to latest `main`.
 2. `docker compose … build` — build the api and portal images (first run is slow:
    Python deps + a full pnpm/Next production build; expect several minutes).
-3. `docker compose … run --rm migrate` — `alembic upgrade head` as a **discrete
-   step**, so a failed migration **aborts the deploy before** new app containers start.
-4. `docker compose … up -d` — start/replace all long-running services.
-5. `docker compose … ps` — print status.
+3. `docker compose … run --rm migrate` — `alembic upgrade head` (platform schema)
+   as a **discrete step**, so a failed migration **aborts the deploy before** new
+   app containers start.
+4. `docker compose … run --rm migrate python -m scripts.migrate_all_tenants` —
+   tenant migrations for every provisioned tenant schema (status `active` or
+   `suspended`, schema present). Any tenant failing aborts the deploy the same way;
+   tenants that did migrate stay migrated (each is its own Alembic run).
+5. `docker compose … up -d` — start/replace all long-running services.
+6. `docker compose … ps` — print status.
 
 ### 4.4 Seed the login-capable superuser
 
@@ -426,8 +431,9 @@ The JSON `checks` object names the culprit (`postgres`/`redis`/`rabbitmq`/
   rejected at boot in production and the api won't start.
 
 ### Deploy aborts on the migrate step
-- Working as designed: a failed `alembic upgrade head` stops the deploy **before**
-  new app containers start. Read the migrate output, fix the migration, redeploy.
+- Working as designed: a failed platform or tenant migration stops the deploy
+  **before** new app containers start. Read the migrate output (tenant failures are
+  listed as `[FAIL] tenant_…`), fix the migration, redeploy.
   The previous app version keeps running.
 
 ### Build runs out of memory / is very slow
@@ -485,8 +491,8 @@ Everything that makes staging work:
 | `.env.staging.example` | Committed template; documents every variable |
 | `.env.staging` | **Server-only, git-ignored** real secrets (generated) |
 | `scripts/gen_staging_env.sh` | Generate `.env.staging` with strong random secrets |
-| `scripts/deploy.sh` | Pull → build → migrate → up |
-| `scripts/seed_platform_admin.py` | Idempotent first-login superuser seed |
+| `scripts/deploy.sh` | Pull → build → platform + tenant migrations → up |
+| `scripts/seed_platform_admin.py` | Idempotent first-login superuser seed (run as `python -m scripts.seed_platform_admin`) |
 | `admin/apps/portal/Dockerfile` | Multistage Next.js production (standalone) build |
 | `Makefile` (`staging-*`, `deploy`) | Convenience targets over the compose invocation |
 | `docs/deployment/hetzner-staging-runbook.md` | Terse quick-reference |
