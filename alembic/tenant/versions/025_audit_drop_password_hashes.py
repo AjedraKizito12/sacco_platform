@@ -17,12 +17,13 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute(
-        "UPDATE audit_log SET before_state = before_state - 'hashed_password', "
-        "after_state = after_state - 'hashed_password' "
-        "WHERE jsonb_exists(before_state, 'hashed_password') "
-        "OR jsonb_exists(after_state, 'hashed_password')"
-    )
+    # A state can also be JSON null, which the "-" operator refuses.
+    for column in ("before_state", "after_state"):
+        op.execute(
+            f"UPDATE audit_log SET {column} = {column} - 'hashed_password' "  # noqa: S608
+            f"WHERE jsonb_typeof({column}) = 'object' "
+            f"AND jsonb_exists({column}, 'hashed_password')"
+        )
 
 
 def downgrade() -> None:
