@@ -13,6 +13,7 @@ from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, Curr
 from app.modules.iam.keys.service import KeyService
 from app.modules.iam.member_auth.schemas import EnablePortalAccessOut
 from app.modules.iam.member_auth.schemas import MemberOut as MemberSelfOut
+from app.modules.iam.reset_links import password_email_on
 from app.modules.members.kyc import MemberKycRequirementsService, member_kyc_completion
 from app.modules.members.kyc_submissions import (
     KycFieldConflict,
@@ -239,9 +240,9 @@ async def enable_portal_access(
 ) -> EnablePortalAccessOut:
     """Enable member portal login and mint a one-time set-password token.
 
-    The token is returned once in the response body; the operator delivers it
-    out of band (until Phase 3 email). The member redeems it via
-    POST /member/auth/password-reset/confirm.
+    The code is returned once for staff to hand over, and the member is emailed
+    their own link as well. Either one is redeemed via
+    POST /member/auth/password-reset/confirm and ends the other.
     """
     settings = get_settings()
     tenant_slug = request.headers.get(settings.tenant_header, "")
@@ -256,7 +257,11 @@ async def enable_portal_access(
         tenant_slug=tenant_slug,
     )
     return EnablePortalAccessOut(
-        member_id=member_id, portal_enabled=True, set_password_token=token, expires_in=ttl
+        member_id=member_id,
+        portal_enabled=True,
+        set_password_token=token,
+        expires_in=ttl,
+        password_email_on=password_email_on("member"),
     )
 
 

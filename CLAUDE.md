@@ -442,6 +442,11 @@ X. Long forms (loan applications, member onboarding) wire
 - Login eligibility = `portal_enabled AND hashed_password IS NOT NULL AND
   status='active'`. Login returns a generic 401 for unknown/ineligible members
   (anti-enumeration); `POST /member/auth/password-reset/request` always 204s.
+- **Member portal access is the one place staff see a code.** Staff get a 24h
+  code to hand over AND the member is emailed their own link
+  (`member_set_password`). Using either ends the other, and a newer code ends
+  the older one (`reset_links.remember_code` / `consume`); keep it that way, or
+  staff could change a password the member already chose.
 - Operator-issued set-password tokens have a 24h TTL
   (`OPERATOR_SET_PASSWORD_TTL`); self-service reset tokens 15min. Both reuse
   `reset_tokens.py` + the `POST /member/auth/password-reset/confirm` flow.
@@ -610,13 +615,14 @@ X. Long forms (loan applications, member onboarding) wire
   `NOTIFY_EMAIL_START_AT` or (for resets) `PORTAL_BASE_URL` value is missing.
 - For a delivering provider the dispatcher withholds email, keeping the in-app
   notice, when the code is not in `NOTIFY_EMAIL_EVENT_CODES` (default:
-  `password_reset`, `staff_set_password` + the three receipts) or the event predates `NOTIFY_EMAIL_START_AT`
+  the three password codes + the three receipts) or the event predates `NOTIFY_EMAIL_START_AT`
   (so switching SMTP on can't flush a backlog). Withheld = no delivery row.
 - The dispatch beat commits per event. Do not go back to one commit per batch:
   a sent email can't be rolled back, so a crash would send the batch again.
 - **Password link — the ONLY secret allowed in a message**, carried by
-  `password_reset` (15 min, the person asked) and `staff_set_password` (24 h, an
-  admin added or reset them). Both share one Redis key per person, so the newest
+  `password_reset` (15 min, the person asked), `staff_set_password` (24 h, an
+  admin added or reset them) and `member_set_password` (24 h, staff set up a
+  member's portal access). They share one Redis key per person, so the newest
   link is the only one that works. It is minted at send
   time by the builder `reset_links.py` registers with `send_time.py`, and must
   never reach the event context, delivery row, audit log or any log line.

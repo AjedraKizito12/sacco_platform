@@ -89,6 +89,7 @@ describe("MemberOut", () => {
       id_issued_date: null,
       id_expiry_date: null,
       status: "active",
+      portal_enabled: false,
       joined_at: "2026-06-01",
       created_at: "2026-06-01T00:00:00Z",
       updated_at: "2026-06-01T00:00:00Z",

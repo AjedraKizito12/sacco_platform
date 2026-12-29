@@ -360,6 +360,49 @@ async def test_missing_builder_fails_closed(
     assert _sent(smtp) == []
 
 
+async def _enable(engine: AsyncEngine, member_id: uuid.UUID, redis: Any) -> str:
+    async with async_sessionmaker(engine)() as s:
+        await _path(s)
+        code, _ = await _service(s, "member", redis).enable_access(member_id)
+        await s.commit()
+        return str(code)
+
+
+@pytest.mark.parametrize("used", ["code", "link"])
+async def test_staff_see_a_code_and_the_member_is_emailed_a_link_and_either_ends_both(
+    test_engine: AsyncEngine, smtp, redis_client, used: str  # noqa: ANN001, F811
+) -> None:
+    member_id, email = await _account(test_engine, "member", portal_enabled=False)
+    with capture_logs() as logs:
+        code = await _enable(test_engine, member_id, redis_client)
+        await _dispatch(test_engine, "member")
+    ((message, _, recipients),) = _sent(smtp)
+    assert recipients == [email]
+    assert "online access" in message.get_content()
+    assert 86390 <= await redis_client.ttl(f"iam:pwreset:link:member:{member_id}") <= 86400
+    link = _token(_links(smtp)[0])
+    assert code not in message.get_content()
+    assert code not in str(logs)
+    assert link not in str(logs)
+    first, second = (code, link) if used == "code" else (link, code)
+    await _confirm(test_engine, "member", first, redis_client)
+    # Otherwise staff could still change the password the member just chose.
+    with pytest.raises(HTTPException) as err:
+        await _confirm(test_engine, "member", second, redis_client)
+    assert err.value.status_code == 400
+
+
+async def test_a_new_member_code_cancels_the_earlier_one(
+    test_engine: AsyncEngine, redis_client  # noqa: ANN001
+) -> None:
+    member_id, _ = await _account(test_engine, "member")
+    old = await _enable(test_engine, member_id, redis_client)
+    new = await _enable(test_engine, member_id, redis_client)
+    with pytest.raises(HTTPException):
+        await _confirm(test_engine, "member", old, redis_client)
+    await _confirm(test_engine, "member", new, redis_client)
+
+
 @pytest.mark.parametrize("new", [True, False])
 async def test_link_sent_for_an_admin_works_once_for_24_hours(
     test_engine: AsyncEngine, smtp, redis_client, new: bool  # noqa: ANN001, F811
@@ -397,7 +440,7 @@ def test_worker_loads_the_link_builder() -> None:
     from app.workers.celery_app import celery_app
 
     assert "app.modules.iam.reset_links" in celery_app.conf.include
-    for code in ("password_reset", "staff_set_password"):
+    for code in ("password_reset", "staff_set_password", "member_set_password"):
         assert code in send_time.REQUIRED
         assert send_time._BUILDERS[code] is build_reset_link
     assert dispatcher.build_send_time_context is send_time.build

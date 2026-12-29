@@ -83,6 +83,9 @@ async def test_enable_portal_access_returns_token(client) -> None:  # noqa: ANN0
     assert body["portal_enabled"] is True
     assert body["set_password_token"]
     assert body["expires_in"] == 86400
+    assert body["password_email_on"] is False  # tests deliver no email
+    shown = await client.get(f"/members/{member_id}", headers=HEADERS)
+    assert shown.json()["portal_enabled"] is True
 
 
 async def test_enable_rejects_member_without_email(client) -> None:  # noqa: ANN001

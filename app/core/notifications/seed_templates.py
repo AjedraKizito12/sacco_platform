@@ -39,6 +39,7 @@ _TITLES: dict[str, str] = {
     "support_access_requested": "Platform support is asking to view your SACCO",
     "platform_admin_change": "The platform {{ change }} a SACCO admin account",
     "staff_set_password": "Choose your SACCO password",
+    "member_set_password": "Choose your password for online access",
 }
 
 _RECEIPT_FOOTER = (
@@ -74,6 +75,21 @@ _BODIES: dict[str, str] = {
         "{{ reset_url }}\n\n"
         "The link was sent only to you. It works once and expires in 24 hours. "
         "After that, use Forgot password on the sign-in page to get a new one."
+        "{% else %}"
+        "A link to choose your password was sent to your email address."
+        "{% endif %}"
+    ),
+    "member_set_password": (
+        "{% if reset_url %}"
+        "{% if new_account %}"
+        "{{ sacco_name }} has set up online access to your membership. "
+        "{% else %}"
+        "{{ sacco_name }} has sent you a link to choose a new password for your online access. "
+        "{% endif %}"
+        "Open this link to choose your password:\n\n"
+        "{{ reset_url }}\n\n"
+        "It works once and expires in 24 hours. After that, use Forgot password on the "
+        "sign-in page to get a new one. If you didn't expect this, contact your SACCO."
         "{% else %}"
         "A link to choose your password was sent to your email address."
         "{% endif %}"
@@ -185,6 +201,7 @@ _SAVINGS_RECEIPT_VARS = {**_RECEIPT_VARS, "product_name": "savings product name"
 _VARIABLES: dict[str, dict[str, str]] = {
     "password_reset": {},
     "staff_set_password": {},
+    "member_set_password": {},
     "maker_checker_pending": {
         "operation_type": "operation code",
         "requested_by_label": "maker display name",

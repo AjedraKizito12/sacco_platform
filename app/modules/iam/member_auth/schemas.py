@@ -48,9 +48,11 @@ class MemberPasswordResetConfirmBody(BaseModel):
 
 
 class EnablePortalAccessOut(BaseModel):
-    """Returned to the operator. set_password_token is shown once, OOB-delivered."""
+    """Returned to staff. set_password_token is shown once, to hand over; the
+    member is also emailed their own link unless password_email_on is false."""
 
     member_id: uuid.UUID
     portal_enabled: bool
     set_password_token: str
     expires_in: int
+    password_email_on: bool

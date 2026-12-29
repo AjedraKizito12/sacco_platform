@@ -52,6 +52,7 @@ class MemberOut(BaseModel):
     id_issued_date: date | None
     id_expiry_date: date | None
     status: str
+    portal_enabled: bool
     joined_at: date | None
     created_at: datetime
     updated_at: datetime

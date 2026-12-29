@@ -74,9 +74,20 @@ export interface MemberOut {
   id_issued_date: string | null;
   id_expiry_date: string | null;
   status: string;
+  portal_enabled: boolean;
   joined_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface EnablePortalAccessOut {
+  member_id: string;
+  portal_enabled: boolean;
+  /** Shown to staff once, to hand to the member. */
+  set_password_token: string;
+  expires_in: number;
+  /** False when this system sends no such email. */
+  password_email_on: boolean;
 }
 
 export type MemberRegistrationInput = z.infer<typeof memberRegistrationSchema>;

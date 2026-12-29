@@ -1,8 +1,9 @@
 """Password links for email (the one sanctioned token-in-a-message path).
 
-Two notices carry one: ``password_reset`` (the person asked, 15 minutes) and
-``staff_set_password`` (an admin added them or asked for a reset, 24 hours).
-Nobody but the recipient ever sees the link, including the admin.
+Three notices carry one: ``password_reset`` (the person asked, 15 minutes),
+``staff_set_password`` (an admin added them or asked for a reset, 24 hours) and
+``member_set_password`` (staff set up a member's portal access, 24 hours).
+Nobody but the recipient ever sees the link, including whoever triggered it.
 
 The token is created at the moment of sending and only its SHA-256 is kept, in
 Redis, under one key per person with the link's TTL. One key per person is
@@ -11,7 +12,8 @@ travels in the URL fragment, so browsers never send it to a server or put it in
 a Referer header.
 
 Codes staff issue to MEMBERS (24h, shown once in the portal) are separate: they keep
-the per-JTI key described in reset_tokens.py.
+the per-JTI key described in reset_tokens.py, plus a pointer per member so that
+a newer code, or the member using their emailed link, ends the earlier code.
 """
 from __future__ import annotations
 
@@ -37,7 +39,13 @@ from app.platform_.models import PlatformUser
 LINK_TTL_SECONDS = 900
 # Someone else started this one, so the person may not be at their inbox.
 STAFF_LINK_TTL_SECONDS = 24 * 60 * 60
-_TTL = {"password_reset": LINK_TTL_SECONDS, "staff_set_password": STAFF_LINK_TTL_SECONDS}
+_TTL = {
+    "password_reset": LINK_TTL_SECONDS,
+    "staff_set_password": STAFF_LINK_TTL_SECONDS,
+    "member_set_password": STAFF_LINK_TTL_SECONDS,
+}
+# Whose notice carries the link when someone else triggers it.
+_SET_PASSWORD_CODE = {"tenant_user": "staff_set_password", "member": "member_set_password"}
 # A request older than this gets no link, even if an operator resends it.
 _MAX_REQUEST_AGE = timedelta(hours=1)
 # Per account, on top of the per-IP limit, so nobody can flood an inbox.
@@ -97,27 +105,29 @@ async def publish_reset_notice(
     )
 
 
-async def queue_password_link(db: AsyncSession, *, user_id: uuid.UUID, email: str) -> None:
-    """Queue the email that lets a staff member choose their password."""
+async def queue_password_link(
+    db: AsyncSession, *, user_id: uuid.UUID, email: str, kind: str = "tenant_user"
+) -> None:
+    """Queue the email that lets a staff member or member choose their password."""
     from app.core.notifications.service import NotificationService  # noqa: PLC0415
 
     await NotificationService(db, platform=False).publish(
-        event_code="staff_set_password",
-        recipient_kind="tenant_user",
+        event_code=_SET_PASSWORD_CODE[kind],
+        recipient_kind=kind,
         recipient_user_id=user_id,
         recipient_email=email,
         context={},
     )
 
 
-def password_email_on() -> bool:
+def password_email_on(kind: str = "tenant_user") -> bool:
     """False when this system is set up to send no such email, so the portal
     can say so instead of promising one."""
     from app.core.notifications.providers import get_email_provider  # noqa: PLC0415
 
     return (
         get_email_provider().delivers
-        and "staff_set_password" in get_settings().notify_email_event_codes
+        and _SET_PASSWORD_CODE[kind] in get_settings().notify_email_event_codes
     )
 
 
@@ -168,8 +178,8 @@ async def build_reset_link(session: AsyncSession, event: Any) -> dict[str, str]:
             raise SendTimeContextError("tenant not found")
         query = f"?tenant={slug}"
     extra = (
-        await _staff_context(session, user_id)
-        if event.event_code == "staff_set_password"
+        await _new_password_context(session, kind, user_id)
+        if event.event_code in _SET_PASSWORD_CODE.values()
         else {}
     )
 
@@ -188,19 +198,42 @@ async def build_reset_link(session: AsyncSession, event: Any) -> dict[str, str]:
     }
 
 
-async def _staff_context(session: AsyncSession, user_id: uuid.UUID) -> dict[str, str]:
-    """Wording for the staff email: which SACCO, and a new account or a reset."""
+async def _new_password_context(
+    session: AsyncSession, kind: str, user_id: uuid.UUID
+) -> dict[str, str]:
+    """Wording for the email: which SACCO, and a new account or a reset."""
+    model: Any = TenantUser if kind == "tenant_user" else Member
     name = await session.scalar(
         text("SELECT name FROM platform.tenants WHERE schema_name = current_schema()")
     )
     has_password = await session.scalar(
-        select(TenantUser.hashed_password.is_not(None)).where(TenantUser.id == user_id)
+        select(model.hashed_password.is_not(None)).where(model.id == user_id)
     )
     return {"sacco_name": str(name), "new_account": "" if has_password else "yes"}
 
 
 for _code in _TTL:
     send_time.register(_code, build_reset_link)
+
+
+# ── Codes shown to staff (members only) ───────────────────────────────────────
+
+
+def _code_key(kind: str, user_id: object) -> str:
+    return f"iam:pwreset:code:{kind}:{user_id}"
+
+
+async def remember_code(redis: Any, *, kind: str, user_id: uuid.UUID, jti: str, ttl: int) -> None:
+    """Make this the person's only working code."""
+    await _drop_code(redis, kind=kind, user_id=user_id)
+    await redis.set(f"iam:pwreset:{jti}", "1", ex=ttl)
+    await redis.set(_code_key(kind, user_id), jti, ex=ttl)
+
+
+async def _drop_code(redis: Any, *, kind: str, user_id: object) -> None:
+    jti = await redis.getdel(_code_key(kind, user_id))
+    if jti:
+        await redis.delete(f"iam:pwreset:{jti.decode() if isinstance(jti, bytes) else jti}")
 
 
 # ── Confirm ───────────────────────────────────────────────────────────────────
@@ -236,3 +269,5 @@ async def consume(
         await redis.delete(key)  # the password changed: drop any emailed link too
     if not burned:
         raise HTTPException(status_code=400, detail=_USED)
+    # The person has their password: a code staff saw must not change it.
+    await _drop_code(redis, kind=kind, user_id=payload["sub"])

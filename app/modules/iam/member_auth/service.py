@@ -25,7 +25,13 @@ from app.modules.iam.lockout import is_locked, record_attempt
 from app.modules.iam.lockout import reset as reset_lockout
 from app.modules.iam.member_auth.schemas import MemberTokenResponse
 from app.modules.iam.passwords.service import hash_password, needs_rehash, verify_password
-from app.modules.iam.reset_links import consume, publish_reset_notice, require_unused
+from app.modules.iam.reset_links import (
+    consume,
+    publish_reset_notice,
+    queue_password_link,
+    remember_code,
+    require_unused,
+)
 from app.modules.iam.reset_tokens import make_reset_token, verify_reset_token
 from app.modules.iam.sessions.models import MemberSession
 from app.modules.iam.sessions.service import SessionService
@@ -351,6 +357,9 @@ class MemberAuthService:
     async def enable_access(self, member_id: uuid.UUID) -> tuple[str, int]:
         """Enable portal access for a member and mint a one-time set-password token.
 
+        Staff see the returned code; the member is also emailed their own link.
+        Using either one ends the other.
+
         Raises:
             HTTPException 404: member not found.
             HTTPException 400: member has no email.
@@ -371,7 +380,16 @@ class MemberAuthService:
             str(member.id), settings.app_secret_key, ttl=OPERATOR_SET_PASSWORD_TTL
         )
         if self._redis is not None:
-            await self._redis.set(f"iam:pwreset:{jti}", "1", ex=OPERATOR_SET_PASSWORD_TTL)
+            await remember_code(
+                self._redis,
+                kind="member",
+                user_id=member.id,
+                jti=jti,
+                ttl=OPERATOR_SET_PASSWORD_TTL,
+            )
+        await queue_password_link(
+            self._db, user_id=member.id, email=member.email, kind="member"
+        )
 
         await write_member_auth_event(
             db=self._db,

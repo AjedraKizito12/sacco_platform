@@ -12,6 +12,7 @@ import type {
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { KycCompletionCard } from "@/components/kyc/KycCompletionCard";
 import { ChangeMemberStatusButton } from "./_components/ChangeMemberStatusButton";
+import { PortalAccessCard } from "./_components/PortalAccessCard";
 import { MemberSavingsSection } from "./_components/MemberSavingsSection";
 import { MemberSharesSection } from "./_components/MemberSharesSection";
 import { MemberLoansSection } from "./_components/MemberLoansSection";
@@ -41,7 +42,7 @@ export default async function MemberDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources, slug } = await getTenantPageContext();
   const [{ data }, { data: accounts }, { data: shareAccounts }, { data: loans }, { data: kyc }] =
     await Promise.all([
       resources.members.get(id) as Promise<{ data?: MemberOut; error?: unknown }>,
@@ -101,6 +102,8 @@ export default async function MemberDetailPage({
         <Row label="ID issued">{dateOrDash(data.id_issued_date)}</Row>
         <Row label="ID expiry">{dateOrDash(data.id_expiry_date)}</Row>
       </Card>
+
+      <PortalAccessCard member={data} slug={slug} />
 
       {kyc ? <KycCompletionCard completion={kyc.completion} /> : null}
 

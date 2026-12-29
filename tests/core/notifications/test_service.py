@@ -47,6 +47,7 @@ EXPECTED_CODES = (
     "support_access_requested",
     "platform_admin_change",
     "staff_set_password",
+    "member_set_password",
 )
 
 
