@@ -16,7 +16,7 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: ruff check
-        run: ruff check app/ tests/ scripts/check_snapshot_writes.py scripts/check_no_skipped_tests.py
+        run: ruff check app/ tests/ scripts/check_snapshot_writes.py scripts/check_no_skipped_tests.py scripts/check_audit.py
 
       - name: mypy
         run: mypy app/

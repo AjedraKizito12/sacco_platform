@@ -27,6 +27,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
+# The base image's own pip has known vulnerabilities.
+RUN pip install --no-cache-dir --upgrade pip
+
 COPY --from=builder /install /usr/local
 
 RUN groupadd --gid 1000 appgroup && \

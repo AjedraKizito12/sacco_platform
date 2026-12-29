@@ -1,0 +1,56 @@
+[
+  {
+    "ecosystem": "pip",
+    "package": "pillow",
+    "ids": ["CVE-2026-137940"],
+    "reason": "No fixed release yet. The hole is in ImageMath, which nothing here calls: Pillow is only used by WeasyPrint to place images in our own PDF templates."
+  },
+  {
+    "ecosystem": "pnpm",
+    "package": "zod",
+    "ids": ["GHSA-mrhx-c7xc-m3w5"],
+    "reason": "Fixed only in zod 4, a separate migration of every form schema. Needs a huge array sent to an unbounded array schema; the portal's server routes parse only small sign-in and password objects, and forms validate the user's own input in their own browser."
+  },
+  {
+    "ecosystem": "pnpm",
+    "package": "webpack",
+    "ids": ["GHSA-8fgc-7cc6-rx7x", "GHSA-38r7-794h-5758"],
+    "reason": "Storybook only (developer tool, never deployed). Held at 5.101.2 because Storybook 8 crashes on newer versions; goes away with the Storybook upgrade."
+  },
+  {
+    "ecosystem": "pnpm",
+    "package": "webpack-dev-middleware",
+    "ids": ["GHSA-g84c-rxfj-3j2c"],
+    "reason": "Storybook 8's local preview server only; never deployed. Goes away with the Storybook upgrade."
+  },
+  {
+    "ecosystem": "pnpm",
+    "package": "image-size",
+    "ids": ["GHSA-5p2g-fcmc-qvqq", "GHSA-w3rx-r6r6-pgpr"],
+    "reason": "Storybook 8 only; it measures image files from this repository. Goes away with the Storybook upgrade."
+  },
+  {
+    "ecosystem": "pnpm",
+    "package": "domutils",
+    "ids": [
+      "GHSA-42h4-gpjh-8xhf",
+      "GHSA-f3vc-4w2g-4762",
+      "GHSA-5pwf-qwq7-cwxj",
+      "GHSA-pvqx-4ghw-x6gp",
+      "GHSA-67qx-9g9r-35qr"
+    ],
+    "reason": "Storybook 8's error page formatter only; it never reads outside HTML. Goes away with the Storybook upgrade."
+  },
+  {
+    "ecosystem": "pnpm",
+    "package": "css-what",
+    "ids": ["GHSA-4x64-245j-54h4", "GHSA-2xp8-p559-r942", "GHSA-9j36-46c5-8qff"],
+    "reason": "Same Storybook 8 error page formatter as domutils."
+  },
+  {
+    "ecosystem": "pnpm",
+    "package": "elliptic",
+    "ids": ["GHSA-848j-6mx2-7j84"],
+    "reason": "No fixed release. A browser stand-in for Node crypto that Storybook 8 bundles; nothing here signs with it."
+  }
+]

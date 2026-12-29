@@ -1270,12 +1270,16 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
   mirrored in `@sacco/schemas` and the `security_incident` StatusBadge map.
   The API cannot clear `resolved_at` (null = unchanged). The list endpoint
   is unpaginated (the portal pages client-side).
-- `security-scan.yml`'s `python-audit` / `portal-audit` jobs are
-  intentionally NON-blocking (`|| true`, report artifacts) until the
-  pre-existing findings found during this phase are triaged. Do not
-  silently flip them to blocking without that triage.
-  `dependency-review-action` on PRs is already the gate for NEW vulnerable
-  dependencies.
+- `security-scan.yml`'s `python-audit` / `portal-audit` jobs BLOCK on any known
+  vulnerability that `.github/audit-exceptions.json` does not list
+  (`scripts/check_audit.py`). An exception names the package, the advisory ids
+  and the reason; upgrade first, and never list an id just to get a pass.
+  `dependency-review-action` also gates PRs.
+- `fastapi` stays below 0.137 until the guard tests that walk `app.routes`
+  (e.g. `tests/security/test_sacco_roles.py`) handle its nested routers: on a
+  tree they would find no routes and pass without checking. The portal must
+  resolve to ONE `nuqs` copy (the `@types/node` override in `admin/package.json`),
+  or every table fails with "nuqs requires an adapter".
 - `tests/security/test_cross_tenant_isolation.py` is the canonical
   isolation-regression suite (cross-tenant, cross-member, cross-audience:
   member self-service, exports, billing, search, notifications, approvals,

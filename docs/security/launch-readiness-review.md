@@ -28,12 +28,11 @@ Review date: ______  Reviewers: ______  Decision: GO / NO-GO
 
 ## B. CI gates
 
-- [ ] `security-scan.yml` `python-audit` job flipped from report-only
-      (`|| true`) to blocking, **after** the pre-existing findings are
-      triaged. At the 2026-12 baseline the local venv had 19 vulnerable
-      packages / 249 advisories.
-- [ ] `security-scan.yml` `portal-audit` (`pnpm audit`) job flipped to
-      blocking after triage.
+- [x] `security-scan.yml` `python-audit` and `portal-audit` jobs block on any
+      finding that is not listed, with a reason, in
+      `.github/audit-exceptions.json` (2026-12-29, after upgrading everything
+      with a usable fix). Most exceptions belong to Storybook 8, a developer
+      tool that is never deployed; zod 4 and the Storybook upgrade remain.
 - [ ] `dependency-review` (PRs) confirmed active. It already fails PRs that
       introduce vulnerable dependencies.
 - [ ] Lint, mypy and test jobs actually run and pass on the release commit

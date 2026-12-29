@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "openapi-fetch": "^0.13.0",
-    "uuid": "^10.0.0"
+    "uuid": "^11.1.1"
   },
   "devDependencies": {
     "@sacco/eslint-config": "workspace:*",
@@ -38,10 +38,11 @@
     "@types/uuid": "^10.0.0",
     "@vitejs/plugin-react": "^4.3.1",
     "eslint": "^9.10.0",
-    "jsdom": "^25.0.0",
+    "jsdom": "^29.1.1",
     "msw": "^2.4.5",
     "openapi-typescript": "^7.4.1",
     "typescript": "^5.6.2",
-    "vitest": "^2.1.1"
+    "vitest": "^4.1.12",
+    "vite": "^6.4.6"
   }
 }
