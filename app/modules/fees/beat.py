@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import date
-from typing import Any
 
 import structlog
 from sqlalchemy import select, text
@@ -21,22 +20,12 @@ _log = structlog.get_logger(__name__)
 _SCHEMA_RE = re.compile(r"^tenant_[a-z0-9_]{1,40}$")
 
 
-def _is_annual_sub_due(
-    fee_type: Any, member_id: Any, today: date, last_assessment_period_end: date | None,
-) -> bool:
-    """Return True if member is due for annual subscription fee."""
-    if last_assessment_period_end is None:
-        return True
-    return last_assessment_period_end < today
-
-
 async def _assess_scheduled_for_tenant(schema_name: str, engine: AsyncEngine) -> int:
     """Assess all due schedule-triggered fees for one tenant. Returns count."""
     import uuid as _uuid
 
-    from app.modules.fees.models import FeeAssessment, FeeType
-    from app.modules.fees.service import FeeAssessmentService
-    from app.modules.members.models import Member
+    from app.modules.fees.models import FeeType
+    from app.modules.fees.service import FeeAssessmentService, ScheduledFeeService
 
     factory = async_sessionmaker(engine, expire_on_commit=False)
     assessed = 0
@@ -54,53 +43,31 @@ async def _assess_scheduled_for_tenant(schema_name: str, engine: AsyncEngine) ->
                     select(FeeType).where(
                         FeeType.trigger_kind == "schedule",
                         FeeType.is_active.is_(True),
+                        # Nobody is charged until an admin has confirmed the
+                        # start date and it has arrived (NULL never matches).
+                        FeeType.charging_starts_on <= today,
                     )
                 )
             ).scalars().all()
         )
 
+        schedule_svc = ScheduledFeeService(session)
+        svc = FeeAssessmentService(session)
+
         for ft in fee_types:
             if ft.applicable_to != "member":
                 continue  # Other target types deferred to future modules.
 
-            config = ft.schedule_config or {}
-            month = int(config.get("month", 1))
-            day = int(config.get("day", 1))
-
-            # Get all active members.
-            members = list(
-                (
-                    await session.execute(
-                        select(Member).where(Member.status == "active")
-                    )
-                ).scalars().all()
-            )
-
-            svc = FeeAssessmentService(session)
-
-            for member in members:
-                # Find latest assessment period_end for this fee_type + member.
-                latest = await session.scalar(
-                    select(FeeAssessment.period_end)
-                    .where(
-                        FeeAssessment.fee_type_id == ft.id,
-                        FeeAssessment.target_type == "member",
-                        FeeAssessment.target_id == member.id,
-                        FeeAssessment.status.in_(["assessed", "partially_paid", "paid"]),
-                    )
-                    .order_by(FeeAssessment.period_start.desc())
-                    .limit(1)
+            try:
+                period_start, period_end = schedule_svc.cycle(ft, today)
+                due = await schedule_svc.members_due(ft, today)
+            except ValueError as exc:
+                _log.error(
+                    "fees.beat.bad_schedule", schema=schema_name, fee_type=ft.code, error=str(exc)
                 )
+                continue
 
-                if not _is_annual_sub_due(ft, member.id, today, latest):
-                    continue
-
-                # Compute the period for the current cycle.
-                period_start = date(today.year, month, day)
-                if period_start > today:
-                    period_start = date(today.year - 1, month, day)
-                period_end = date(period_start.year + 1, month, day)
-
+            for member in due:
                 try:
                     async with session.begin_nested():
                         await svc.assess(

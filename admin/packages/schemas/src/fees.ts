@@ -63,6 +63,10 @@ export const feeCollectionSchema = z.object({
   idempotency_key: idempotencyKey,
 });
 
+/** The day a SACCO admin confirms scheduled charging from. */
+export const feeChargingConfirmSchema = z.object({ starts_on: isoDate });
+
+export type FeeChargingConfirmInput = z.infer<typeof feeChargingConfirmSchema>;
 export type FeeTypeInput = z.infer<typeof feeTypeSchema>;
 export type FeeTypePatchInput = z.infer<typeof feeTypePatchSchema>;
 export type FeeAssessmentInput = z.infer<typeof feeAssessmentSchema>;
@@ -83,10 +87,25 @@ export interface FeeTypeOut {
   trigger_kind: string;
   event_name: string | null;
   schedule_config: Record<string, unknown> | null;
+  charging_starts_on: string | null;
+  /** What the daily job does with this fee; null when it has no schedule. */
+  charging_status: "not_confirmed" | "starts_later" | "charging" | "off" | null;
   gl_income_account_code: string;
   gl_receivable_account_code: string;
   is_active: boolean;
   requires_collection: boolean;
+}
+
+/** What the first scheduled run would charge if it started on this date. */
+export interface FeeChargingPreviewOut {
+  first_charge_on: string;
+  period_start: string;
+  period_end: string;
+  active_members: number;
+  members_to_charge: number;
+  amount_each: string;
+  total: string;
+  currency: string;
 }
 
 export interface FeeCollectionOut {

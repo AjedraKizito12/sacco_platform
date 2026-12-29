@@ -154,6 +154,12 @@ export function CreateFeeTypeForm({ glAccounts }: { glAccounts: GlAccountOption[
             </SelectContent>
           </Select>
         )} />
+      {form.watch("trigger_kind") === "schedule" ? (
+        <p className="text-[var(--text-secondary)] sm:col-span-2">
+          Nobody is charged yet. After creating the fee, open it to check the figures and confirm
+          a start date.
+        </p>
+      ) : null}
       <FormField control={form.control} name="event_name" label="Event name (optional)"
         render={({ field, id, describedBy, invalid }) => (
           <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} {...field} />

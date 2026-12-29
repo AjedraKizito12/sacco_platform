@@ -19,6 +19,8 @@ from app.platform_.seeds.chart_of_accounts import CHART_OF_ACCOUNTS
 from app.platform_.seeds.defaults import DEFAULT_FEE_TYPES
 from app.platform_.seeds.runner import seed_defaults
 
+CONFIRM_ANNUAL_FEE = "UPDATE fee_types SET charging_starts_on = '2020-01-01' WHERE code = 'ANNUAL_SUB'"
+
 
 def _config(schema: str) -> Config:
     cfg = Config(str(_INI_PATH))
@@ -85,6 +87,7 @@ async def test_scheduled_run_charges_the_annual_fee(
         seeded_schema,
         "INSERT INTO members (id, member_number, full_name, date_of_birth, gender, status) "
         "VALUES (gen_random_uuid(), 'M-1', 'Test Member', '1990-01-01', 'female', 'active')",
+        CONFIRM_ANNUAL_FEE,
     )
 
     assert await beat._assess_scheduled_for_tenant(seeded_schema, test_engine) == 1
@@ -153,6 +156,7 @@ async def test_retry_collects_only_what_is_still_owed(
         "SELECT gen_random_uuid(), m.id, p.id, p.name, 5, 0, p.liability_account_id "
         "FROM members m, savings_products p",
     )
+    await _run(test_engine, seeded_schema, CONFIRM_ANNUAL_FEE)
     await deposit(1_500, "dep-1")
     assert await beat._assess_scheduled_for_tenant(seeded_schema, test_engine) == 1
 

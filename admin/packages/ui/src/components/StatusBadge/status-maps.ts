@@ -10,6 +10,7 @@ export type StatusEntity =
   | "tenant_lifecycle"
   | "savings_account"
   | "fee_assessment"
+  | "fee_charging"
   | "approval_request"
   | "subscription"
   | "subscription_plan"
@@ -236,6 +237,14 @@ export const SUPPORT_ACCESS_REQUEST_STATUS: StatusMap = {
   expired: { variant: "neutral", label: "Expired" },
 };
 
+/** Whether the daily job charges a scheduled fee. */
+export const FEE_CHARGING_STATUS: StatusMap = {
+  not_confirmed: { variant: "warning", label: "Not charging yet" },
+  starts_later: { variant: "info", label: "Starts later" },
+  charging: { variant: "success", label: "Charging" },
+  off: { variant: "neutral", label: "Off" },
+};
+
 const ENTITY_MAPS: Record<StatusEntity, StatusMap> = {
   loan: LOAN_STATUS,
   member: MEMBER_STATUS,
@@ -243,6 +252,7 @@ const ENTITY_MAPS: Record<StatusEntity, StatusMap> = {
   tenant_lifecycle: TENANT_LIFECYCLE_STATUS,
   savings_account: SAVINGS_ACCOUNT_STATUS,
   fee_assessment: FEE_ASSESSMENT_STATUS,
+  fee_charging: FEE_CHARGING_STATUS,
   approval_request: APPROVAL_REQUEST_STATUS,
   subscription: SUBSCRIPTION_STATUS,
   subscription_plan: SUBSCRIPTION_PLAN_STATUS,

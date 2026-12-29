@@ -2,10 +2,12 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Card, Money } from "@sacco/ui";
-import type { FeeTypeOut } from "@sacco/schemas";
+import type { FeeChargingPreviewOut, FeeTypeOut } from "@sacco/schemas";
 import { SACCO_ADMIN, userHasPermission } from "@/auth/permissions";
 import { getTenantPageContext } from "@/auth/server-page-context";
+import { apiErrorMessage } from "@/lib/api-error";
 import { EditFeeTypeForm } from "./_components/EditFeeTypeForm";
+import { ScheduledChargingCard } from "./_components/ScheduledChargingCard";
 
 export const metadata = { title: "Fee type" };
 
@@ -31,9 +33,32 @@ export default async function FeeTypeDetailPage({
   }>);
   if (!feeType) notFound();
 
+  const isAdmin = userHasPermission(user, SACCO_ADMIN);
+  const waiting =
+    feeType.charging_status === "not_confirmed" || feeType.charging_status === "starts_later";
+  const charging =
+    isAdmin && waiting
+      ? await (resources.fees.previewCharging(
+          id,
+          feeType.charging_starts_on ?? undefined,
+        ) as Promise<{ data?: FeeChargingPreviewOut; error?: unknown }>)
+      : {};
+
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-[var(--text-h3)] font-semibold">{feeType.name}</h1>
+
+      <ScheduledChargingCard
+        key={`${feeType.charging_status}-${feeType.charging_starts_on}-${feeType.amount}`}
+        feeType={feeType}
+        canConfirm={isAdmin}
+        preview={charging.data ?? null}
+        previewError={
+          charging.error
+            ? apiErrorMessage(charging.error, "The figures could not be loaded.")
+            : null
+        }
+      />
 
       <Card className="flex flex-col gap-3 p-6">
         <h2 className="text-[var(--text-h5)] font-semibold">Identity</h2>
@@ -74,7 +99,7 @@ export default async function FeeTypeDetailPage({
         <Row label="Requires collection">{feeType.requires_collection ? "Yes" : "No"}</Row>
       </Card>
 
-      {userHasPermission(user, SACCO_ADMIN) ? (
+      {isAdmin ? (
         <Card className="flex flex-col gap-3 p-6">
           <h2 className="text-[var(--text-h5)] font-semibold">Edit</h2>
           <EditFeeTypeForm feeType={feeType} />

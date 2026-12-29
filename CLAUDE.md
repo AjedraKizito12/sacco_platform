@@ -776,6 +776,11 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
 - Assessment amount is snapshotted at creation. Changing fee_type.amount never retroactively changes assessed rows.
 - system_debit and system_credit are not callable from HTTP routes (app/modules/*/api.py). CI should enforce this.
 - Every savings_transactions row with source_module IS NOT NULL must also have source_id populated.
+- Scheduled fees charge nobody until a SACCO admin confirms `fee_types.charging_starts_on`
+  (`ScheduledFeeService.confirm`, the only writer besides the switch-off below); the daily job
+  skips a NULL or future date. New and seeded scheduled fees start unconfirmed: never default
+  the date. Switching a fee off clears it, so switching it on again needs a new confirmation.
+  The preview and the job share `members_due`; keep it that way.
 - Partial collection is a first-class outcome, not an error. Callers must handle shortfall_amount > 0 explicitly.
 - System-initiated debit/credit: maker-checker is on the originating operation (e.g., assessment), not the financial movement.
 

@@ -42,6 +42,9 @@ class FeeType(AuditableMixin, Base):
     trigger_kind: Mapped[str] = mapped_column(Text, nullable=False)
     event_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     schedule_config: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # The day an admin confirmed scheduled charging from. NULL = not confirmed,
+    # and the daily job never charges it. Set only by ScheduledFeeService.
+    charging_starts_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     gl_income_account_code: Mapped[str] = mapped_column(Text, nullable=False)
     gl_receivable_account_code: Mapped[str] = mapped_column(Text, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

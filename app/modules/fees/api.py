@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,6 +14,8 @@ from app.modules.fees.schemas import (
     FeeAssessmentCreateIn,
     FeeAssessmentDetailOut,
     FeeAssessmentOut,
+    FeeChargingConfirmIn,
+    FeeChargingPreviewOut,
     FeeCollectionCreateIn,
     FeeCollectionOut,
     FeeTypeCreateIn,
@@ -21,7 +24,9 @@ from app.modules.fees.schemas import (
 )
 from app.modules.fees.service import (
     FeeAssessmentService,
+    FeeChargingNotAllowed,
     FeeCollectionService,
+    ScheduledFeeService,
     resolve_fee_type_code,
 )
 from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
@@ -118,9 +123,51 @@ async def patch_fee_type(
         ft.amount = body.amount
     if body.is_active is not None:
         ft.is_active = body.is_active
+        if not body.is_active:
+            # Switching it back on must not charge everyone by surprise.
+            ft.charging_starts_on = None
     if body.requires_collection is not None:
         ft.requires_collection = body.requires_collection
     await session.flush()
+    return FeeTypeOut.model_validate(ft)
+
+
+@router.get("/types/{fee_type_id}/charging-preview", response_model=FeeChargingPreviewOut)
+async def preview_fee_charging(
+    fee_type_id: uuid.UUID,
+    session: Session,
+    user: CurrentTenantAdmin,
+    starts_on: date | None = None,
+) -> FeeChargingPreviewOut:
+    """What the daily job would charge on its first run. Changes nothing."""
+    ft = await session.get(FeeType, fee_type_id)
+    if ft is None:
+        raise HTTPException(status_code=404, detail=f"FeeType '{fee_type_id}' not found")
+    try:
+        preview = await ScheduledFeeService(session).preview(ft, starts_on=starts_on)
+    except FeeChargingNotAllowed as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return FeeChargingPreviewOut.model_validate(preview)
+
+
+@router.post("/types/{fee_type_id}/confirm-charging", response_model=FeeTypeOut)
+async def confirm_fee_charging(
+    fee_type_id: uuid.UUID,
+    body: FeeChargingConfirmIn,
+    session: Session,
+    user: CurrentTenantAdmin,
+) -> FeeTypeOut:
+    ft = await session.get(FeeType, fee_type_id, with_for_update=True)
+    if ft is None:
+        raise HTTPException(status_code=404, detail=f"FeeType '{fee_type_id}' not found")
+    try:
+        await ScheduledFeeService(session).confirm(ft, starts_on=body.starts_on)
+    except FeeChargingNotAllowed as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return FeeTypeOut.model_validate(ft)
 
 

@@ -3,9 +3,11 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
+
+ChargingStatus = Literal["not_confirmed", "starts_later", "charging", "off"]
 
 
 class FeeTypeOut(BaseModel):
@@ -24,10 +26,42 @@ class FeeTypeOut(BaseModel):
     trigger_kind: str
     event_name: str | None
     schedule_config: dict[str, Any] | None
+    charging_starts_on: date | None
     gl_income_account_code: str
     gl_receivable_account_code: str
     is_active: bool
     requires_collection: bool
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def charging_status(self) -> ChargingStatus | None:
+        """What the daily job does with this fee; None when it has no schedule."""
+        if self.trigger_kind != "schedule":
+            return None
+        if not self.is_active:
+            return "off"
+        if self.charging_starts_on is None:
+            return "not_confirmed"
+        return "starts_later" if self.charging_starts_on > date.today() else "charging"
+
+
+class FeeChargingPreviewOut(BaseModel):
+    """What the first scheduled run would charge if it started on this date."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    first_charge_on: date
+    period_start: date
+    period_end: date
+    active_members: int
+    members_to_charge: int
+    amount_each: Decimal
+    total: Decimal
+    currency: str
+
+
+class FeeChargingConfirmIn(BaseModel):
+    starts_on: date
 
 
 class FeeTypeCreateIn(BaseModel):

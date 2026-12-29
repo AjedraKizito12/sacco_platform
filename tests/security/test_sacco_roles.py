@@ -35,6 +35,7 @@ ADMIN_ONLY = {
     ("POST", "/shares/products"),
     ("POST", "/fees/types"),
     ("PATCH", "/fees/types/{fee_type_id}"),
+    ("POST", "/fees/types/{fee_type_id}/confirm-charging"),
     ("POST", "/ledger/accounts"),
     ("PUT", "/organization/kyc"),
     ("PUT", "/members/kyc-requirements"),

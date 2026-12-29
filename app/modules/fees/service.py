@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -11,6 +12,8 @@ from sqlalchemy import func, select
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.modules.members.models import Member
 
 from app.core.idempotency import ensure_same_request
 from app.modules.fees.models import FeeAssessment, FeeCollection, FeeType
@@ -40,6 +43,145 @@ async def resolve_fee_type_code(session: AsyncSession, *, code: str | None, name
     while candidate in taken:
         candidate, n = f"{base}_{n}", n + 1
     return candidate
+
+
+class FeeChargingNotAllowed(ValueError):
+    """This fee cannot be put on, or moved within, a charging schedule."""
+
+
+@dataclass(frozen=True)
+class ChargingPreview:
+    first_charge_on: date
+    period_start: date
+    period_end: date
+    active_members: int
+    members_to_charge: int
+    amount_each: Decimal
+    total: Decimal
+    currency: str
+
+
+class ScheduledFeeService:
+    """Who a scheduled fee charges, and the admin's go-ahead to start.
+
+    The daily job and the preview share members_due(), so the preview counts
+    exactly the members the job would charge.
+    """
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _yearly_date(fee_type: FeeType, year: int) -> date:
+        config = fee_type.schedule_config or {}
+        return date(year, int(config.get("month", 1)), int(config.get("day", 1)))
+
+    @classmethod
+    def cycle(cls, fee_type: FeeType, on: date) -> tuple[date, date]:
+        """The yearly period that contains ``on``."""
+        start = cls._yearly_date(fee_type, on.year)
+        if start > on:
+            start = cls._yearly_date(fee_type, on.year - 1)
+        return start, cls._yearly_date(fee_type, start.year + 1)
+
+    @classmethod
+    def next_scheduled_date(cls, fee_type: FeeType, today: date) -> date:
+        this_year = cls._yearly_date(fee_type, today.year)
+        return this_year if this_year >= today else cls._yearly_date(fee_type, today.year + 1)
+
+    async def _split_due(
+        self, fee_type: FeeType, on: date
+    ) -> tuple[list[Member], list[Member]]:
+        """(active members, those of them a run on that day would charge)."""
+        from app.modules.members.service import MemberService
+
+        period_start, _ = self.cycle(fee_type, on)
+        members = await MemberService(self._session).list_members(status="active")
+        rows = (
+            await self._session.execute(
+                select(
+                    FeeAssessment.target_id,
+                    FeeAssessment.period_start,
+                    FeeAssessment.period_end,
+                    FeeAssessment.status,
+                )
+                .where(
+                    FeeAssessment.fee_type_id == fee_type.id,
+                    FeeAssessment.target_type == "member",
+                )
+                .order_by(FeeAssessment.period_start)
+            )
+        ).all()
+        # Already on file for this period, whatever became of it (even waived).
+        done = {r.target_id for r in rows if r.period_start == period_start}
+        covered_until = {
+            r.target_id: r.period_end
+            for r in rows
+            if r.status in ("assessed", "partially_paid", "paid")
+        }
+
+        def is_due(member: Member) -> bool:
+            if member.id in done:
+                return False
+            until = covered_until.get(member.id)
+            return until is None or until < on
+
+        return members, [m for m in members if is_due(m)]
+
+    async def members_due(self, fee_type: FeeType, on: date) -> list[Member]:
+        return (await self._split_due(fee_type, on))[1]
+
+    @staticmethod
+    def _require_schedulable(fee_type: FeeType, today: date) -> None:
+        if fee_type.trigger_kind != "schedule":
+            raise FeeChargingNotAllowed("This fee does not run on a schedule")
+        if fee_type.applicable_to != "member":
+            raise FeeChargingNotAllowed("Only member fees can be charged on a schedule")
+        if not fee_type.is_active:
+            raise FeeChargingNotAllowed("This fee is switched off. Make it active first")
+        if fee_type.charging_starts_on is not None and fee_type.charging_starts_on <= today:
+            raise FeeChargingNotAllowed("This fee is already being charged")
+
+    async def preview(
+        self, fee_type: FeeType, *, starts_on: date | None = None
+    ) -> ChargingPreview:
+        """What the first run would charge; by default on the next yearly date."""
+        today = date.today()
+        self._require_schedulable(fee_type, today)
+        on = starts_on or self.next_scheduled_date(fee_type, today)
+        if on < today:
+            raise ValueError("The start date cannot be in the past")
+        members, due = await self._split_due(fee_type, on)
+        period_start, period_end = self.cycle(fee_type, on)
+        return ChargingPreview(
+            first_charge_on=on,
+            period_start=period_start,
+            period_end=period_end,
+            active_members=len(members),
+            members_to_charge=len(due),
+            amount_each=fee_type.amount,
+            total=fee_type.amount * len(due),
+            currency=fee_type.currency,
+        )
+
+    async def confirm(self, fee_type: FeeType, *, starts_on: date) -> FeeType:
+        """Let the daily job charge this fee from ``starts_on``.
+
+        The date can still be moved until it arrives. The change is audited
+        with the admin who made it (AuditableMixin).
+        """
+        if fee_type.charging_starts_on == starts_on and fee_type.is_active:
+            return fee_type  # the same request again
+        today = date.today()
+        self._require_schedulable(fee_type, today)
+        if starts_on < today:
+            raise ValueError("The start date cannot be in the past")
+        fee_type.charging_starts_on = starts_on
+        await self._session.flush()
+        _log.info(
+            "fees.charging_confirmed", fee_type_code=fee_type.code, starts_on=str(starts_on)
+        )
+        return fee_type
 
 
 class FeeAssessmentService:

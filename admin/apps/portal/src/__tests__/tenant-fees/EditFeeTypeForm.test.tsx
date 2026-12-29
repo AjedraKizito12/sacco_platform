@@ -20,6 +20,7 @@ const feeType: FeeTypeOut = {
   id: "f1", code: "annual", name: "Annual Fee", description: "Yearly", applicable_to: "member",
   amount_kind: "fixed", amount: "20000.00", percentage_basis: null, percentage_rate: null,
   currency: "UGX", trigger_kind: "schedule", event_name: null, schedule_config: null,
+  charging_starts_on: null, charging_status: null,
   gl_income_account_code: "4200", gl_receivable_account_code: "1300", is_active: true,
   requires_collection: false,
 };

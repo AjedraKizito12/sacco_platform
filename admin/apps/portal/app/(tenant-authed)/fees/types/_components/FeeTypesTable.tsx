@@ -7,6 +7,7 @@ import {
   DataTable,
   type DataTableProps,
   Money,
+  StatusBadge,
   useTableUrlState,
 } from "@sacco/ui";
 import type { FeeTypeOut } from "@sacco/schemas";
@@ -34,6 +35,17 @@ const columns: DataTableProps<FeeTypeOut>["columns"] = [
     cell: ({ row }) => <Money amount={row.original.amount} />,
   },
   { id: "trigger_kind", accessorKey: "trigger_kind", header: "Trigger" },
+  {
+    id: "charging_status",
+    accessorKey: "charging_status",
+    header: "Automatic charging",
+    cell: ({ row }) =>
+      row.original.charging_status ? (
+        <StatusBadge entity="fee_charging" status={row.original.charging_status} />
+      ) : (
+        "—"
+      ),
+  },
   {
     id: "is_active",
     accessorKey: "is_active",
