@@ -102,7 +102,12 @@ lint: ## ruff check app/ tests/
 mypy: ## mypy app/
 	$(PY) -m mypy app/
 
-ci: lint mypy test ## Run everything CI runs (ruff + mypy + pytest)
+check-boundaries: ## Code-boundary checks CI runs (loan snapshots, outbox imports, design tokens)
+	bash scripts/check_snapshot_writes.sh
+	bash scripts/check_outbox_imports.sh
+	bash scripts/check-tokens-sync.sh
+
+ci: lint mypy check-boundaries test ## Run everything the server CI runs
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 

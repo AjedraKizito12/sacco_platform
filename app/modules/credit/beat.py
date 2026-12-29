@@ -36,7 +36,7 @@ async def _accrue_for_tenant(schema_name: str, engine: AsyncEngine) -> int:
     Returns count of accruals posted.
     """
     from app.modules.credit.models import Loan, LoanInstallment
-    from app.modules.ledger.service import LedgerService
+    from app.modules.credit.services.snapshot import LoanSnapshotService
 
     factory = async_sessionmaker(engine, expire_on_commit=False)
     today = date.today()
@@ -58,6 +58,7 @@ async def _accrue_for_tenant(schema_name: str, engine: AsyncEngine) -> int:
             ).scalars().all()
         )
 
+        snapshots = LoanSnapshotService(session)
         for loan in loans:
             installments = list(
                 (
@@ -88,33 +89,13 @@ async def _accrue_for_tenant(schema_name: str, engine: AsyncEngine) -> int:
 
                 try:
                     async with session.begin_nested():
-                        ledger_svc = LedgerService(session)
-                        await ledger_svc.post_journal_entry(
-                            reference=f"LOAN-ACCRUE-{loan.id}-P{installment.period_number}",
-                            description=(
-                                f"Interest accrual: {loan.loan_reference}"
-                                f" period {installment.period_number}"
-                            ),
+                        await snapshots.accrue_interest(
+                            loan=loan,
+                            installment=installment,
+                            amount=period_interest,
                             posted_by=_SYSTEM_ACTOR,
                             idempotency_key=idem_key,
-                            lines=[
-                                {
-                                    "account_id": loan.gl_interest_receivable_id,
-                                    "debit_amount": period_interest,
-                                    "credit_amount": Decimal("0"),
-                                    "sub_ledger_type": "loan",
-                                    "sub_ledger_id": loan.id,
-                                },
-                                {
-                                    "account_id": loan.gl_interest_income_id,
-                                    "debit_amount": Decimal("0"),
-                                    "credit_amount": period_interest,
-                                    "sub_ledger_type": "loan",
-                                    "sub_ledger_id": loan.id,
-                                },
-                            ],
                         )
-                        loan.accrued_interest = loan.accrued_interest + period_interest
                         accrued_count += 1
                 except Exception as exc:
                     _log.error(

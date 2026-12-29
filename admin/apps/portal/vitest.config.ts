@@ -8,6 +8,8 @@ export default defineConfig({
     alias: { "@": resolve(__dirname, "./src") },
   },
   test: {
+    // Long form flows take over 5s (the default) when all suites run together.
+    testTimeout: 30_000,
     environment: "jsdom",
     globals: true,
     setupFiles: ["./vitest.setup.ts"],

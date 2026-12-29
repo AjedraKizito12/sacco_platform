@@ -786,7 +786,8 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
   accounting reports. The two are reconciled nightly by `reconcile_loan_snapshots`.
 - All snapshot updates happen inside `app/modules/credit/services/` in a single transaction
   with the matching GL post. No other code path may UPDATE the snapshot columns.
-  CI enforces this with a ripgrep check (see `scripts/check_snapshot_writes.sh`).
+  CI enforces this by parsing the code (`scripts/check_snapshot_writes.py`, run by
+  `scripts/check_snapshot_writes.sh`). Background jobs write through `LoanSnapshotService`.
 - Every `journal_line` produced by a credit operation must carry `sub_ledger_type='loan'`
   and `sub_ledger_id=loan.id`. Lines without `sub_ledger_id` are not queryable in the
   loan sub-ledger.

@@ -16,23 +16,13 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: ruff check
-        run: ruff check app/ tests/
+        run: ruff check app/ tests/ scripts/check_snapshot_writes.py scripts/check_no_skipped_tests.py
 
       - name: mypy
         run: mypy app/
 
       - name: Enforce outbox import boundary
-        run: |
-          # Fail if aio_pika / pika / kombu is imported outside app/core/outbox/
-          # app/main.py is excluded: it uses aio_pika only for the /readyz health check.
-          if rg "import (pika|aio_pika|kombu)" --glob "**/*.py" \
-               --glob "!app/core/outbox/**" \
-               --glob "!app/main.py" \
-               app/ tests/ 2>/dev/null; then
-            echo "ERROR: Direct RabbitMQ client import detected outside app/core/outbox/"
-            exit 1
-          fi
-          echo "Outbox boundary check passed."
+        run: bash scripts/check_outbox_imports.sh
 
       - name: Enforce credit snapshot write boundary
         run: bash scripts/check_snapshot_writes.sh

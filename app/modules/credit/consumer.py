@@ -21,6 +21,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
+from app.modules.credit.services.snapshot import LoanSnapshotService
 from app.workers.celery_app import celery_app
 
 _log = structlog.get_logger(__name__)
@@ -108,47 +109,26 @@ async def _handle_event(  # noqa: PLR0913
     payload: dict[str, Any],
 ) -> None:
     """Dispatch a single event to the appropriate handler."""
+    if payload.get("target_type") != "loan":
+        return
+    snapshots = LoanSnapshotService(session)
+    loan_id = uuid.UUID(payload["target_id"])
     if event_type == "FeeAssessmentCreated":
-        if payload.get("target_type") != "loan":
-            return
-        loan_id = uuid.UUID(payload["target_id"])
-        amount = Decimal(payload["amount"])
-        update_sql = (  # noqa: S608
-            f"UPDATE {schema_name}.loans "  # noqa: S608
-            "SET accrued_penalties = accrued_penalties + :amount WHERE id = :loan_id"
+        found = await snapshots.add_penalty(
+            schema_name=schema_name, loan_id=loan_id, amount=Decimal(payload["amount"])
         )
-        updated = await session.execute(
-            text(update_sql),
-            {"amount": amount, "loan_id": loan_id},
-        )
-        if updated.rowcount == 0:  # type: ignore[attr-defined]
-            _log.warning(
-                "credit.consumer.loan_not_found",
-                loan_id=str(loan_id),
-                event_id=str(event_id),
-            )
-
     elif event_type == "FeeCollectionCreated":
-        if payload.get("target_type") != "loan":
-            return
-        loan_id = uuid.UUID(payload["target_id"])
-        amount_collected = Decimal(payload["amount_collected"])
-        update_sql = (  # noqa: S608
-            f"UPDATE {schema_name}.loans "  # noqa: S608
-            "SET accrued_penalties = GREATEST(accrued_penalties - :amount, 0), "
-            "    total_paid_penalties = total_paid_penalties + :amount "
-            "WHERE id = :loan_id"
+        found = await snapshots.collect_penalty(
+            schema_name=schema_name, loan_id=loan_id, amount=Decimal(payload["amount_collected"])
         )
-        updated = await session.execute(
-            text(update_sql),
-            {"amount": amount_collected, "loan_id": loan_id},
+    else:
+        return
+    if not found:
+        _log.warning(
+            "credit.consumer.loan_not_found",
+            loan_id=str(loan_id),
+            event_id=str(event_id),
         )
-        if updated.rowcount == 0:  # type: ignore[attr-defined]
-            _log.warning(
-                "credit.consumer.loan_not_found",
-                loan_id=str(loan_id),
-                event_id=str(event_id),
-            )
 
 
 async def _run_consume_credit_events() -> dict[str, int]:
