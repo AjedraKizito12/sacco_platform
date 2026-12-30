@@ -61,7 +61,7 @@ describe("GuarantorsSection", () => {
   it("renders a guarantor row with member label and status", () => {
     renderSection();
     expect(screen.getByText("Ben Okello (M-0002)")).toBeInTheDocument();
-    expect(screen.getByText("Pending")).toBeInTheDocument();
+    expect(screen.getByText("Awaiting consent")).toBeInTheDocument();
   });
 
   it("accepts a guarantor with its member id", async () => {

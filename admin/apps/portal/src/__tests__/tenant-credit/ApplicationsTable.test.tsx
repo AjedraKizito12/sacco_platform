@@ -61,7 +61,7 @@ describe("ApplicationsTable", () => {
       "/credit/applications/a1",
     );
     expect(screen.getByText("Personal Loan")).toBeInTheDocument();
-    expect(screen.getByText("Pending")).toBeInTheDocument();
+    expect(screen.getByText("Submitted")).toBeInTheDocument();
   });
 
   it("shows the empty state", () => {
