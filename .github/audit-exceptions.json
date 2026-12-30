@@ -52,5 +52,20 @@
     "package": "elliptic",
     "ids": ["GHSA-848j-6mx2-7j84"],
     "reason": "No fixed release. A browser stand-in for Node crypto that Storybook 8 bundles; nothing here signs with it."
+  },
+  {
+    "ecosystem": "pnpm",
+    "package": "html-minifier-terser",
+    "ids": [
+      "GHSA-fqqw-8w82-9whr",
+      "GHSA-xj2w-hgmw-33h3",
+      "GHSA-xwg2-h89f-j6f4",
+      "GHSA-8qm5-hj8f-2jcg",
+      "GHSA-rhj3-8v7v-9x9v",
+      "GHSA-8hjf-fpv2-qp3w",
+      "GHSA-w94h-pxwq-2r67",
+      "GHSA-64vc-xmc6-68xc"
+    ],
+    "reason": "No fixed release. Storybook 8 uses it to minify its own page template from this repository; never deployed and never given outside HTML."
   }
 ]
