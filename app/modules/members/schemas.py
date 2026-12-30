@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
 from app.core.kyc.schemas import KycCompletionOut
 from app.modules.members.models import KycSubmission
@@ -13,18 +13,27 @@ Gender = Literal["male", "female", "other"]
 IdDocumentType = Literal["national_id", "passport", "driving_license"]
 
 
+def _blank_to_none(value: Any) -> Any:
+    return None if isinstance(value, str) and not value.strip() else value
+
+
+# A form sends "" for a box left empty. Stored as "", the second member without
+# an email or national ID would clash with the first on the unique columns.
+OptionalText = Annotated[str | None, BeforeValidator(_blank_to_none)]
+
+
 # ── Request schemas ───────────────────────────────────────────────────────────
 
 class MemberIn(BaseModel):
     full_name: str = Field(..., min_length=1, max_length=200)
     date_of_birth: date
     gender: Gender
-    phone: str | None = None
-    email: str | None = None
-    physical_address: str | None = None
-    national_id_number: str | None = None
+    phone: OptionalText = None
+    email: OptionalText = None
+    physical_address: OptionalText = None
+    national_id_number: OptionalText = None
     id_document_type: IdDocumentType | None = None
-    id_document_number: str | None = None
+    id_document_number: OptionalText = None
     id_issued_date: date | None = None
     id_expiry_date: date | None = None
 
@@ -97,6 +106,15 @@ class KycSubmissionIn(MemberKycValues):
     An omitted/None field clears the member value at approve time (the
     portal form prefills current values, so a blank is intentional).
     """
+
+    phone: OptionalText = None
+    email: OptionalText = None
+    physical_address: OptionalText = None
+    national_id_number: OptionalText = None
+    id_document_number: OptionalText = None
+    next_of_kin_name: OptionalText = None
+    next_of_kin_phone: OptionalText = None
+    occupation: OptionalText = None
 
 
 class KycSubmissionOut(BaseModel):

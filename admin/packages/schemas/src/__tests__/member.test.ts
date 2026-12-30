@@ -1,6 +1,8 @@
 // admin/packages/schemas/src/__tests__/member.test.ts
 import { describe, expect, it } from "vitest";
 import {
+  idDocumentTypeSchema,
+  memberGenderSchema,
   memberRegistrationSchema,
   memberStatusChangeSchema,
   type MemberOut,
@@ -12,7 +14,7 @@ describe("memberRegistrationSchema", () => {
       memberRegistrationSchema.parse({
         full_name: "Mary Akello",
         date_of_birth: "1990-05-12",
-        gender: "F",
+        gender: "female",
       }),
     ).not.toThrow();
   });
@@ -27,12 +29,18 @@ describe("memberRegistrationSchema", () => {
     ).toThrow();
   });
 
+  it("offers exactly the values the API accepts", () => {
+    // app/modules/members/schemas.py: Gender and IdDocumentType.
+    expect(memberGenderSchema.options).toEqual(["male", "female", "other"]);
+    expect(idDocumentTypeSchema.options).toEqual(["national_id", "passport", "driving_license"]);
+  });
+
   it("accepts an empty optional email", () => {
     expect(() =>
       memberRegistrationSchema.parse({
         full_name: "Mary",
         date_of_birth: "1990-05-12",
-        gender: "F",
+        gender: "female",
         email: "",
       }),
     ).not.toThrow();
@@ -43,7 +51,7 @@ describe("memberRegistrationSchema", () => {
       memberRegistrationSchema.parse({
         full_name: "Mary",
         date_of_birth: "1990-05-12",
-        gender: "F",
+        gender: "female",
         phone: "phone???",
       }),
     ).toThrow();
@@ -79,7 +87,7 @@ describe("MemberOut", () => {
       member_number: "M-0001",
       full_name: "Ada Loan",
       date_of_birth: "2000-01-01",
-      gender: "F",
+      gender: "female",
       phone: null,
       email: null,
       physical_address: null,

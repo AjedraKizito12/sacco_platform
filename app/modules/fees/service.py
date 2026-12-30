@@ -170,7 +170,8 @@ class ScheduledFeeService:
             period_start=period_start,
             period_end=period_end,
             next_charge_on=next_charge_on,
-            next_charge_soon=next_charge_on - on <= _CHARGES_CLOSE_TOGETHER,
+            # With nobody due on the first date there is no first charge.
+            next_charge_soon=bool(due) and next_charge_on - on <= _CHARGES_CLOSE_TOGETHER,
             active_members=len(members),
             members_to_charge=len(due),
             amount_each=fee_type.amount,

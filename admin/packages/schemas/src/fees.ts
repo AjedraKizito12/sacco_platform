@@ -102,7 +102,7 @@ export interface FeeChargingPreviewOut {
   period_start: string;
   period_end: string;
   next_charge_on: string;
-  /** The next charge follows within 60 days of the first. */
+  /** Members are charged on the first date and again within 60 days. */
   next_charge_soon: boolean;
   active_members: number;
   members_to_charge: number;

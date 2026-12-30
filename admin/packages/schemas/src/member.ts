@@ -1,15 +1,12 @@
 // admin/packages/schemas/src/member.ts
+// Option values mirror app/modules/members/schemas.py; any other value is refused (422).
 import { z } from "zod";
 import { isoDate, uuid } from "./common";
+import { ID_DOCUMENT_TYPES } from "./kyc";
 
-export const memberGenderSchema = z.enum(["M", "F", "X"]);
+export const memberGenderSchema = z.enum(["male", "female", "other"]);
 
-export const idDocumentTypeSchema = z.enum([
-  "national_id",
-  "passport",
-  "driving_license",
-  "voters_card",
-]);
+export const idDocumentTypeSchema = z.enum(ID_DOCUMENT_TYPES);
 
 export const memberRegistrationSchema = z.object({
   full_name: z.string().trim().min(1, "Full name is required").max(200),

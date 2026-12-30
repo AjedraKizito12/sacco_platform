@@ -54,7 +54,7 @@ class FeeChargingPreviewOut(BaseModel):
     period_start: date
     period_end: date
     next_charge_on: date
-    # The next charge follows within 60 days of the first.
+    # Members are charged on the first date and again within 60 days.
     next_charge_soon: bool
     active_members: int
     members_to_charge: int

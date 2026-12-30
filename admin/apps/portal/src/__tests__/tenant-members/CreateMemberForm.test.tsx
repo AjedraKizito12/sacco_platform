@@ -50,7 +50,7 @@ describe("CreateMemberForm", () => {
 
     expect(await screen.findByText(/member registered/i)).toBeInTheDocument();
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ full_name: "Ada Loan", date_of_birth: "2000-01-01", gender: "F" }),
+      expect.objectContaining({ full_name: "Ada Loan", date_of_birth: "2000-01-01", gender: "female" }),
     );
     expect(push).toHaveBeenCalledWith("/members/m9");
   });

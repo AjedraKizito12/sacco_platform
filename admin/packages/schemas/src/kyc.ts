@@ -141,9 +141,8 @@ export interface MemberSelfKycOut {
 // ---- Member KYC submissions (increment 5). Wire shapes mirror
 // app/modules/members/schemas.py; dates are ISO strings over the wire. ----
 
-// NOTE: do NOT reuse member.ts's idDocumentTypeSchema here — it includes
-// "voters_card", which the backend's ck_members_id_doc_type / Pydantic
-// Literal reject. Also do NOT export a type named IdDocumentType from this
+// The only values the backend's ck_members_id_doc_type / Pydantic Literal
+// accept; member.ts uses this list. Do NOT export a type named IdDocumentType from this
 // file — member.ts already exports one and index.ts re-exports both files
 // (`export *`), so a second export with that name breaks the build.
 export const ID_DOCUMENT_TYPES = ["national_id", "passport", "driving_license"] as const;

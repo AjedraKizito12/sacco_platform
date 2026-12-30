@@ -72,6 +72,15 @@ async def test_register_member_duplicate_email_returns_409(client):
     assert resp.status_code == 409, resp.text
 
 
+async def test_members_without_email_or_national_id_do_not_clash(client):
+    """The portal sends "" for boxes left empty; that is not a shared email."""
+    blank = {"email": "", "national_id_number": " ", "phone": "", "id_document_number": ""}
+    for _ in range(2):
+        resp = await client.post("/members", json={**_member_body(), **blank}, headers=HEADERS)
+        assert resp.status_code == 201, resp.text
+        assert [resp.json()[k] for k in blank] == [None] * 4
+
+
 async def test_list_members_returns_200(client):
     await client.post("/members", json=_member_body(), headers=HEADERS)
     resp = await client.get("/members", headers=HEADERS)

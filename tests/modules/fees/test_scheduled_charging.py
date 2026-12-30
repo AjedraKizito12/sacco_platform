@@ -205,6 +205,27 @@ async def test_next_charge_warning_starts_at_60_days(
     assert not on_the_day.next_charge_soon
 
 
+async def test_no_close_together_warning_when_nobody_is_due_first(
+    test_engine: AsyncEngine, schema: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Members already covered for the year are charged once, on the next date."""
+    await _run(test_engine, schema, CONFIRM_ANNUAL_FEE)
+    async with _open(test_engine, schema) as session:
+        svc = ScheduledFeeService(session)
+        fee = await _annual_fee(session)
+        yearly = svc.next_scheduled_date(fee, date.today() + timedelta(days=2))
+    _pretend_today(monkeypatch, yearly - timedelta(days=1))
+    assert await beat._assess_scheduled_for_tenant(schema, test_engine) == 2
+    async with _open(test_engine, schema) as session:
+        fee = await _annual_fee(session)
+        preview = await ScheduledFeeService(session).preview(
+            fee, starts_on=yearly - timedelta(days=1)
+        )
+    assert preview.members_to_charge == 0
+    assert preview.next_charge_on == yearly
+    assert not preview.next_charge_soon
+
+
 async def test_preview_counts_only_who_would_be_charged(test_engine: AsyncEngine, schema: str) -> None:
     async with _open(test_engine, schema) as session:
         svc = ScheduledFeeService(session)

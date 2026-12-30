@@ -29,16 +29,15 @@ import { useAuth } from "@/auth/use-auth";
 import { apiErrorMessage } from "@/lib/api-error";
 
 const GENDER_OPTIONS = [
-  { value: "M", label: "Male" },
-  { value: "F", label: "Female" },
-  { value: "X", label: "Other" },
+  { value: "male", label: "Male" },
+  { value: "female", label: "Female" },
+  { value: "other", label: "Other" },
 ] as const;
 
 const ID_DOCUMENT_OPTIONS = [
   { value: "national_id", label: "National ID" },
   { value: "passport", label: "Passport" },
   { value: "driving_license", label: "Driving license" },
-  { value: "voters_card", label: "Voter's card" },
 ] as const;
 
 export function CreateMemberForm() {
