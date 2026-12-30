@@ -380,6 +380,34 @@ class SavingsService:
 
     # ── Withdrawal (Maker-Checker) ────────────────────────────────────────────
 
+    async def check_withdrawal(
+        self, savings_account_id: uuid.UUID, amount: Decimal, *, lock: bool = False
+    ) -> None:
+        """Raise ValueError unless ``amount`` can leave this account now.
+
+        Savings pledged as a loan guarantee cannot be withdrawn. Checked when the
+        withdrawal is requested and again, with ``lock=True``, when it is approved:
+        other money may have left the account in between.
+        """
+        if lock:
+            await self._session.execute(
+                select(SavingsAccount.id)
+                .where(SavingsAccount.id == savings_account_id)
+                .with_for_update()
+            )
+        account = await self.get_account(savings_account_id)
+        available = await self.get_available_balance(savings_account_id)
+        if amount > available:
+            raise ValueError(
+                f"Insufficient balance: requested {amount}, available {available}"
+            )
+        remaining = await self.get_balance(savings_account_id) - amount
+        if remaining < account.minimum_balance:
+            raise ValueError(
+                f"Withdrawal would breach minimum balance: "
+                f"balance after withdrawal {remaining} < minimum {account.minimum_balance}"
+            )
+
     async def submit_withdrawal(
         self,
         *,
@@ -427,19 +455,7 @@ class SavingsService:
             payment_account_id, "cash_payment"
         )
 
-        balance = await self.get_balance(savings_account_id)
-
-        if amount > balance:
-            raise ValueError(
-                f"Insufficient balance: requested {amount}, available {balance}"
-            )
-
-        remaining = balance - amount
-        if remaining < account.minimum_balance:
-            raise ValueError(
-                f"Withdrawal would breach minimum balance: "
-                f"balance after withdrawal {remaining} < minimum {account.minimum_balance}"
-            )
+        await self.check_withdrawal(savings_account_id, amount)
 
         from app.modules.maker_checker.service import ApprovalService
 

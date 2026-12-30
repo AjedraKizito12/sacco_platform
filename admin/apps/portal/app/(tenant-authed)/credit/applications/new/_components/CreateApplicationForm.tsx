@@ -40,7 +40,15 @@ export interface MemberOption {
 export interface ProductOption {
   id: string;
   name: string;
+  /** Where this product may be paid out; the API refuses any other. */
+  disbursement_destinations: string[];
 }
+type Destination = LoanApplicationInput["disbursement_destination"];
+const DESTINATIONS: { value: Destination; label: string }[] = [
+  { value: "member_savings", label: "Member savings" },
+  { value: "cash", label: "Cash" },
+  { value: "internal_gl", label: "Internal GL" },
+];
 const payoutUse = (destination: string): AccountUse =>
   destination === "cash" ? "cash_payment" : "loan_payout_internal";
 
@@ -58,7 +66,9 @@ export function CreateApplicationForm({
   const router = useRouter();
   const { resources } = useAuth();
   const payoutDefault = (destination: string) =>
-    onlyAccountFor(glAccounts, payoutUse(destination))?.id ?? "";
+    destination === "member_savings"
+      ? undefined
+      : (onlyAccountFor(glAccounts, payoutUse(destination))?.id ?? "");
   const [idemKey] = useState(() => crypto.randomUUID());
 
   const form = useForm<LoanApplicationInput>({
@@ -74,6 +84,16 @@ export function CreateApplicationForm({
       idempotency_key: idemKey,
     },
   });
+  const product = products.find((p) => p.id === form.watch("loan_product_id"));
+  const destination = form.watch("disbursement_destination");
+  const destinations = DESTINATIONS.filter(
+    (d) => !product || product.disbursement_destinations.includes(d.value),
+  );
+  const chooseDestination = (next: Destination) => {
+    form.setValue("disbursement_destination", next);
+    // The other destination's accounts don't apply any more.
+    form.setValue("disbursement_account_id", payoutDefault(next));
+  };
 
   const mutation = useTypedMutation<LoanApplicationOut, LoanApplicationInput>(
     async (vars) => {
@@ -119,7 +139,12 @@ export function CreateApplicationForm({
       <FormSection columns={2}>
       <FormField control={form.control} name="loan_product_id" label="Product" required
         render={({ field, id, describedBy, invalid }) => (
-          <Select value={field.value} onValueChange={field.onChange}>
+          <Select value={field.value} onValueChange={(productId) => {
+            field.onChange(productId);
+            const allowed = products.find((p) => p.id === productId)?.disbursement_destinations ?? [];
+            const first = DESTINATIONS.find((d) => allowed.includes(d.value));
+            if (first && !allowed.includes(destination)) chooseDestination(first.value);
+          }}>
             <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
               <SelectValue placeholder="Choose a product…" />
             </SelectTrigger>
@@ -160,26 +185,29 @@ export function CreateApplicationForm({
         )} />
       <FormField control={form.control} name="disbursement_destination" label="Disbursement destination" required
         render={({ field, id, describedBy, invalid }) => (
-          <Select value={field.value} onValueChange={(destination) => {
-            field.onChange(destination);
-            // The other destination's accounts don't apply any more.
-            form.setValue("disbursement_account_id", payoutDefault(destination));
-          }}>
+          <Select value={field.value} onValueChange={(next) => chooseDestination(next as Destination)}>
             <SelectTrigger id={id} aria-describedby={describedBy} aria-invalid={invalid}>
               <SelectValue placeholder="Choose…" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="cash">Cash</SelectItem>
-              <SelectItem value="internal_gl">Internal GL</SelectItem>
+              {destinations.map((d) => (
+                <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         )} />
+      {destination === "member_savings" ? (
+        <p className="self-end text-[var(--text-secondary)]">
+          Paid into the member&apos;s savings. The account is chosen at payout.
+        </p>
+      ) : (
       <FormField control={form.control} name="disbursement_account_id" label="Disbursement account" required
         render={({ field, id, describedBy, invalid }) => (
-          <GlAccountSelect id={id} accounts={glAccounts} use={payoutUse(form.watch("disbursement_destination"))}
-            value={field.value} onChange={field.onChange}
+          <GlAccountSelect id={id} accounts={glAccounts} use={payoutUse(destination)}
+            value={field.value ?? ""} onChange={field.onChange}
             describedBy={describedBy} invalid={invalid} />
         )} />
+      )}
       </FormSection>
     </FormDialog>
   );

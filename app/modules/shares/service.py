@@ -318,6 +318,26 @@ class ShareService:
 
     # ── Share Redemption (Maker-Checker) ──────────────────────────────────────
 
+    async def check_redemption(
+        self, share_account_id: uuid.UUID, quantity: int, *, lock: bool = False
+    ) -> None:
+        """Raise ValueError unless the account holds ``quantity`` shares now.
+
+        Checked when the redemption is requested and again, with ``lock=True``,
+        when it is approved: other shares may have been redeemed in between.
+        """
+        if lock:
+            await self._session.execute(
+                select(MemberShareAccount.id)
+                .where(MemberShareAccount.id == share_account_id)
+                .with_for_update()
+            )
+        shares_held, _ = await self.get_balance(share_account_id)
+        if quantity > shares_held:
+            raise ValueError(
+                f"Insufficient shares: requested {quantity}, held {shares_held}"
+            )
+
     async def submit_redemption(
         self,
         *,
@@ -364,11 +384,7 @@ class ShareService:
             payment_account_id, "cash_payment"
         )
 
-        shares_held, _ = await self.get_balance(share_account_id)
-        if quantity > shares_held:
-            raise ValueError(
-                f"Insufficient shares: requested {quantity}, held {shares_held}"
-            )
+        await self.check_redemption(share_account_id, quantity)
 
         amount = Decimal(quantity) * product.par_value
 

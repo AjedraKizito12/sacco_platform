@@ -15,8 +15,12 @@ export const loanApplicationSchema = z.object({
   requested_term_periods: intString({ min: 1 }),
   purpose: z.string().trim().min(10, "Purpose required").max(500),
   disbursement_destination: disbursementDestinationSchema,
-  disbursement_account_id: uuid,
+  // Left out for member_savings: the savings account is chosen at payout.
+  disbursement_account_id: uuid.optional(),
   idempotency_key: idempotencyKey,
+}).refine((v) => v.disbursement_destination === "member_savings" || !!v.disbursement_account_id, {
+  path: ["disbursement_account_id"],
+  message: "Choose the account the loan is paid from",
 });
 
 export const guarantorNominateSchema = z.object({

@@ -31,6 +31,7 @@ async def execute_withdraw(session: AsyncSession, payload: dict[str, Any]) -> di
     from app.core.outbox.publisher import EventPublisher
     from app.modules.ledger.service import LedgerService
     from app.modules.savings.models import SavingsAccount, SavingsTransaction
+    from app.modules.savings.service import SavingsService
 
     savings_account_id = uuid.UUID(payload["savings_account_id"])
     amount = Decimal(payload["amount"])
@@ -53,6 +54,10 @@ async def execute_withdraw(session: AsyncSession, payload: dict[str, Any]) -> di
             "amount": str(amount),
             "journal_entry_id": str(existing.journal_entry_id),
         }
+
+    # The balance may have changed since the request, for example through a second
+    # withdrawal that was waiting at the same time.
+    await SavingsService(session).check_withdrawal(savings_account_id, amount, lock=True)
 
     # GL: DEBIT savings liability, CREDIT payment account (cash/bank).
     # Exact reversal of a deposit.

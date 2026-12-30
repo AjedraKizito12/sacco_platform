@@ -218,6 +218,7 @@ async def test_no_close_together_warning_when_nobody_is_due_first(
     assert await beat._assess_scheduled_for_tenant(schema, test_engine) == 2
     async with _open(test_engine, schema) as session:
         fee = await _annual_fee(session)
+        fee.charging_starts_on = None  # switched off and on again: needs a new date
         preview = await ScheduledFeeService(session).preview(
             fee, starts_on=yearly - timedelta(days=1)
         )

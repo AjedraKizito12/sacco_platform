@@ -32,6 +32,7 @@ async def execute_redeem_shares(
     # Import inside function to avoid circular imports at module load time.
     from app.modules.ledger.service import LedgerService
     from app.modules.shares.models import ShareTransaction
+    from app.modules.shares.service import ShareService
 
     share_account_id = uuid.UUID(payload["share_account_id"])
     quantity = int(payload["quantity"])
@@ -40,6 +41,9 @@ async def execute_redeem_shares(
     share_capital_account_id = uuid.UUID(payload["share_capital_account_id"])
     posted_by = uuid.UUID(payload["posted_by"])
     idempotency_key = payload["idempotency_key"]
+
+    # Shares may have been redeemed since the request.
+    await ShareService(session).check_redemption(share_account_id, quantity, lock=True)
 
     # Post GL: DEBIT share capital (equity), CREDIT payment account (cash/bank).
     # This is the exact reversal of a purchase.

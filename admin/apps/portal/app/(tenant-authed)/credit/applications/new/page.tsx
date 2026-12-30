@@ -38,6 +38,7 @@ export default async function NewLoanApplicationPage({
   const productOptions: ProductOption[] = (products ?? []).map((p) => ({
     id: p.id,
     name: p.name,
+    disbursement_destinations: p.disbursement_destinations,
   }));
 
   return (

@@ -891,6 +891,82 @@ async def test_savings_transaction_accepts_external_debit_type(test_engine):
 
 
 @pytest.mark.anyio
+async def test_second_waiting_withdrawal_cannot_overdraw(test_engine):
+    """Both fitted the balance when requested; only one fits when approved."""
+    cash_id, liability_id = await _setup_gl_accounts(test_engine)
+    product_id = await _setup_product(test_engine, liability_id)  # minimum 500
+    account_id = await _setup_account(test_engine, product_id)
+    maker_id = uuid.uuid4()
+    session = await _new_session(test_engine)
+    try:
+        svc = SavingsService(session)
+        await svc.deposit(
+            savings_account_id=account_id, amount=Decimal("3000"), payment_account_id=cash_id,
+            posted_by=maker_id, idempotency_key="overdraw-dep",
+        )
+        requests = [
+            await svc.submit_withdrawal(
+                savings_account_id=account_id, amount=Decimal("2000"),
+                payment_account_id=cash_id, submitted_by=maker_id, idempotency_key=f"overdraw-{n}",
+            )
+            for n in (1, 2)
+        ]
+        await session.commit()
+    finally:
+        await session.close()
+
+    try:
+        outcomes = []
+        for request_id in requests:
+            session = await _new_session(test_engine)
+            try:
+                done = await ApprovalService(session).approve(
+                    request_id=request_id, actor_user_id=uuid.uuid4()
+                )
+                outcomes.append((done.status, (done.execution_result or {}).get("error")))
+                await session.commit()
+            finally:
+                await session.close()
+        assert outcomes[0] == ("executed", None)
+        assert outcomes[1][0] == "execution_failed"
+        assert "Insufficient balance" in str(outcomes[1][1])
+        session = await _new_session(test_engine)
+        try:
+            assert await SavingsService(session).get_balance(account_id) == Decimal("1000")
+            assert await LedgerService(session).get_account_balance(liability_id) == Decimal("1000")
+        finally:
+            await session.close()
+    finally:
+        await _cleanup_approvals(test_engine)
+        await _cleanup(test_engine)
+
+
+async def test_pledged_savings_cannot_be_withdrawn(test_engine, monkeypatch):
+    cash_id, liability_id = await _setup_gl_accounts(test_engine)
+    account_id = await _setup_account(
+        test_engine, await _setup_product(test_engine, liability_id)
+    )
+    session = await _new_session(test_engine)
+    try:
+        svc = SavingsService(session)
+        await svc.deposit(
+            savings_account_id=account_id, amount=Decimal("3000"), payment_account_id=cash_id,
+            posted_by=uuid.uuid4(), idempotency_key="pledged-dep",
+        )
+        balance = await svc.get_balance(account_id)
+
+        async def available(_id: uuid.UUID) -> Decimal:
+            return balance - Decimal("2000")  # 2000 guarantees somebody's loan
+
+        monkeypatch.setattr(svc, "get_available_balance", available)
+        with pytest.raises(ValueError, match="available 1000"):
+            await svc.check_withdrawal(account_id, Decimal("1500"))
+        await svc.check_withdrawal(account_id, Decimal("1000"), lock=True)
+    finally:
+        await session.close()
+        await _cleanup(test_engine)
+
+
 async def test_get_available_balance_subtracts_active_liens(test_engine: AsyncEngine) -> None:
     """Available balance = raw balance - SUM(active current_lien)."""
     from app.modules.credit.models import (

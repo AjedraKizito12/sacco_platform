@@ -533,6 +533,42 @@ async def test_executor_redeems_shares_and_posts_gl(test_engine):
         await _cleanup(test_engine)
 
 
+async def test_second_waiting_redemption_cannot_oversell(test_engine):
+    cash_id, equity_id = await _setup_gl_accounts(test_engine)
+    account_id = await _setup_account(test_engine, await _setup_product(test_engine, equity_id))
+    maker_id = uuid.uuid4()
+    session = await _new_session(test_engine)
+    try:
+        svc = ShareService(session)
+        await svc.purchase_shares(
+            share_account_id=account_id, quantity=10, payment_account_id=cash_id,
+            posted_by=maker_id, idempotency_key="oversell-buy",
+        )
+        requests = [
+            await svc.submit_redemption(
+                share_account_id=account_id, quantity=7, payment_account_id=cash_id,
+                submitted_by=maker_id, idempotency_key=f"oversell-{n}",
+            )
+            for n in (1, 2)
+        ]
+        await session.commit()
+        statuses = []
+        for request_id in requests:
+            await session.execute(text("SET LOCAL search_path TO tenant_test, platform"))
+            done = await ApprovalService(session).approve(
+                request_id=request_id, actor_user_id=uuid.uuid4()
+            )
+            statuses.append(done.status)
+            await session.commit()
+        assert statuses == ["executed", "execution_failed"]
+        await session.execute(text("SET LOCAL search_path TO tenant_test, platform"))
+        assert (await svc.get_balance(account_id))[0] == 3
+    finally:
+        await session.close()
+        await _cleanup_approvals(test_engine)
+        await _cleanup(test_engine)
+
+
 async def test_list_accounts_returns_holdings_and_filters_by_member(test_engine):
     cash_id, equity_id = await _setup_gl_accounts(test_engine)
     product_id = await _setup_product(test_engine, equity_id)

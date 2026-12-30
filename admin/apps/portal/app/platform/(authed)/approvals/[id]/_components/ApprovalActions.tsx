@@ -18,9 +18,11 @@ import {
   rejectActionSchema,
   type ApproveActionInput,
   type RejectActionInput,
+  type ApprovalRequestOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
 import { apiErrorMessage } from "@/lib/api-error";
+import { toastApprovalOutcome } from "@/lib/approval-outcome";
 
 export interface ApprovalActionsProps {
   requestId: string;
@@ -57,22 +59,22 @@ export function ApprovalActions({
     defaultValues: { reason: "" },
   });
 
-  const approveMutation = useTypedMutation<unknown, ApproveActionInput>(
+  const approveMutation = useTypedMutation<ApprovalRequestOut | undefined, ApproveActionInput>(
     async (vars) => {
       // resources.makerChecker.approvePlatform is typed Promise<never>; cast to { data, error }.
       const res = await (
         resources.makerChecker.approvePlatform(
           requestId,
           vars as Record<string, unknown>,
-        ) as Promise<{ data?: unknown; error?: unknown }>
+        ) as Promise<{ data?: ApprovalRequestOut; error?: unknown }>
       );
       if (res.error) throw res.error;
       return res.data;
     },
     {
       invalidates,
-      onSuccess: () => {
-        toast.success("Request approved", { description: "The operation has been executed." });
+      onSuccess: (data) => {
+        toastApprovalOutcome(data);
         setApproveOpen(false);
         approveForm.reset();
         router.refresh();
