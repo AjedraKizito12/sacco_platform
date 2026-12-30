@@ -130,6 +130,12 @@ J. All forms: React Hook Form + Zod. Schemas in `@sacco/schemas`.
 K. Maker-checker UI patterns: action buttons labeled "Request X" not "X" when they create approval requests; confirm dialog explicitly states "This creates an approval request, not executes"; pending-approval banner on records with open approvals; approval inbox shows quorum ("1 of 2").
 L. `Idempotency-Key` auto-injected on all POST/PUT/PATCH/DELETE by the API client (UUID per user intent — same UUID across retries of the same form submission).
 M. No client-side data fetching for initial render. Server components fetch via the typed client; client components mutate via TanStack Query.
+   A page must show what the server holds now. Two pieces guarantee it, so
+   keep them: `RouterRedraw` in the root layout (works around a Next 15 bug that
+   leaves `router.refresh()` undrawn in production builds, vercel/next.js#86055,
+   and reloads on Back/Forward), and `staleTimes` 0 in `next.config.mjs`. The bug
+   does not show in `next dev`: check refresh behaviour on a real build. The redraw
+   part can go once the portal is on Next 16.3+.
 N. Do NOT modify anything outside `admin/` except: `docker-compose.yml` (add admin service), `Makefile` (add `admin-*` targets), `CLAUDE.md` (append portal subsection, update Phase 2 stack to "Next.js 15"), `.gitignore` (admin entries). Backend code, alembic, docker/, scripts/, tests/, app/ stay untouched.
    - **Scope exception (Phase 4 — Backups & DR):** Phase 4 is a sanctioned exception to this rule. It edits `docker-compose.yml` (postgres archiving image + `backup` sidecar), adds `infra/backups/` (pgBackRest config, sidecar image + scripts, systemd units), `app/platform_/ops/` + platform migration 014, and the operator surface `admin/apps/portal/app/platform/(authed)/operations/backups/`. See "Ops module contracts" below.
    - **Scope exception (Phase 5 — Observability & Monitoring):** Phase 5 is a

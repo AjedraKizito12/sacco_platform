@@ -4,6 +4,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemberOut } from "@sacco/schemas";
 
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+
 const enablePortalAccess = vi.fn();
 vi.mock("@/auth/use-auth", () => ({
   useAuth: () => ({ resources: { members: { enablePortalAccess } } }),
@@ -42,6 +45,7 @@ describe("PortalAccessCard", () => {
     expect(await screen.findByText("CODE-1")).toBeInTheDocument();
     expect(screen.getByText(message)).toBeInTheDocument();
     expect(enablePortalAccess).toHaveBeenCalledWith("m1");
+    expect(refresh).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: /recorded this/i }));
     expect(screen.queryByText("CODE-1")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /new password code/i })).toBeEnabled();

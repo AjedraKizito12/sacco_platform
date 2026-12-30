@@ -32,6 +32,11 @@ const nextConfig = {
   output: "standalone",
   reactStrictMode: true,
   poweredByHeader: false,
+  // Ask the server every time a page is opened. By default a link to a page
+  // seen in the last 5 minutes can show the old copy without asking, so a
+  // member reopened from the list still had the old status. RouterRedraw
+  // covers Back and Forward, which this setting does not.
+  experimental: { staleTimes: { dynamic: 0, static: 0 } },
   // Library packages from the workspace must be transpiled by Next so
   // their TypeScript / ESM exports work without pre-built dist/ output.
   transpilePackages: ["@sacco/ui", "@sacco/api-client", "@sacco/schemas"],

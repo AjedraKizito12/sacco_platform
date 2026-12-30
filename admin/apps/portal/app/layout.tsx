@@ -7,6 +7,7 @@ import "./globals.css";
 import { Toaster } from "@sacco/ui";
 import { AuthProvider } from "@/auth/AuthProvider";
 import { NavigationProgress } from "@/components/NavigationProgress";
+import { RouterRedraw } from "@/components/RouterRedraw";
 import { getServerTenantSlug } from "@/auth/server-helpers";
 import { getServerThemePrefs } from "@/theme/theme-cookie.server";
 import { ThemeProvider } from "@/theme/ThemeProvider";
@@ -67,6 +68,7 @@ export default async function RootLayout({
         <Suspense fallback={null}>
           <NavigationProgress />
         </Suspense>
+        <RouterRedraw />
         <ThemeProvider initial={themePrefs}>
           <NuqsAdapter>
             {/* No initialAuthContext: each audience's own layout sets it, and

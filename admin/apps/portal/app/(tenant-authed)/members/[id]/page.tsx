@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Card, FormattedDate, StatusBadge } from "@sacco/ui";
 import type {
+  ApprovalRequestOut,
   LoanOut,
   MemberKycOut,
   MemberOut,
@@ -12,6 +13,7 @@ import type {
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { KycCompletionCard } from "@/components/kyc/KycCompletionCard";
 import { ChangeMemberStatusButton } from "./_components/ChangeMemberStatusButton";
+import { PendingStatusChanges } from "./_components/PendingStatusChanges";
 import { PortalAccessCard } from "./_components/PortalAccessCard";
 import { MemberSavingsSection } from "./_components/MemberSavingsSection";
 import { MemberSharesSection } from "./_components/MemberSharesSection";
@@ -42,9 +44,15 @@ export default async function MemberDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources, slug } = await getTenantPageContext();
-  const [{ data }, { data: accounts }, { data: shareAccounts }, { data: loans }, { data: kyc }] =
-    await Promise.all([
+  const { user, resources, slug } = await getTenantPageContext();
+  const [
+    { data },
+    { data: accounts },
+    { data: shareAccounts },
+    { data: loans },
+    { data: kyc },
+    { data: statusChanges },
+  ] = await Promise.all([
       resources.members.get(id) as Promise<{ data?: MemberOut; error?: unknown }>,
       resources.savings.listAccounts({ member_id: id }) as Promise<{
         data?: SavingsAccountOut[];
@@ -62,6 +70,10 @@ export default async function MemberDetailPage({
         data?: MemberKycOut;
         error?: unknown;
       }>,
+      resources.makerChecker.listTenant({
+        status: "pending",
+        operation_type: "members.change_status",
+      }) as Promise<{ data?: ApprovalRequestOut[]; error?: unknown }>,
     ]);
   if (!data) notFound();
 
@@ -74,6 +86,12 @@ export default async function MemberDetailPage({
         </div>
         <ChangeMemberStatusButton memberId={data.id} currentStatus={data.status} />
       </div>
+
+      <PendingStatusChanges
+        memberId={data.id}
+        requests={statusChanges ?? []}
+        currentUserId={user.id}
+      />
 
       <Card className="flex flex-col gap-3 p-6">
         <h2 className="text-[var(--text-h5)] font-semibold">Identity</h2>

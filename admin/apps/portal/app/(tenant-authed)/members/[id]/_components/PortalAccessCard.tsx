@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button, Card, toast } from "@sacco/ui";
 import { queryKeys, useTypedMutation } from "@sacco/api-client";
 import type { EnablePortalAccessOut, MemberOut } from "@sacco/schemas";
@@ -17,9 +18,11 @@ function blockedReason(member: MemberOut): string | null {
 
 /** Lets staff give a member their portal password code; the member is emailed too. */
 export function PortalAccessCard({ member, slug }: { member: MemberOut; slug: string }) {
+  const router = useRouter();
   const { resources } = useAuth();
   const [issued, setIssued] = useState<EnablePortalAccessOut | null>(null);
-  const [on, setOn] = useState(member.portal_enabled);
+  const [turnedOn, setTurnedOn] = useState(false);
+  const on = member.portal_enabled || turnedOn;
   const blocked = blockedReason(member);
 
   const mutation = useTypedMutation<EnablePortalAccessOut, void>(
@@ -35,7 +38,8 @@ export function PortalAccessCard({ member, slug }: { member: MemberOut; slug: st
       invalidates: [queryKeys.members.root()],
       onSuccess: (data) => {
         setIssued(data);
-        setOn(true);
+        setTurnedOn(true);
+        router.refresh();
       },
       onError: (error) => {
         toast.error("Portal access was not set up", {
