@@ -357,3 +357,79 @@ async def test_execute_restructuring_idempotent(test_engine: AsyncEngine) -> Non
     assert r1.id == r2.id
 
     await _cleanup(test_engine)
+
+
+@pytest.mark.anyio
+async def test_replaced_installments_take_no_payment_and_no_interest(
+    test_engine: AsyncEngine,
+) -> None:
+    """After a restructuring only the new schedule is paid, charged or shown as late."""
+    from datetime import date, timedelta
+    from decimal import Decimal
+
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from app.core.config import get_settings
+    from app.modules.credit.beat import _accrue_for_tenant, _mark_arrears_for_tenant
+    from app.modules.credit.services.repayment import LoanRepaymentService
+    from app.modules.credit.services.restructuring import LoanRestructuringService
+    from tests.modules.credit.test_service import (
+        _make_disbursed_loan,
+        _new_session,
+        _setup_disbursement_accounts,
+    )
+
+    accounts = await _setup_disbursement_accounts(test_engine)
+    loan = await _make_disbursed_loan(test_engine, accounts, "reducing_balance")
+
+    session = await _new_session(test_engine)
+    await LoanRestructuringService(session)._execute_restructuring(
+        loan_id=loan.id,
+        restructuring_type="term_extension",
+        periods_added=2,
+        reason="Hardship",
+        actor_id=accounts["actor"],
+        idempotency_key=str(uuid.uuid4()),
+        approval_request_id=None,
+    )
+    # The replaced installments are all past due; the new ones are not.
+    for old in (
+        await session.scalars(
+            select(LoanInstallment).where(
+                LoanInstallment.loan_id == loan.id, LoanInstallment.is_superseded.is_(True)
+            )
+        )
+    ).all():
+        old.due_date = date.today() - timedelta(days=5)
+    await session.commit()
+    await session.close()
+
+    engine = create_async_engine(get_settings().database_url)
+    await _accrue_for_tenant(TEST_TENANT_SCHEMA, engine)
+    await _mark_arrears_for_tenant(TEST_TENANT_SCHEMA, engine)
+    await engine.dispose()
+
+    session = await _new_session(test_engine)
+    reloaded = await session.get(Loan, loan.id)
+    assert reloaded is not None
+    assert reloaded.accrued_interest == Decimal("0")
+    assert reloaded.status == "disbursed"
+    await LoanRepaymentService(session).apply_repayment(
+        loan_id=loan.id,
+        amount=Decimal("100"),
+        payment_account_id=accounts["disbursement_account"],
+        posted_by=accounts["actor"],
+        idempotency_key=f"rpy-{uuid.uuid4()}",
+    )
+    await session.commit()
+    paid = (
+        await session.scalars(
+            select(LoanInstallment).where(
+                LoanInstallment.loan_id == loan.id, LoanInstallment.principal_paid > 0
+            )
+        )
+    ).all()
+    assert [i.is_superseded for i in paid] == [False]
+    await session.close()
+
+    await _cleanup(test_engine)

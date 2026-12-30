@@ -105,6 +105,8 @@ async def member_loan_schedule(
             await session.execute(
                 _select(LoanInstallment)
                 .where(LoanInstallment.loan_id == loan_id)
+                # Installments replaced by a restructuring stay as history only.
+                .where(LoanInstallment.is_superseded.is_(False))
                 .order_by(LoanInstallment.period_number)
             )
         )
@@ -549,6 +551,8 @@ async def get_schedule(
             await session.execute(
                 _select(LoanInstallment)
                 .where(LoanInstallment.loan_id == loan_id)
+                # Installments replaced by a restructuring stay as history only.
+                .where(LoanInstallment.is_superseded.is_(False))
                 .order_by(LoanInstallment.period_number)
             )
         ).scalars().all()
@@ -841,7 +845,10 @@ async def get_loan_statement(
     """Return JSON loan statement with running balance."""
     from app.modules.credit.services.statement import LoanStatementService  # noqa: PLC0415
     svc = LoanStatementService(session)
-    lines = await svc.get_statement(loan_id=loan_id, from_date=from_date, to_date=to_date)
+    try:
+        lines = await svc.get_statement(loan_id=loan_id, from_date=from_date, to_date=to_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     return LoanStatementOut(
         loan_id=loan_id,
         from_date=from_date,
@@ -873,7 +880,10 @@ async def get_loan_statement_pdf(
 
     from app.modules.credit.services.statement import LoanStatementService  # noqa: PLC0415
     svc = LoanStatementService(session)
-    pdf_bytes = await svc.render_pdf(loan_id=loan_id, from_date=from_date, to_date=to_date)
+    try:
+        pdf_bytes = await svc.render_pdf(loan_id=loan_id, from_date=from_date, to_date=to_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     return FastAPIResponse(
         content=pdf_bytes,
         media_type="application/pdf",

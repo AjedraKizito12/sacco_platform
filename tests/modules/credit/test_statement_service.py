@@ -13,6 +13,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.modules.credit.services.repayment import LoanRepaymentService
 from app.modules.credit.services.statement import LoanStatementService
 from app.modules.ledger.models import JournalEntry, JournalLine
 from tests.modules.credit.test_service import (
@@ -171,6 +172,48 @@ async def test_get_statement_running_balance_correct(test_engine: AsyncEngine):
     finally:
         await session2.close()
         await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_statement_ends_at_what_the_member_owes(test_engine: AsyncEngine):
+    """A real payout and repayment: the other side of each journal is left out."""
+    accounts = await _setup_disbursement_accounts(test_engine)
+    loan = await _make_disbursed_loan(test_engine, accounts, "reducing_balance")
+
+    session = await _new_session(test_engine)
+    try:
+        await LoanRepaymentService(session).apply_repayment(
+            loan_id=loan.id,
+            amount=Decimal("1000"),
+            payment_account_id=accounts["disbursement_account"],
+            posted_by=accounts["actor"],
+            idempotency_key=f"rpy-{uuid.uuid4()}",
+        )
+        await session.commit()
+    finally:
+        await session.close()
+
+    session2 = await _new_session(test_engine)
+    try:
+        lines = await LoanStatementService(session2).get_statement(loan_id=loan.id)
+        assert [(ln.line_type, ln.debit, ln.credit) for ln in lines] == [
+            ("disbursement", loan.principal_amount, Decimal("0")),
+            ("repayment", Decimal("0"), Decimal("1000")),
+        ]
+        assert lines[-1].running_balance == loan.principal_amount - Decimal("1000")
+    finally:
+        await session2.close()
+        await _cleanup(test_engine)
+
+
+@pytest.mark.asyncio
+async def test_statement_of_an_unknown_loan_is_refused(test_engine: AsyncEngine):
+    session = await _new_session(test_engine)
+    try:
+        with pytest.raises(ValueError, match="not found"):
+            await LoanStatementService(session).get_statement(loan_id=uuid.uuid4())
+    finally:
+        await session.close()
 
 
 @pytest.mark.asyncio

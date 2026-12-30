@@ -24,7 +24,7 @@ _LINE_TYPE_MAP: dict[str, str] = {
     "LOAN-DISB": "disbursement",
     "LOAN-INT": "interest_booked",
     "LOAN-ACC": "interest_accrual",
-    "LOAN-REP": "repayment",
+    "LOAN-RPY": "repayment",
     "LOAN-WO": "write_off",
     "LOAN-REC": "recovery",
 }
@@ -55,7 +55,15 @@ class LoanStatementService:
 
         Lines are ordered chronologically. running_balance is computed by replay:
         debits increase the receivable (money owed), credits decrease it.
+
+        Both sides of a loan's journal carry the loan's id, so only the lines on
+        its two receivable accounts are used: the other side (cash, savings,
+        income) would cancel every movement out.
         """
+        loan = await self._session.get(Loan, loan_id)
+        if loan is None:
+            raise ValueError(f"Loan '{loan_id}' not found")
+
         # 1. Load journal lines for this loan sub-ledger
         jl_query = (
             select(JournalLine, JournalEntry)
@@ -63,6 +71,9 @@ class LoanStatementService:
             .where(
                 JournalLine.sub_ledger_type == "loan",
                 JournalLine.sub_ledger_id == loan_id,
+                JournalLine.account_id.in_(
+                    [loan.gl_principal_receivable_id, loan.gl_interest_receivable_id]
+                ),
             )
             .order_by(JournalEntry.posted_at)
         )

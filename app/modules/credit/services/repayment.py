@@ -343,6 +343,7 @@ class LoanRepaymentService:
             select(LoanInstallment)
             .where(
                 LoanInstallment.loan_id == loan_id,
+                LoanInstallment.is_superseded.is_(False),
                 LoanInstallment.status.in_(["pending", "partial", "overdue"]),
             )
             .order_by(LoanInstallment.period_number)

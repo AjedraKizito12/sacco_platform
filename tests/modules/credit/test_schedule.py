@@ -199,6 +199,35 @@ def test_due_dates_biweekly() -> None:
     assert schedule[1].due_date == date(2026, 1, 29)
 
 
+def _month_end_dates(frequency: str, start: date, periods: int) -> list[date]:
+    return [
+        i.due_date
+        for i in compute_schedule(
+            principal=Decimal("60000"),
+            annual_interest_rate=Decimal("12"),
+            interest_method="reducing_balance",
+            repayment_frequency=frequency,
+            term_periods=periods,
+            disbursement_date=start,
+        )
+    ]
+
+
+def test_due_dates_return_to_the_payout_day_after_a_short_month() -> None:
+    """A loan paid out late in the month is only moved forward where a month is short."""
+    assert _month_end_dates("monthly", date(2026, 12, 30), 4) == [
+        date(2027, 1, 30),
+        date(2027, 2, 28),
+        date(2027, 3, 30),
+        date(2027, 4, 30),
+    ]
+    assert _month_end_dates("quarterly", date(2026, 8, 31), 3) == [
+        date(2026, 11, 30),
+        date(2027, 2, 28),
+        date(2027, 5, 31),
+    ]
+
+
 # ── Data structure ────────────────────────────────────────────────────────────
 
 

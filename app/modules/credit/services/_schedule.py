@@ -96,22 +96,25 @@ def compute_schedule(
 def _due_dates(
     disbursement_date: date, repayment_frequency: str, term_periods: int
 ) -> list[date]:
-    """Generate due dates for each period."""
-    dates = []
-    current = disbursement_date
+    """Generate due dates for each period.
 
-    for _ in range(term_periods):
+    Every date is counted from the disbursement date, not from the previous due
+    date: a loan paid out on the 31st is due on 28 February and then on 31 March.
+    """
+    dates = []
+
+    for period in range(1, term_periods + 1):
         if repayment_frequency == "weekly":
-            current = current + timedelta(weeks=1)
+            due = disbursement_date + timedelta(weeks=period)
         elif repayment_frequency == "biweekly":
-            current = current + timedelta(weeks=2)
+            due = disbursement_date + timedelta(weeks=2 * period)
         elif repayment_frequency == "monthly":
-            current = _add_months(current, 1)
+            due = _add_months(disbursement_date, period)
         elif repayment_frequency == "quarterly":
-            current = _add_months(current, 3)
+            due = _add_months(disbursement_date, 3 * period)
         else:
             raise ValueError(f"Unknown repayment_frequency: '{repayment_frequency}'")
-        dates.append(current)
+        dates.append(due)
 
     return dates
 

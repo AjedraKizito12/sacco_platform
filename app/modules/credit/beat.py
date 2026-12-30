@@ -65,6 +65,7 @@ async def _accrue_for_tenant(schema_name: str, engine: AsyncEngine) -> int:
                     await session.execute(
                         select(LoanInstallment).where(
                             LoanInstallment.loan_id == loan.id,
+                            LoanInstallment.is_superseded.is_(False),
                             LoanInstallment.due_date <= today,
                             LoanInstallment.status.in_(["pending", "partial", "overdue"]),
                         ).order_by(LoanInstallment.due_date)
@@ -179,6 +180,7 @@ async def _mark_arrears_for_tenant(schema_name: str, engine: AsyncEngine) -> int
                     overdue_count = await session.scalar(
                         select(func.count()).select_from(LoanInstallment).where(
                             LoanInstallment.loan_id == loan.id,
+                            LoanInstallment.is_superseded.is_(False),
                             LoanInstallment.due_date < today,
                             LoanInstallment.status.in_(["pending", "partial", "overdue"]),
                         )
@@ -191,6 +193,7 @@ async def _mark_arrears_for_tenant(schema_name: str, engine: AsyncEngine) -> int
                                 await session.execute(
                                     select(LoanInstallment).where(
                                         LoanInstallment.loan_id == loan.id,
+                                        LoanInstallment.is_superseded.is_(False),
                                         LoanInstallment.due_date < today,
                                         LoanInstallment.status.in_(["pending", "partial"]),
                                     )
