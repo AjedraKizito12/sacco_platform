@@ -21,11 +21,11 @@ vi.mock("@/auth/use-auth", () => ({
 
 import { ApplicationActions } from "../../../app/(tenant-authed)/credit/applications/[id]/_components/ApplicationActions";
 
-function renderActions() {
+function renderActions(isOwnRequest = false) {
   const qc = new QueryClient();
   return render(
     <QueryClientProvider client={qc}>
-      <ApplicationActions applicationId="a1" />
+      <ApplicationActions applicationId="a1" isOwnRequest={isOwnRequest} />
       <Toaster />
     </QueryClientProvider>,
   );
@@ -64,11 +64,20 @@ describe("ApplicationActions", () => {
 
   it("withdraws via a confirm dialog", async () => {
     withdrawApplication.mockResolvedValue({ data: { id: "a1" }, error: undefined });
-    renderActions();
+    renderActions(true);
     await userEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     const confirmButtons = await screen.findAllByRole("button", { name: "Withdraw" });
     await userEvent.click(confirmButtons[confirmButtons.length - 1]!);
     expect(await screen.findByText(/application withdrawn/i)).toBeInTheDocument();
     expect(withdrawApplication).toHaveBeenCalledWith("a1", {});
+  });
+
+  it("offers a submitter only Withdraw, and a checker only the decision", () => {
+    const { unmount } = renderActions(true);
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    unmount();
+    renderActions(false);
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
   });
 });

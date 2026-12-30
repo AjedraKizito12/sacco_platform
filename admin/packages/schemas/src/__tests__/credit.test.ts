@@ -1,5 +1,6 @@
 // admin/packages/schemas/src/__tests__/credit.test.ts
 import { describe, expect, it } from "vitest";
+import { isLoanApplicationOpen } from "../credit";
 import {
   loanApplicationSchema,
   loanProductPatchSchema,
@@ -411,5 +412,12 @@ describe("disburseWithAccountSchema", () => {
       disbursement_account_id: "550e8400-e29b-41d4-a716-446655440071",
     });
     expect(r.success).toBe(true);
+  });
+});
+
+describe("isLoanApplicationOpen", () => {
+  it("matches the statuses the API uses while a decision is awaited", () => {
+    expect(["submitted", "under_review"].every(isLoanApplicationOpen)).toBe(true);
+    expect(["approved", "rejected", "withdrawn", "disbursed"].some(isLoanApplicationOpen)).toBe(false);
   });
 });

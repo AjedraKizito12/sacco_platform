@@ -140,7 +140,7 @@ export function GuarantorsSection({
               </div>
               <div className="flex items-center gap-3">
                 <StatusBadge entity="guarantor" status={g.status} />
-                {g.status === "pending" ? (
+                {g.status === "nominated" ? (
                   <>
                     <Button
                       onClick={() =>

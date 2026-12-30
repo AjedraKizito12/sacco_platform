@@ -10,8 +10,14 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }
 const approveTenant = vi.fn();
 const rejectTenant = vi.fn();
 const cancelTenant = vi.fn();
+const rejectApplication = vi.fn();
+const withdrawApplication = vi.fn();
 vi.mock("@/auth/use-auth", () => ({
-  useAuth: () => ({ resources: { makerChecker: { approveTenant, rejectTenant, cancelTenant } } }),
+  useAuth: () => ({ resources: {
+      makerChecker: { approveTenant, rejectTenant, cancelTenant },
+      credit: { rejectApplication, withdrawApplication },
+    },
+  }),
 }));
 
 import { ApprovalActions } from "../../../app/(tenant-authed)/approvals/[id]/_components/ApprovalActions";
@@ -24,6 +30,7 @@ function renderActions(props: {
   status: string;
   requestedBy: string;
   currentUserId: string;
+  loanApplicationId?: string;
 }) {
   const qc = new QueryClient();
   return render(
@@ -34,6 +41,7 @@ function renderActions(props: {
         status={props.status}
         requestedBy={props.requestedBy}
         currentUserId={props.currentUserId}
+        {...(props.loanApplicationId ? { loanApplicationId: props.loanApplicationId } : {})}
       />
       <Toaster />
     </QueryClientProvider>,
@@ -67,5 +75,21 @@ describe("ApprovalActions", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Cancel request" })).not.toBeInTheDocument();
+  });
+
+  it("rejects a loan application through the application, not just its approval", async () => {
+    rejectApplication.mockResolvedValue({ data: {}, error: undefined });
+    renderActions({
+      status: "pending", requestedBy: OTHER, currentUserId: ME, loanApplicationId: "app-1",
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Reject" }));
+    await userEvent.type(screen.getByLabelText(/reason/i), "Income could not be verified");
+    await userEvent.click(screen.getAllByRole("button", { name: "Reject" }).at(-1)!);
+    await waitFor(() =>
+      expect(rejectApplication).toHaveBeenCalledWith("app-1", {
+        reason: "Income could not be verified",
+      }),
+    );
+    expect(rejectTenant).not.toHaveBeenCalled();
   });
 });

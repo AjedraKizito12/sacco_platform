@@ -168,7 +168,7 @@ export const LOAN_APPLICATION_STATUS: StatusMap = {
 };
 
 export const GUARANTOR_STATUS: StatusMap = {
-  pending: { variant: "info", label: "Pending" },
+  nominated: { variant: "info", label: "Awaiting consent" },
   accepted: { variant: "success", label: "Accepted" },
   declined: { variant: "danger", label: "Declined" },
   released: { variant: "neutral", label: "Released" },

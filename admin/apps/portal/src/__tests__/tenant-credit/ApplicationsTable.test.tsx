@@ -42,7 +42,7 @@ const row: ApplicationRow = {
   product_name: "Personal Loan",
   requested_amount: "1000000.00",
   requested_term_periods: 12,
-  status: "pending",
+  status: "submitted",
 };
 
 function renderTable(rows: ApplicationRow[]) {

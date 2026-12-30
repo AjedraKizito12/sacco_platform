@@ -153,6 +153,11 @@ export type LoanProductPatchInput = z.infer<typeof loanProductPatchSchema>;
 export type GuarantorNominateInput = z.infer<typeof guarantorNominateSchema>;
 export type LoanApplicationRejectInput = z.infer<typeof loanApplicationRejectSchema>;
 
+/** Waiting for a decision. Statuses mirror ck_la_status in app/modules/credit/models.py. */
+export function isLoanApplicationOpen(status: string): boolean {
+  return status === "submitted" || status === "under_review";
+}
+
 // Mirror app/modules/credit/schemas.py. Decimals/uuids/datetimes are JSON strings.
 export interface LoanApplicationOut {
   id: string;

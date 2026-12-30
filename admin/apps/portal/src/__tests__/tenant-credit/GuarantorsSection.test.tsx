@@ -31,7 +31,7 @@ const guarantors: GuarantorOut[] = [
     loan_application_id: "a1",
     guarantor_member_id: M2,
     guaranteed_amount: "500000.00",
-    status: "pending",
+    status: "nominated",
     consented_at: null,
   },
 ];

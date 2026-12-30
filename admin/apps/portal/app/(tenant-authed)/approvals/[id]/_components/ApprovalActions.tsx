@@ -30,6 +30,12 @@ export interface ApprovalActionsProps {
   requestedBy: string;
   currentUserId: string;
   subjectLabel: string;
+  /**
+   * Set when the request approves a loan application. Rejecting or cancelling
+   * then goes through the application, which closes both; the generic endpoints
+   * would leave the application waiting for ever.
+   */
+  loanApplicationId?: string;
 }
 
 export function ApprovalActions({
@@ -38,6 +44,7 @@ export function ApprovalActions({
   requestedBy,
   currentUserId,
   subjectLabel,
+  loanApplicationId,
 }: ApprovalActionsProps) {
   const router = useRouter();
   const { resources } = useAuth();
@@ -83,10 +90,10 @@ export function ApprovalActions({
 
   const rejectMutation = useTypedMutation<unknown, RejectActionInput>(
     async (vars) => {
-      const res = await (resources.makerChecker.rejectTenant(
-        requestId,
-        vars as Record<string, unknown>,
-      ) as Promise<{ data?: unknown; error?: unknown }>);
+      const body = vars as Record<string, unknown>;
+      const res = await ((loanApplicationId
+        ? resources.credit.rejectApplication(loanApplicationId, body)
+        : resources.makerChecker.rejectTenant(requestId, body)) as Promise<{ data?: unknown; error?: unknown }>);
       if (res.error) throw res.error;
       return res.data;
     },
@@ -107,7 +114,9 @@ export function ApprovalActions({
 
   const cancelMutation = useTypedMutation<unknown, void>(
     async () => {
-      const res = await (resources.makerChecker.cancelTenant(requestId, {}) as Promise<{
+      const res = await ((loanApplicationId
+        ? resources.credit.withdrawApplication(loanApplicationId, {})
+        : resources.makerChecker.cancelTenant(requestId, {})) as Promise<{
         data?: unknown;
         error?: unknown;
       }>);

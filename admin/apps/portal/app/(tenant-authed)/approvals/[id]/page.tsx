@@ -24,6 +24,11 @@ export default async function ApprovalDetailPage({
   if (!data) notFound();
 
   const subjectLabel = operationLabel(data.operation_type);
+  const applicationId = data.payload["application_id"];
+  const loanApplicationId =
+    data.operation_type === "credit.approve_application" && typeof applicationId === "string"
+      ? applicationId
+      : undefined;
   const requestedByLabel = data.requested_by === user.id ? "you" : data.requested_by;
 
   return (
@@ -42,6 +47,7 @@ export default async function ApprovalDetailPage({
           requestedBy={data.requested_by}
           currentUserId={user.id}
           subjectLabel={subjectLabel}
+          {...(loanApplicationId ? { loanApplicationId } : {})}
         />
       </div>
 

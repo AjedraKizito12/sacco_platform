@@ -21,7 +21,14 @@ import {
 import { useAuth } from "@/auth/use-auth";
 import { apiErrorMessage } from "@/lib/api-error";
 
-export function ApplicationActions({ applicationId }: { applicationId: string }) {
+export function ApplicationActions({
+  applicationId,
+  isOwnRequest,
+}: {
+  applicationId: string;
+  /** The API lets only the submitter withdraw, and only somebody else decide. */
+  isOwnRequest: boolean;
+}) {
   const router = useRouter();
   const { resources } = useAuth();
 
@@ -112,9 +119,14 @@ export function ApplicationActions({ applicationId }: { applicationId: string })
 
   return (
     <div className="flex items-center gap-2">
-      <Button onClick={() => setApproveOpen(true)}>Approve</Button>
-      <Button variant="secondary" onClick={() => setRejectOpen(true)}>Reject</Button>
-      <Button variant="ghost" onClick={() => setWithdrawOpen(true)}>Withdraw</Button>
+      {isOwnRequest ? (
+        <Button variant="ghost" onClick={() => setWithdrawOpen(true)}>Withdraw</Button>
+      ) : (
+        <>
+          <Button onClick={() => setApproveOpen(true)}>Approve</Button>
+          <Button variant="secondary" onClick={() => setRejectOpen(true)}>Reject</Button>
+        </>
+      )}
 
       <ConfirmDialog
         open={approveOpen}

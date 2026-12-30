@@ -17,6 +17,7 @@ import type {
   MemberOut,
   SavingsAccountOut,
 } from "@sacco/schemas";
+import { isLoanApplicationOpen } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { accountsFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { ApplicationActions } from "./_components/ApplicationActions";
@@ -43,7 +44,7 @@ export default async function LoanApplicationDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { user, resources } = await getTenantPageContext();
 
   const { data: application } = await (resources.credit.getApplication(id) as Promise<{
     data?: LoanApplicationOut;
@@ -64,7 +65,7 @@ export default async function LoanApplicationDetailPage({
       }>,
     ]);
 
-  const isPending = application.status === "pending";
+  const isPending = isLoanApplicationOpen(application.status);
   let approvalRequest: ApprovalRequestOut | undefined;
   if (isPending && application.approval_request_id) {
     const { data } = await (resources.makerChecker.getTenant(
@@ -135,10 +136,13 @@ export default async function LoanApplicationDetailPage({
           requestedAt={<FormattedDateTime value={approvalRequest.requested_at} />}
           quorumRequired={approvalRequest.required_approvals}
           quorumCurrent={approvalRequest.current_approvals}
-          action={<ApplicationActions applicationId={id} />}
+          action={
+            <ApplicationActions
+              applicationId={id}
+              isOwnRequest={approvalRequest.requested_by === user.id}
+            />
+          }
         />
-      ) : isPending ? (
-        <ApplicationActions applicationId={id} />
       ) : null}
 
       <Card className="flex flex-col gap-3 p-6">
