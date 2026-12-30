@@ -57,6 +57,7 @@ export interface SavingsTransactionOut {
   id: string;
   savings_account_id: string;
   transaction_type: string;
+  posted_at: string;
   amount: string;
   narration: string | null;
   journal_entry_id: string;

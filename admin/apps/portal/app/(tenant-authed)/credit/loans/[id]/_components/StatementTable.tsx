@@ -9,6 +9,7 @@ import {
   Money,
   useTableUrlState,
 } from "@sacco/ui";
+import { transactionLabel } from "@/lib/transaction-labels";
 import type { StatementLineOut } from "@sacco/schemas";
 
 // StatementLineOut has no id; DataTable's TData must extend { id: string }.
@@ -21,7 +22,12 @@ const columns: DataTableProps<StatementRow>["columns"] = [
     header: "Date",
     cell: ({ row }) => <FormattedDate value={row.original.date} />,
   },
-  { id: "line_type", accessorKey: "line_type", header: "Type" },
+  {
+    id: "line_type",
+    accessorKey: "line_type",
+    header: "Type",
+    cell: ({ row }) => transactionLabel(row.original.line_type),
+  },
   { id: "description", accessorKey: "description", header: "Description" },
   {
     id: "debit",

@@ -63,6 +63,7 @@ export interface ShareTransactionOut {
   amount: string;
   journal_entry_id: string;
   posted_by: string;
+  posted_at: string;
 }
 
 export interface ShareAccountListItemOut {

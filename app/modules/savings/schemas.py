@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
@@ -82,6 +83,7 @@ class SavingsTransactionOut(BaseModel):
     narration: str | None
     journal_entry_id: uuid.UUID
     posted_by: uuid.UUID
+    posted_at: datetime
 
 
 class WithdrawalOut(BaseModel):

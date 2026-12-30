@@ -39,7 +39,7 @@ function renderTable(rows: SavingsStatementLineOut[]) {
 describe("SavingsStatementTable", () => {
   it("renders a line", () => {
     renderTable([line]);
-    expect(screen.getByText("deposit")).toBeInTheDocument();
+    expect(screen.getByText("Deposit")).toBeInTheDocument();
   });
   it("shows the empty state", () => {
     renderTable([]);

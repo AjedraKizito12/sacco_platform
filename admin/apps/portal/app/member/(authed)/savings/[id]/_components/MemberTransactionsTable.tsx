@@ -4,19 +4,33 @@ import { useMemo } from "react";
 import {
   DataTable,
   type DataTableProps,
+  FormattedDateTime,
   Money,
   useTableUrlState,
 } from "@sacco/ui";
+import { transactionLabel } from "@/lib/transaction-labels";
 
 export interface MemberTransactionRow {
   id: string;
   transaction_type: string;
+  posted_at: string;
   amount: string;
   narration: string | null;
 }
 
 const columns: DataTableProps<MemberTransactionRow>["columns"] = [
-  { id: "transaction_type", accessorKey: "transaction_type", header: "Type" },
+  {
+    id: "posted_at",
+    accessorKey: "posted_at",
+    header: "Date",
+    cell: ({ row }) => <FormattedDateTime value={row.original.posted_at} />,
+  },
+  {
+    id: "transaction_type",
+    accessorKey: "transaction_type",
+    header: "Type",
+    cell: ({ row }) => transactionLabel(row.original.transaction_type),
+  },
   {
     id: "amount",
     accessorKey: "amount",

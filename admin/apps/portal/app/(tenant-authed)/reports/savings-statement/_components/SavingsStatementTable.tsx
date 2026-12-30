@@ -9,6 +9,7 @@ import {
   Money,
   useTableUrlState,
 } from "@sacco/ui";
+import { transactionLabel } from "@/lib/transaction-labels";
 import type { SavingsStatementLineOut } from "@sacco/schemas";
 
 type Row = SavingsStatementLineOut & { id: string };
@@ -20,7 +21,12 @@ const columns: DataTableProps<Row>["columns"] = [
     header: "Posted",
     cell: ({ row }) => <FormattedDateTime value={row.original.posted_at} />,
   },
-  { id: "transaction_type", accessorKey: "transaction_type", header: "Type" },
+  {
+    id: "transaction_type",
+    accessorKey: "transaction_type",
+    header: "Type",
+    cell: ({ row }) => transactionLabel(row.original.transaction_type),
+  },
   {
     id: "narration",
     accessorKey: "narration",

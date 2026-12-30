@@ -8,6 +8,7 @@ import {
   Money,
   useTableUrlState,
 } from "@sacco/ui";
+import { transactionLabel } from "@/lib/transaction-labels";
 
 export interface MemberStatementLine {
   date: string;
@@ -28,7 +29,12 @@ const columns: DataTableProps<MemberStatementRow>["columns"] = [
     header: "Date",
     cell: ({ row }) => <FormattedDate value={row.original.date} />,
   },
-  { id: "line_type", accessorKey: "line_type", header: "Type" },
+  {
+    id: "line_type",
+    accessorKey: "line_type",
+    header: "Type",
+    cell: ({ row }) => transactionLabel(row.original.line_type),
+  },
   { id: "description", accessorKey: "description", header: "Description" },
   {
     id: "debit",

@@ -21,6 +21,24 @@ from typing import Any
 
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
 
+# Plain words for transaction codes on printed statements. The portal has the same
+# list in src/lib/transaction-labels.ts. CSV and XLSX exports keep the codes.
+_TRANSACTION_LABELS = {
+    "deposit": "Deposit",
+    "withdrawal": "Withdrawal",
+    "SYSTEM_DEBIT": "Fee collected",
+    "SYSTEM_CREDIT": "Credit",
+    "EXTERNAL_CREDIT": "Loan payout",
+    "EXTERNAL_DEBIT": "Loan repayment",
+    "purchase": "Purchase",
+    "redemption": "Redemption",
+}
+
+
+def transaction_label(code: str) -> str:
+    """Return the plain name of a savings or share transaction type."""
+    return _TRANSACTION_LABELS.get(code, code)
+
 
 def render_html(template_name: str, context: dict[str, Any]) -> str:
     """Render a Jinja2 HTML template to a string.
@@ -41,6 +59,7 @@ def render_html(template_name: str, context: dict[str, Any]) -> str:
         loader=jinja2.FileSystemLoader(str(_TEMPLATE_DIR)),
         autoescape=True,
     )
+    env.filters["transaction_label"] = transaction_label
     template = env.get_template(template_name)
     return template.render(**context)
 

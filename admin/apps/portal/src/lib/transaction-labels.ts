@@ -1,0 +1,26 @@
+/** Plain words for the transaction codes the API returns. An unknown code is shown as it came. */
+const LABELS: Record<string, string> = {
+  // Savings
+  deposit: "Deposit",
+  withdrawal: "Withdrawal",
+  SYSTEM_DEBIT: "Fee collected",
+  SYSTEM_CREDIT: "Credit",
+  EXTERNAL_CREDIT: "Loan payout",
+  EXTERNAL_DEBIT: "Loan repayment",
+  // Shares
+  purchase: "Purchase",
+  redemption: "Redemption",
+  // Loan statement
+  disbursement: "Payout",
+  interest_booked: "Interest charged",
+  interest_accrual: "Interest charged",
+  repayment: "Repayment",
+  penalty_assessed: "Penalty",
+  write_off: "Write-off",
+  recovery: "Write-off recovered",
+  other: "Other",
+};
+
+export function transactionLabel(code: string): string {
+  return LABELS[code] ?? code;
+}
