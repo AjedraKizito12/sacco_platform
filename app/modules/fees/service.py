@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -45,6 +45,10 @@ async def resolve_fee_type_code(session: AsyncSession, *, code: str | None, name
     return candidate
 
 
+# A second yearly charge this soon after the first is probably not intended.
+_CHARGES_CLOSE_TOGETHER = timedelta(days=60)
+
+
 class FeeChargingNotAllowed(ValueError):
     """This fee cannot be put on, or moved within, a charging schedule."""
 
@@ -54,6 +58,8 @@ class ChargingPreview:
     first_charge_on: date
     period_start: date
     period_end: date
+    next_charge_on: date
+    next_charge_soon: bool
     active_members: int
     members_to_charge: int
     amount_each: Decimal
@@ -123,8 +129,11 @@ class ScheduledFeeService:
         def is_due(member: Member) -> bool:
             if member.id in done:
                 return False
+            # Due on the scheduled day itself. Compared with the start of the
+            # period, not with today: cover that runs out part way through a
+            # period must not bring a second charge inside that same period.
             until = covered_until.get(member.id)
-            return until is None or until < on
+            return until is None or until <= period_start
 
         return members, [m for m in members if is_due(m)]
 
@@ -153,10 +162,15 @@ class ScheduledFeeService:
             raise ValueError("The start date cannot be in the past")
         members, due = await self._split_due(fee_type, on)
         period_start, period_end = self.cycle(fee_type, on)
+        # Periods follow the yearly date, not the start date, so whoever is
+        # charged now is due again on the first day of the next period.
+        next_charge_on = self.cycle(fee_type, period_end)[0]
         return ChargingPreview(
             first_charge_on=on,
             period_start=period_start,
             period_end=period_end,
+            next_charge_on=next_charge_on,
+            next_charge_soon=next_charge_on - on <= _CHARGES_CLOSE_TOGETHER,
             active_members=len(members),
             members_to_charge=len(due),
             amount_each=fee_type.amount,

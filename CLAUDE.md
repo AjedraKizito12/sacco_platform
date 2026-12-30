@@ -786,7 +786,9 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
   (`ScheduledFeeService.confirm`, the only writer besides the switch-off below); the daily job
   skips a NULL or future date. New and seeded scheduled fees start unconfirmed: never default
   the date. Switching a fee off clears it, so switching it on again needs a new confirmation.
-  The preview and the job share `members_due`; keep it that way.
+  The preview and the job share `members_due`; keep it that way. Periods follow the yearly
+  date, not the start date: a member is due when nothing covers them past the period's start,
+  so at most one charge per period, on the scheduled day.
 - Partial collection is a first-class outcome, not an error. Callers must handle shortfall_amount > 0 explicitly.
 - System-initiated debit/credit: maker-checker is on the originating operation (e.g., assessment), not the financial movement.
 

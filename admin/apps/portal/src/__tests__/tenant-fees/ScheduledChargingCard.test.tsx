@@ -29,6 +29,7 @@ const fee: FeeTypeOut = {
 
 const preview: FeeChargingPreviewOut = {
   first_charge_on: "2027-01-01", period_start: "2027-01-01", period_end: "2028-01-01",
+  next_charge_on: "2028-01-01", next_charge_soon: false,
   active_members: 12, members_to_charge: 9, amount_each: "50000.0000", total: "450000.0000",
   currency: "UGX",
 };
@@ -78,6 +79,30 @@ describe("ScheduledChargingCard", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Start charging" }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     expect(confirmCharging).toHaveBeenCalledWith("f1", { starts_on: "2027-01-01" });
+  });
+
+  it("shows the next charge, without a warning when it is a year away", async () => {
+    renderCard();
+    expect(screen.getByText("Next charge")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm start date" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(/the next charge is on .*2028.*every year on that date/i);
+    expect(dialog).not.toHaveTextContent(/charged twice/i);
+  });
+
+  it("warns on the card and in the dialog when two charges fall close together", async () => {
+    renderCard({}, {
+      preview: {
+        ...preview, first_charge_on: "2026-12-31", period_start: "2026-01-01",
+        period_end: "2027-01-01", next_charge_on: "2027-01-01", next_charge_soon: true,
+      },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(/charged twice close together/i);
+    await userEvent.click(screen.getByRole("button", { name: "Confirm start date" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      /charged twice close together.*2026.*again on.*2027/i,
+    );
   });
 
   it("asks for new figures when the date changes, and blocks confirming until they arrive", async () => {

@@ -72,6 +72,17 @@ function Explanation({ feeType }: { feeType: FeeTypeOut }) {
   }
 }
 
+function CloseChargesWarning({ preview }: { preview: FeeChargingPreviewOut }) {
+  return (
+    <>
+      Members would be charged twice close together: on{" "}
+      <FormattedDate value={preview.first_charge_on} /> and again on{" "}
+      <FormattedDate value={preview.next_charge_on} />. To avoid that, start on{" "}
+      <FormattedDate value={preview.next_charge_on} /> instead.
+    </>
+  );
+}
+
 export interface ScheduledChargingCardProps {
   feeType: FeeTypeOut;
   /** Only a SACCO admin can see the figures and confirm (the API enforces it). */
@@ -221,6 +232,17 @@ function ConfirmCharging({
             <FormattedDate value={current.period_start} /> to{" "}
             <FormattedDate value={current.period_end} />
           </Row>
+          <Row label="Next charge">
+            <FormattedDate value={current.next_charge_on} />
+          </Row>
+          {current.next_charge_soon ? (
+            <p
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[var(--text-warning)] bg-[var(--status-warning-bg)] px-4 py-3 text-[var(--text-primary)]"
+            >
+              <CloseChargesWarning preview={current} />
+            </p>
+          ) : null}
           <p className="text-[var(--text-secondary)]">
             The final figures depend on who is active on the day.
           </p>
@@ -241,8 +263,13 @@ function ConfirmCharging({
               On <FormattedDate value={current.first_charge_on} />,{" "}
               <Count value={current.members_to_charge} /> members would be charged{" "}
               <Money amount={current.amount_each} currency={current.currency} /> each, a total of{" "}
-              <Money amount={current.total} currency={current.currency} />. After that, each active
-              member is charged once a year.
+              <Money amount={current.total} currency={current.currency} />. The next charge is on{" "}
+              <FormattedDate value={current.next_charge_on} />, then every year on that date.
+              {current.next_charge_soon ? (
+                <strong className="mt-2 block">
+                  <CloseChargesWarning preview={current} />
+                </strong>
+              ) : null}
             </>
           }
           confirmLabel="Start charging"

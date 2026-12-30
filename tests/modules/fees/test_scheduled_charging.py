@@ -22,6 +22,7 @@ from app.modules.fees.service import (
 )
 from app.platform_.provisioning.migrations import run_tenant_migrations
 from tests.modules.fees.test_default_fee_accounts import (
+    CONFIRM_ANNUAL_FEE,
     _config,
     _rows,
     _run,
@@ -108,6 +109,100 @@ async def test_confirmed_fee_waits_for_its_date_then_charges_once(
     assert await beat._assess_scheduled_for_tenant(schema, test_engine) == 0
     _pretend_today(monkeypatch, start + timedelta(days=200))
     assert await beat._assess_scheduled_for_tenant(schema, test_engine) == 0
+
+
+async def test_late_start_charges_again_on_the_previewed_date(
+    test_engine: AsyncEngine, schema: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Starting the day before the yearly date means two charges a day apart.
+
+    The preview has to say so, and the job has to do exactly what it said.
+    """
+    async with _open(test_engine, schema) as session:
+        svc = ScheduledFeeService(session)
+        fee = await _annual_fee(session)
+        yearly = svc.next_scheduled_date(fee, date.today() + timedelta(days=2))
+        start = yearly - timedelta(days=1)
+        preview = await svc.preview(fee, starts_on=start)
+        assert preview.next_charge_on == yearly
+        assert preview.next_charge_soon
+        await svc.confirm(fee, starts_on=start)
+
+    _pretend_today(monkeypatch, start)
+    assert await beat._assess_scheduled_for_tenant(schema, test_engine) == 2
+    _pretend_today(monkeypatch, preview.next_charge_on)
+    assert await beat._assess_scheduled_for_tenant(schema, test_engine) == 2
+
+
+async def test_yearly_charge_falls_on_the_scheduled_day_once_per_period(
+    test_engine: AsyncEngine, schema: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _run(test_engine, schema, CONFIRM_ANNUAL_FEE)
+    charged = []
+    for day in (
+        date(2027, 1, 1), date(2027, 1, 2), date(2027, 12, 31),
+        date(2028, 1, 1), date(2028, 1, 2), date(2028, 12, 31), date(2029, 1, 1),
+    ):
+        _pretend_today(monkeypatch, day)
+        charged.append(await beat._assess_scheduled_for_tenant(schema, test_engine))
+    assert charged == [2, 0, 0, 2, 0, 0, 2]
+    assert await _rows(
+        test_engine,
+        schema,
+        "SELECT period_start, COUNT(*) FROM fee_assessments GROUP BY 1 ORDER BY 1",
+    ) == [(date(2027, 1, 1), 2), (date(2028, 1, 1), 2), (date(2029, 1, 1), 2)]
+
+
+@pytest.mark.parametrize("covered_until", [date(2027, 6, 30), date(2027, 12, 31)])
+async def test_a_charge_entered_by_hand_is_not_doubled_in_the_same_period(
+    test_engine: AsyncEngine,
+    schema: str,
+    monkeypatch: pytest.MonkeyPatch,
+    covered_until: date,
+) -> None:
+    """Staff may type any period; its last day must not trigger the old year."""
+    await _run(test_engine, schema, CONFIRM_ANNUAL_FEE)
+    async with _open(test_engine, schema) as session:
+        fee = await _annual_fee(session)
+        for number in ("M-1", "M-2"):
+            member = await session.scalar(
+                text("SELECT id FROM members WHERE member_number = :n"), {"n": number}
+            )
+            assert member is not None
+            await FeeAssessmentService(session).assess(
+                fee_type=fee,
+                target_type="member",
+                target_id=member,
+                period_start=date(2027, 3, 1),
+                period_end=covered_until,
+                triggered_by_event_id=None,
+                actor=uuid.uuid4(),
+                idempotency_key=f"manual-{number}",
+            )
+    charged = []
+    for day in (covered_until, covered_until + timedelta(days=1), date(2028, 1, 1)):
+        _pretend_today(monkeypatch, day)
+        charged.append(await beat._assess_scheduled_for_tenant(schema, test_engine))
+    assert sum(charged) == 2
+    assert await _rows(
+        test_engine, schema, "SELECT MAX(period_start) FROM fee_assessments"
+    ) == [(date(2028, 1, 1),)]
+
+
+async def test_next_charge_warning_starts_at_60_days(
+    test_engine: AsyncEngine, schema: str
+) -> None:
+    async with _open(test_engine, schema) as session:
+        svc = ScheduledFeeService(session)
+        fee = await _annual_fee(session)
+        yearly = svc.next_scheduled_date(fee, date.today() + timedelta(days=62))
+        near = await svc.preview(fee, starts_on=yearly - timedelta(days=60))
+        far = await svc.preview(fee, starts_on=yearly - timedelta(days=61))
+        on_the_day = await svc.preview(fee, starts_on=yearly)
+    assert near.next_charge_soon and near.next_charge_on == yearly
+    assert not far.next_charge_soon
+    assert on_the_day.next_charge_on.year == yearly.year + 1
+    assert not on_the_day.next_charge_soon
 
 
 async def test_preview_counts_only_who_would_be_charged(test_engine: AsyncEngine, schema: str) -> None:
