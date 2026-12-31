@@ -9,7 +9,7 @@ import {
   StatusBadge,
   useTableUrlState,
 } from "@sacco/ui";
-import { tenantUserRoleLabel, type TenantUserOut } from "@sacco/schemas";
+import { staffRolesLabel, type TenantUserOut } from "@sacco/schemas";
 
 export function sortRows(
   rows: TenantUserOut[],
@@ -62,9 +62,9 @@ export function StaffTable({
           {
             id: "is_admin",
             accessorKey: "is_admin",
-            header: "Role",
+            header: "Roles",
             cell: ({ row }: { row: { original: TenantUserOut } }) =>
-              tenantUserRoleLabel(row.original.is_admin),
+              staffRolesLabel(row.original),
           },
         ]
       : []),

@@ -44,7 +44,7 @@ export default async function MemberDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { user, resources, slug } = await getTenantPageContext();
+  const { user, resources, slug, can } = await getTenantPageContext("members.view");
   const [
     { data },
     { data: accounts },
@@ -84,7 +84,9 @@ export default async function MemberDetailPage({
           <h1 className="text-[var(--text-h3)] font-semibold">{data.full_name}</h1>
           <span className="text-[var(--text-secondary)]">{data.member_number}</span>
         </div>
-        <ChangeMemberStatusButton memberId={data.id} currentStatus={data.status} />
+        {can("members.status_request") ? (
+          <ChangeMemberStatusButton memberId={data.id} currentStatus={data.status} />
+        ) : null}
       </div>
 
       <PendingStatusChanges
@@ -121,13 +123,25 @@ export default async function MemberDetailPage({
         <Row label="ID expiry">{dateOrDash(data.id_expiry_date)}</Row>
       </Card>
 
-      <PortalAccessCard member={data} slug={slug} />
+      {can("members.portal_access") ? <PortalAccessCard member={data} slug={slug} /> : null}
 
       {kyc ? <KycCompletionCard completion={kyc.completion} /> : null}
 
-      <MemberSavingsSection memberId={data.id} accounts={accounts ?? []} />
-      <MemberSharesSection memberId={data.id} accounts={shareAccounts ?? []} />
-      <MemberLoansSection loans={loans ?? []} />
+      {can("savings.view") ? (
+        <MemberSavingsSection
+          memberId={data.id}
+          accounts={accounts ?? []}
+          canOpen={can("savings.open_account")}
+        />
+      ) : null}
+      {can("shares.view") ? (
+        <MemberSharesSection
+          memberId={data.id}
+          accounts={shareAccounts ?? []}
+          canOpen={can("shares.open_account")}
+        />
+      ) : null}
+      {can("loans.view") ? <MemberLoansSection loans={loans ?? []} /> : null}
     </div>
   );
 }

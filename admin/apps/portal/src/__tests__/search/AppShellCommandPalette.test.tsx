@@ -15,6 +15,7 @@ vi.mock("@/auth/use-auth", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 import { AppShellCommandPalette } from "../../components/AppShellCommandPalette";
+import { signIn } from "../staff-user";
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
@@ -33,6 +34,7 @@ function Harness() {
 describe("AppShellCommandPalette", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    signIn();
     tenantSearch.mockResolvedValue({
       data: {
         hits: [

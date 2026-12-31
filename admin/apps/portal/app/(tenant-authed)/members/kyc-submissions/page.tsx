@@ -6,7 +6,7 @@ import { KycSubmissionsTable } from "./_components/KycSubmissionsTable";
 export const metadata = { title: "KYC submissions" };
 
 export default async function KycSubmissionsPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("members.view");
   const { data, error } = await (resources.members.listKycSubmissions() as Promise<{
     data?: KycSubmissionListItemOut[];
     error?: unknown;

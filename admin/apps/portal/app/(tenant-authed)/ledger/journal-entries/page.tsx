@@ -8,7 +8,7 @@ import { JournalEntriesTable } from "./_components/JournalEntriesTable";
 export const metadata = { title: "Journal" };
 
 export default async function JournalEntriesPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("ledger.view");
   const { data } = await (resources.ledger.listJournalEntries({}) as Promise<{
     data?: JournalEntryOut[];
     error?: unknown;
@@ -21,9 +21,11 @@ export default async function JournalEntriesPage() {
           <Button asChild variant="secondary">
             <Link href="/ledger/accounts">Accounts</Link>
           </Button>
-          <Button asChild>
-            <Link href="/ledger/journal-entries/new">Post GL entry</Link>
-          </Button>
+          {can("ledger.journal_request") ? (
+            <Button asChild>
+              <Link href="/ledger/journal-entries/new">Post GL entry</Link>
+            </Button>
+          ) : null}
         </div>
       </div>
       <JournalEntriesTable rows={data ?? []} />

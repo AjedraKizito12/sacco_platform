@@ -1,12 +1,11 @@
 import type { SaccoSupportAccessOut } from "@sacco/schemas";
-import { getTenantPageContext, requireSaccoAdmin } from "@/auth/server-page-context";
+import { getTenantPageContext } from "@/auth/server-page-context";
 import { SupportAccessScreen } from "./_components/SupportAccessScreen";
 
 export const metadata = { title: "Support access" };
 
 export default async function SupportAccessPage() {
-  const { user, resources } = await getTenantPageContext();
-  requireSaccoAdmin(user);
+  const { resources } = await getTenantPageContext("settings.support_access");
   const { data, error } = await (resources.supportAccess.overview() as Promise<{
     data?: SaccoSupportAccessOut;
     error?: unknown;

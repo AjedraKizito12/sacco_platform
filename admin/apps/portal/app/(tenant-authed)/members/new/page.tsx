@@ -5,6 +5,6 @@ import { CreateMemberForm } from "./_components/CreateMemberForm";
 export const metadata = { title: "Register member" };
 
 export default async function NewMemberPage() {
-  await getTenantPageContext();
+  await getTenantPageContext("members.register");
   return <CreateMemberForm />;
 }

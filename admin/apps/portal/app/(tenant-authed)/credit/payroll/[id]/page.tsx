@@ -23,7 +23,7 @@ export default async function PayrollBatchDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("loans.view");
   const { data: batch } = await (resources.credit.getPayrollBatch(id) as Promise<{
     data?: PayrollBatchOut;
     error?: unknown;
@@ -37,7 +37,9 @@ export default async function PayrollBatchDetailPage({
           <h1 className="text-[var(--text-h3)] font-semibold">{batch.reference}</h1>
           <StatusBadge entity="payroll_batch" status={batch.status} />
         </div>
-        <RejectPayrollBatchButton batchId={id} status={batch.status} />
+        {can("loans.payroll_approve") ? (
+          <RejectPayrollBatchButton batchId={id} status={batch.status} />
+        ) : null}
       </div>
 
       <Card className="flex flex-col gap-3 p-6">

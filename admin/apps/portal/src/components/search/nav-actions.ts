@@ -1,8 +1,5 @@
-import {
-  navForVariant,
-  type ShellVariant,
-} from "@/components/shell/nav-config";
-import { type CurrentUserShape, userHasPermission } from "@/auth/permissions";
+import { type ShellVariant, visibleNav } from "@/components/shell/nav-config";
+import type { CurrentUserShape } from "@/auth/permissions";
 
 export interface NavAction {
   label: string;
@@ -19,8 +16,6 @@ export function navActions(
   variant: ShellVariant,
   user: CurrentUserShape | null,
 ): NavAction[] {
-  const allowed = (permission: string | undefined) =>
-    !permission || userHasPermission(user, permission);
   const out: NavAction[] = [];
   const seen = new Set<string>();
   const push = (label: string, url: string | undefined) => {
@@ -28,10 +23,8 @@ export function navActions(
     seen.add(url);
     out.push({ label: `Go to ${label}`, url });
   };
-  for (const group of navForVariant(variant)) {
-    if (!allowed(group.permission)) continue;
+  for (const group of visibleNav(variant, user)) {
     for (const item of group.items) {
-      if (!allowed(item.permission)) continue;
       push(item.label, item.href);
       for (const child of item.children ?? []) push(child.label, child.href);
     }

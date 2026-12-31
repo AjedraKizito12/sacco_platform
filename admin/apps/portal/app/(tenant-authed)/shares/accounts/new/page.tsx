@@ -15,7 +15,7 @@ export default async function NewShareAccountPage({
   searchParams: Promise<{ member_id?: string }>;
 }) {
   const sp = await searchParams;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("shares.open_account");
   const [{ data: members }, { data: products }] = await Promise.all([
     resources.members.list({}) as Promise<{ data?: MemberOut[]; error?: unknown }>,
     resources.shares.listProducts({}) as Promise<{

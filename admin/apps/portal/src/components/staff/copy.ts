@@ -1,5 +1,8 @@
 export const SACCO_ADMIN_HELP =
-  "An admin controls staff, products and settings. Without this, the person is an account manager: they handle members and daily transactions.";
+  "An admin manages staff, products and settings and approves requests. For daily entry, such as deposits, they also need a role.";
+
+export const ROLES_HELP =
+  "Choose one or more. What the roles allow adds up. Without a role the person can sign in but can't do any work.";
 
 /** What the API answers when it queues someone's password email. */
 export interface PasswordEmail {

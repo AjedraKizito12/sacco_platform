@@ -21,7 +21,7 @@ export function EditStaffForm({
   onCancel,
 }: {
   user: TenantUserOut;
-  /** Offer the admin / account manager choice. */
+  /** Offer to make the person an admin, or end it. */
   withRole: boolean;
   save: (vars: TenantUserPatchInput) => Promise<{ data?: unknown; error?: unknown }>;
   invalidates: (readonly unknown[])[];

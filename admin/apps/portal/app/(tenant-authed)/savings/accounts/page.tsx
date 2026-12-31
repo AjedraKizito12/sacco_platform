@@ -8,7 +8,7 @@ import { AccountsTable, type AccountRow } from "./_components/AccountsTable";
 export const metadata = { title: "Savings accounts" };
 
 export default async function SavingsAccountsPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("savings.view");
   const [{ data: accounts }, { data: members }] = await Promise.all([
     resources.savings.listAccounts({}) as Promise<{
       data?: SavingsAccountOut[];
@@ -33,9 +33,11 @@ export default async function SavingsAccountsPage() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
         <h1 className="text-[var(--text-h3)] font-semibold">Savings accounts</h1>
-        <Button asChild>
-          <Link href="/savings/accounts/new">Open account</Link>
-        </Button>
+        {can("savings.open_account") ? (
+          <Button asChild>
+            <Link href="/savings/accounts/new">Open account</Link>
+          </Button>
+        ) : null}
       </div>
       <AccountsTable rows={rows} />
     </div>

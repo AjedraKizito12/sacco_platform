@@ -35,20 +35,20 @@ export function GuarantorsSection({
   applicationId,
   check,
   members,
-  isOpen,
+  canEdit,
 }: {
   applicationId: string;
   /** Undefined when it could not be loaded. */
   check: GuarantorCheckOut | undefined;
   /** Who could guarantee this loan: active members other than the borrower. */
   members: MemberOption[];
-  /** The application still waits for a decision. */
-  isOpen: boolean;
+  /** The application still waits for a decision, and this person prepares loans. */
+  canEdit: boolean;
 }) {
   const router = useRouter();
   const { resources } = useAuth();
   const guarantors = check?.guarantors ?? [];
-  const openPlaces = isOpen ? (check?.open_places ?? 0) : 0;
+  const openPlaces = canEdit ? (check?.open_places ?? 0) : 0;
   const isReplacing = guarantors.some((g) => g.status === "declined");
 
   const [nominateOpen, setNominateOpen] = useState(false);
@@ -182,7 +182,7 @@ export function GuarantorsSection({
               </div>
               <div className="flex items-center gap-3">
                 <StatusBadge entity="guarantor" status={g.status} />
-                {isOpen && g.status === "nominated" ? (
+                {canEdit && g.status === "nominated" ? (
                   <>
                     <Button
                       onClick={() =>

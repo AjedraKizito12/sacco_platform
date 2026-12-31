@@ -12,7 +12,7 @@ export default async function MemberExportsPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("reports.export_member");
   const [{ data: member }, { data: exportsList }] = await Promise.all([
     resources.members.get(id) as Promise<{ data?: MemberOut; error?: unknown }>,
     resources.exports.list({ member_id: id }) as Promise<{

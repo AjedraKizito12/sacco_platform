@@ -4,7 +4,7 @@ const listTypes = vi.fn().mockResolvedValue({ data: [] });
 const listAssessments = vi.fn().mockResolvedValue({ data: [] });
 vi.mock("@/auth/server-page-context", () => ({
   getTenantPageContext: async () => ({
-    user: { is_admin: true },
+    can: () => true,
     resources: { fees: { listTypes, listAssessments } },
   }),
 }));

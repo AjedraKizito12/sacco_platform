@@ -50,12 +50,12 @@ const members: MemberOption[] = [
   { id: M4, full_name: "Dan P", member_number: "M-0004" },
 ];
 
-function renderSection(check: GuarantorCheckOut | undefined = waiting, isOpen = true) {
+function renderSection(check: GuarantorCheckOut | undefined = waiting, canEdit = true) {
   const qc = new QueryClient();
   return render(
     <QueryClientProvider client={qc}>
       <TenantCurrencyProvider currency="UGX" timeZone="Africa/Kampala">
-        <GuarantorsSection applicationId="a1" check={check} members={members} isOpen={isOpen} />
+        <GuarantorsSection applicationId="a1" check={check} members={members} canEdit={canEdit} />
       </TenantCurrencyProvider>
       <Toaster />
     </QueryClientProvider>,

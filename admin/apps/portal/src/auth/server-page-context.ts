@@ -11,11 +11,8 @@ import {
   getServerCurrentUser,
   getServerTenantSlug,
 } from "./server-helpers";
-import {
-  SACCO_ADMIN,
-  type CurrentUserShape,
-  userHasPermission,
-} from "./permissions";
+import type { StaffPermission } from "@sacco/schemas";
+import { type CurrentUserShape, staffCan, userHasPermission } from "./permissions";
 
 // Server-to-server: prefer the in-network host (Docker: http://api:8000),
 // fall back to the public URL for local non-docker dev.
@@ -57,6 +54,8 @@ export interface TenantPageContext {
   user: CurrentUserShape;
   slug: string;
   resources: Resources;
+  /** Does the signed-in person hold any of these? Hide what they can't use. */
+  can: (...anyOf: StaffPermission[]) => boolean;
 }
 
 /**
@@ -64,13 +63,20 @@ export interface TenantPageContext {
  * getPlatformPageContext but uses the tenant refresh cookie + slug so the
  * typed client sends X-Tenant-Slug on /billing/me/* calls. Redirects to
  * /login when unauthenticated.
+ *
+ * Name the permissions that open the page: a person who holds none of them goes
+ * to the permission-denied page. Every page must name some, or be listed as open
+ * to all staff in src/__tests__/tenant-staff/page-permissions.test.ts.
  */
-export async function getTenantPageContext(): Promise<TenantPageContext> {
+export async function getTenantPageContext(
+  ...anyOf: StaffPermission[]
+): Promise<TenantPageContext> {
   const slug = await getServerTenantSlug();
   const { accessToken } = await getServerAccessToken("tenant");
   if (!slug || !accessToken) redirect("/login");
   const user = await getServerCurrentUser("tenant", accessToken);
   if (!user) redirect("/login");
+  if (anyOf.length > 0 && !staffCan(user, ...anyOf)) redirect("/permission-denied");
 
   const store = new InMemoryTokenStore("/auth/refresh");
   store.setAccessToken(accessToken);
@@ -79,7 +85,12 @@ export async function getTenantPageContext(): Promise<TenantPageContext> {
     tokenStore: store,
     tenantContext: new FixedTenantContext(slug),
   });
-  return { user, slug, resources: buildResources(client) };
+  return {
+    user,
+    slug,
+    resources: buildResources(client),
+    can: (...keys) => staffCan(user, ...keys),
+  };
 }
 
 export interface MemberSelf {
@@ -142,9 +153,4 @@ export function requirePlatformPermission(
   if (!userHasPermission(user, permission)) {
     redirect("/permission-denied");
   }
-}
-
-/** Sends an account manager away from a page only the SACCO's admin can use. */
-export function requireSaccoAdmin(user: CurrentUserShape): void {
-  requirePlatformPermission(user, SACCO_ADMIN);
 }

@@ -7,7 +7,7 @@ import { TenantInvoicesTable, type TenantInvoiceRow } from "./_components/Tenant
 export const metadata = { title: "Billing" };
 
 export default async function TenantBillingPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("settings.billing");
 
   const [{ data: sub }, { data: invoices }] = await Promise.all([
     resources.billing.mySubscription() as Promise<{ data?: SubscriptionOut; error?: unknown }>,

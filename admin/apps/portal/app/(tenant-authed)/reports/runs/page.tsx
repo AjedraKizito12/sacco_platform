@@ -6,7 +6,11 @@ import { RunsTable } from "./_components/RunsTable";
 export const metadata = { title: "Report runs" };
 
 export default async function ReportRunsPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext(
+    "reports.financial",
+    "reports.loans",
+    "reports.savings",
+  );
   const { data } = await (resources.reporting.listRuns({}) as Promise<{
     data?: ReportRunOut[];
     error?: unknown;

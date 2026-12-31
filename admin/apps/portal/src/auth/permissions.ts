@@ -1,3 +1,5 @@
+import type { StaffPermission, StaffRoleRef } from "@sacco/schemas";
+
 // Centralised permission registry. Until P1.7-05's 4-tier roles are fully
 // consumable client-side, permissions resolve via a role table here. Each
 // permission maps to a minimum role tier; superuser is an emergency back-door.
@@ -18,12 +20,20 @@ export interface CurrentUserShape {
   is_superuser: boolean;
   /** Phase 1.7-05 column. Defaults to "support" until set. */
   role?: "superuser" | "admin" | "finance" | "support";
-  /** SACCO staff only: true for the SACCO's admin, false for an account manager. */
+  /** SACCO staff only: true for the SACCO's admin. */
   is_admin?: boolean;
+  /** SACCO staff only: the roles they hold, and what those let them do now. */
+  roles?: StaffRoleRef[];
+  permissions?: string[];
 }
 
-/** Held by a SACCO's own admin. No platform role grants it. */
-export const SACCO_ADMIN = "sacco.admin";
+/** Does this SACCO staff member hold any of these? No platform role counts. */
+export function staffCan(
+  user: Pick<CurrentUserShape, "permissions"> | null,
+  ...anyOf: readonly StaffPermission[]
+): boolean {
+  return anyOf.some((p) => user?.permissions?.includes(p));
+}
 
 const ROLE_RANK: Record<NonNullable<CurrentUserShape["role"]>, number> = {
   superuser: 4,
@@ -75,7 +85,7 @@ export function userHasPermission(
   permission: string,
 ): boolean {
   if (!user) return false;
-  if (permission === SACCO_ADMIN) return user.is_admin === true;
+  if (user.permissions) return user.permissions.includes(permission);
   if (user.is_superuser) return true;
   const required = PERMISSION_MIN_ROLE[permission];
   if (!required) return false;

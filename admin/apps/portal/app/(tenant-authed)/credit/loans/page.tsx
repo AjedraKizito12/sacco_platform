@@ -8,7 +8,7 @@ import { LoansTable, type LoanRow } from "./_components/LoansTable";
 export const metadata = { title: "Loans" };
 
 export default async function LoansPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("loans.view");
   const [{ data: loans }, { data: members }] = await Promise.all([
     resources.credit.listLoans({}) as Promise<{ data?: LoanOut[]; error?: unknown }>,
     resources.members.list({}) as Promise<{ data?: MemberOut[]; error?: unknown }>,

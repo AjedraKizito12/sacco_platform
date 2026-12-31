@@ -14,7 +14,7 @@ export default async function KycSubmissionDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("members.view");
   const { data } = await (resources.members.getKycSubmission(id) as Promise<{
     data?: KycSubmissionDetailOut;
     error?: unknown;
@@ -79,7 +79,9 @@ export default async function KycSubmissionDetailPage({
         </table>
       </Card>
 
-      <KycReviewActions submissionId={submission.id} status={submission.status} />
+      {can("members.review_kyc") ? (
+        <KycReviewActions submissionId={submission.id} status={submission.status} />
+      ) : null}
     </div>
   );
 }

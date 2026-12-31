@@ -5,7 +5,7 @@ import { ManualGLForm, type AccountOption } from "./_components/ManualGLForm";
 export const metadata = { title: "Post GL entry" };
 
 export default async function NewJournalEntryPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("ledger.journal_request");
   const { data } = await (resources.ledger.listAccounts({}) as Promise<{
     data?: AccountOption[];
     error?: unknown;

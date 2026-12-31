@@ -106,6 +106,7 @@ export const queryKeys = {
   },
   staff: {
     root: () => ["staff"] as const,
+    roles: () => ["staff", "roles"] as const,
   },
   supportAccess: {
     root: () => ["supportAccess"] as const,

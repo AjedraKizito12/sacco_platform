@@ -15,7 +15,7 @@ export default async function NewSavingsAccountPage({
   searchParams: Promise<{ member_id?: string }>;
 }) {
   const sp = await searchParams;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("savings.open_account");
   const [{ data: members }, { data: products }] = await Promise.all([
     resources.members.list({}) as Promise<{ data?: MemberOut[]; error?: unknown }>,
     resources.savings.listProducts({}) as Promise<{

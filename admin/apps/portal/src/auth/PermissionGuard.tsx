@@ -1,9 +1,10 @@
 "use client";
 
 import { useContext, type ReactNode } from "react";
-import { userHasPermission } from "./permissions";
+import type { StaffPermission } from "@sacco/schemas";
+import { staffCan, userHasPermission } from "./permissions";
 import { PortalUserContext } from "./portal-user-context";
-import { useCurrentUserStore } from "./use-current-user";
+import { useCurrentUser, useCurrentUserStore } from "./use-current-user";
 
 export interface PermissionGuardProps {
   permission: string;
@@ -32,4 +33,15 @@ export function PermissionGuard({
     return <>{fallback}</>;
   }
   return <>{children}</>;
+}
+
+/** Shows children to SACCO staff who hold any of these permissions. UX only. */
+export function StaffGuard({
+  anyOf,
+  children,
+}: {
+  anyOf: StaffPermission[];
+  children: ReactNode;
+}) {
+  return staffCan(useCurrentUser(), ...anyOf) ? <>{children}</> : null;
 }

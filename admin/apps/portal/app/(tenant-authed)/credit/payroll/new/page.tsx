@@ -10,7 +10,7 @@ import {
 export const metadata = { title: "New payroll batch" };
 
 export default async function NewPayrollBatchPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("loans.payroll_request");
   const [{ data: members }, { data: accounts }] = await Promise.all([
     resources.members.list({}) as Promise<{ data?: MemberOut[]; error?: unknown }>,
     resources.ledger.listAccounts({}) as Promise<{

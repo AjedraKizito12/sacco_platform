@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   tenantUserCreateSchema,
   tenantUserPatchSchema,
-  tenantUserRoleLabel,
+  staffRolesLabel,
 } from "../tenant-users";
 
 describe("tenant-user schemas", () => {
@@ -16,8 +16,10 @@ describe("tenant-user schemas", () => {
   it("patch accepts a partial body", () => {
     expect(tenantUserPatchSchema.safeParse({ is_active: false }).success).toBe(true);
   });
-  it("role label maps is_admin", () => {
-    expect(tenantUserRoleLabel(true)).toBe("SACCO admin");
-    expect(tenantUserRoleLabel(false)).toBe("Account manager");
+  it("names everything a person is", () => {
+    const roles = [{ id: "1", name: "Manager" }, { id: "2", name: "Cashier" }];
+    expect(staffRolesLabel({ is_admin: true, roles })).toBe("Admin, Manager, Cashier");
+    expect(staffRolesLabel({ is_admin: true })).toBe("Admin");
+    expect(staffRolesLabel({ is_admin: false, roles: [] })).toBe("No role");
   });
 });

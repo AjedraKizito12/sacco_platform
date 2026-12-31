@@ -14,7 +14,7 @@ export default async function TrialBalanceReportPage({
   searchParams: Promise<{ as_of?: string }>;
 }) {
   const sp = await searchParams;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("reports.financial");
   const { data, error } = await (resources.reporting.trialBalance(
     sp.as_of ? { as_of: sp.as_of } : {},
   ) as Promise<{ data?: TrialBalanceOut; error?: unknown }>);

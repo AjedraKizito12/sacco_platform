@@ -14,7 +14,7 @@ export default async function LoanPortfolioReportPage({
   searchParams: Promise<{ as_of?: string; status?: string }>;
 }) {
   const sp = await searchParams;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("reports.loans");
   const query: Record<string, string> = {
     ...(sp.as_of ? { as_of: sp.as_of } : {}),
     ...(sp.status ? { status: sp.status } : {}),

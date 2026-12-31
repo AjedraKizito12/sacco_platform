@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@sacco/ui";
-import { PermissionGuard } from "@/auth/PermissionGuard";
 import type { NavGroup, NavItem, NavLeaf } from "./nav-config";
 
 const ICON = 18;
@@ -13,10 +12,15 @@ const ICON = 18;
 // dashboard isn't "active" on every child page.
 const EXACT_ROOTS = new Set(["/", "/platform", "/member/dashboard"]);
 
+// /staff/roles has its own entry, so it must not light up "Staff" as well.
+const OWN_ENTRY: Record<string, string> = { "/staff": "/staff/roles" };
+
 function useIsActive() {
   const pathname = usePathname();
   return (href: string) => {
     if (EXACT_ROOTS.has(href)) return pathname === href;
+    const other = OWN_ENTRY[href];
+    if (other && pathname.startsWith(other)) return false;
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 }
@@ -189,11 +193,7 @@ function Item({
   ) : (
     <Leaf item={item} collapsed={collapsed} active={item.href ? isActive(item.href) : false} />
   );
-  return item.permission ? (
-    <PermissionGuard permission={item.permission}>{node}</PermissionGuard>
-  ) : (
-    node
-  );
+  return node;
 }
 
 export function SidebarNav({
@@ -228,13 +228,7 @@ export function SidebarNav({
           ))}
         </div>
         );
-        return group.permission ? (
-          <PermissionGuard key={key} permission={group.permission}>
-            {node}
-          </PermissionGuard>
-        ) : (
-          node
-        );
+        return node;
       })}
     </nav>
   );

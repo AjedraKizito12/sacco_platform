@@ -17,7 +17,7 @@ export default async function SavingsStatementReportPage({
   searchParams: Promise<{ member_id?: string; from_date?: string; to_date?: string }>;
 }) {
   const sp = await searchParams;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("reports.savings");
 
   const { data: members } = await (resources.members.list({}) as Promise<{
     data?: MemberOut[];

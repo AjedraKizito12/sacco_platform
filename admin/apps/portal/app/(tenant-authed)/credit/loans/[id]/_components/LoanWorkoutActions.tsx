@@ -31,6 +31,7 @@ import {
   type LoanWriteOffInput,
   type WriteOffOut,
 } from "@sacco/schemas";
+import { StaffGuard } from "@/auth/PermissionGuard";
 import { useAuth } from "@/auth/use-auth";
 import { GlAccountSelect } from "@/components/GlAccountSelect";
 import type { GlAccountOption } from "@/lib/gl-accounts";
@@ -101,7 +102,7 @@ export function LoanWorkoutActions({
     {
       onSuccess: (data) => {
         toast.success(
-          data.direct ? "Loan written off" : "Write-off requested — pending approval (2 required)",
+          data.direct ? "Loan written off" : "Write-off requested — pending approval",
         );
         finishWriteOff();
       },
@@ -152,11 +153,17 @@ export function LoanWorkoutActions({
   return (
     <div className="flex items-center gap-2">
       {isWrittenOff ? (
-        <Button variant="secondary" onClick={() => setRecoverOpen(true)}>Recover</Button>
+        <StaffGuard anyOf={["loans.repay"]}>
+          <Button variant="secondary" onClick={() => setRecoverOpen(true)}>Recover</Button>
+        </StaffGuard>
       ) : isRunning ? (
         <>
-          <Button variant="secondary" onClick={() => setWriteOffOpen(true)}>Write off</Button>
-          <Button variant="secondary" onClick={() => setRestructureOpen(true)}>Restructure</Button>
+          <StaffGuard anyOf={["loans.write_off_request"]}>
+            <Button variant="secondary" onClick={() => setWriteOffOpen(true)}>Write off</Button>
+          </StaffGuard>
+          <StaffGuard anyOf={["loans.restructure_request"]}>
+            <Button variant="secondary" onClick={() => setRestructureOpen(true)}>Restructure</Button>
+          </StaffGuard>
         </>
       ) : null}
 
@@ -164,13 +171,13 @@ export function LoanWorkoutActions({
       {writeOffOpen ? (
         <FormDialog
           title="Write off loan"
-          description="At or above the product's write-off threshold this creates a maker-checker approval (quorum 2); otherwise it posts immediately."
+          description="This creates an approval request. Only a small amount, entered by someone who may approve write-offs, posts at once."
           onDismiss={() => setWriteOffOpen(false)}
           onSubmit={writeOffForm.handleSubmit((values) => writeOffMutation.mutate(values))}
           footer={
             <>
               <Button type="button" variant="ghost" onClick={() => setWriteOffOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={writeOffMutation.isPending}>Post write-off</Button>
+              <Button type="submit" disabled={writeOffMutation.isPending}>Request write-off</Button>
             </>
           }
         >
@@ -197,7 +204,7 @@ export function LoanWorkoutActions({
       {restructureOpen ? (
         <FormDialog
           title="Restructure loan"
-          description="This creates a maker-checker approval (quorum 2)."
+          description="This creates an approval request. Two other people must approve it."
           onDismiss={() => setRestructureOpen(false)}
           onSubmit={restructureForm.handleSubmit((values) => restructureMutation.mutate(values))}
           footer={

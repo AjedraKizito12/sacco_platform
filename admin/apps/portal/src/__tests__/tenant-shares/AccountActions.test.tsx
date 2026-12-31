@@ -18,6 +18,7 @@ vi.mock("@/auth/use-auth", () => ({
 import {
   AccountActions,
 } from "../../../app/(tenant-authed)/shares/accounts/[id]/_components/AccountActions";
+import { signIn } from "../staff-user";
 
 const GL_ID = "550e8400-e29b-41d4-a716-446655440099";
 const glAccounts: GlAccountOption[] = [
@@ -40,6 +41,7 @@ function renderActions() {
 describe("AccountActions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    signIn();
     toast.dismiss();
   });
 

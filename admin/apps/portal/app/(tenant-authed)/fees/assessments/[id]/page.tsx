@@ -25,7 +25,7 @@ export default async function FeeAssessmentDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("fees.view");
 
   const { data: assessment } = await (resources.fees.getAssessment(id) as Promise<{
     data?: FeeAssessmentDetailOut;
@@ -53,11 +53,13 @@ export default async function FeeAssessmentDetailPage({
           </h1>
           <StatusBadge entity="fee_assessment" status={assessment.status} />
         </div>
-        <RecordCollectionButton
-          assessmentId={id}
-          status={assessment.status}
-          glAccounts={accounts ?? []}
-        />
+        {can("fees.collect") ? (
+          <RecordCollectionButton
+            assessmentId={id}
+            status={assessment.status}
+            glAccounts={accounts ?? []}
+          />
+        ) : null}
       </div>
 
       <Card className="flex flex-col gap-3 p-6">

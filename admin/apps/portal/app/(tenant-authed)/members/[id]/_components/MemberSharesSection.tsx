@@ -6,17 +6,21 @@ import type { ShareAccountListItemOut } from "@sacco/schemas";
 export function MemberSharesSection({
   memberId,
   accounts,
+  canOpen,
 }: {
   memberId: string;
   accounts: ShareAccountListItemOut[];
+  canOpen: boolean;
 }) {
   return (
     <Card className="flex flex-col gap-3 p-6">
       <div className="flex items-center justify-between">
         <h2 className="text-[var(--text-h5)] font-semibold">Share accounts</h2>
-        <Button asChild variant="secondary">
-          <Link href={`/shares/accounts/new?member_id=${memberId}`}>Open account</Link>
-        </Button>
+        {canOpen ? (
+          <Button asChild variant="secondary">
+            <Link href={`/shares/accounts/new?member_id=${memberId}`}>Open account</Link>
+          </Button>
+        ) : null}
       </div>
       {accounts.length === 0 ? (
         <p className="text-[var(--text-secondary)]">No share accounts.</p>

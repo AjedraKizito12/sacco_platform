@@ -21,6 +21,7 @@ import {
   type PurchaseSharesInput,
   type RedeemSharesInput,
 } from "@sacco/schemas";
+import { StaffGuard } from "@/auth/PermissionGuard";
 import { useAuth } from "@/auth/use-auth";
 import { GlAccountSelect } from "@/components/GlAccountSelect";
 import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
@@ -114,12 +115,16 @@ export function AccountActions({
 
   return (
     <div className="flex items-center gap-2">
-      <Button onClick={() => { purchaseForm.reset({ quantity: "", payment_account_id: cashAccountId, idempotency_key: purchaseKey }); setPurchaseOpen(true); }}>
-        Purchase
-      </Button>
-      <Button variant="secondary" onClick={() => { redeemForm.reset({ quantity: "", payment_account_id: cashAccountId, reason: "", idempotency_key: redeemKey }); setRedeemOpen(true); }}>
-        Redeem
-      </Button>
+      <StaffGuard anyOf={["shares.purchase"]}>
+        <Button onClick={() => { purchaseForm.reset({ quantity: "", payment_account_id: cashAccountId, idempotency_key: purchaseKey }); setPurchaseOpen(true); }}>
+          Purchase
+        </Button>
+      </StaffGuard>
+      <StaffGuard anyOf={["shares.redeem_request"]}>
+        <Button variant="secondary" onClick={() => { redeemForm.reset({ quantity: "", payment_account_id: cashAccountId, reason: "", idempotency_key: redeemKey }); setRedeemOpen(true); }}>
+          Redeem
+        </Button>
+      </StaffGuard>
 
       {/* Purchase — direct (no maker-checker) */}
       {purchaseOpen ? (

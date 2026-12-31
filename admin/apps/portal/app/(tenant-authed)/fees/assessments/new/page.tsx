@@ -15,7 +15,7 @@ import {
 export const metadata = { title: "New fee assessment" };
 
 export default async function NewFeeAssessmentPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("fees.charge");
   const [
     { data: types },
     { data: members },

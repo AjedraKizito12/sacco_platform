@@ -19,7 +19,7 @@ const account: ShareAccountListItemOut = {
 function renderSection(accounts: ShareAccountListItemOut[]) {
   return render(
     <TenantCurrencyProvider currency="UGX" timeZone="Africa/Kampala">
-      <MemberSharesSection memberId="m1" accounts={accounts} />
+      <MemberSharesSection canOpen memberId="m1" accounts={accounts} />
     </TenantCurrencyProvider>,
   );
 }

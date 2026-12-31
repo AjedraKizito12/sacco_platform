@@ -15,7 +15,7 @@ export default async function IncomeStatementReportPage({
 }) {
   const sp = await searchParams;
   const ready = Boolean(sp.from_date && sp.to_date);
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("reports.financial");
 
   let data: IncomeStatementOut | undefined;
   let error: unknown;

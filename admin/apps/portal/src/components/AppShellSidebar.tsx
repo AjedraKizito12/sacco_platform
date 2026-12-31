@@ -2,7 +2,8 @@
 
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { cn } from "@sacco/ui";
-import { navForVariant, type ShellVariant } from "./shell/nav-config";
+import { useCurrentUser } from "@/auth/use-current-user";
+import { type ShellVariant, visibleNav } from "./shell/nav-config";
 import { SidebarNav } from "./shell/SidebarNav";
 
 interface AppShellSidebarProps {
@@ -20,7 +21,7 @@ export function AppShellSidebar({
   onToggle,
   canToggle = true,
 }: AppShellSidebarProps) {
-  const groups = navForVariant(variant);
+  const groups = visibleNav(variant, useCurrentUser());
   return (
     <aside
       className={cn(

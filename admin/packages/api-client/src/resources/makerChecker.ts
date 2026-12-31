@@ -28,6 +28,9 @@ export function makerChecker(api: FetchClient) {
       } as never),
 
     // Tenant-scoped approvals
+    getSettings: () => api.GET("/approvals/settings" as never),
+    putSettings: (body: { two_approver_amount: string | null }) =>
+      api.PUT("/approvals/settings" as never, { body } as never),
     listTenant: (query?: Record<string, unknown>) =>
       api.GET("/approvals" as never, { params: { query } } as never),
     submitTenant: (body: Record<string, unknown>) =>

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Card, Money } from "@sacco/ui";
 import type { FeeChargingPreviewOut, FeeTypeOut } from "@sacco/schemas";
-import { SACCO_ADMIN, userHasPermission } from "@/auth/permissions";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { apiErrorMessage } from "@/lib/api-error";
 import { EditFeeTypeForm } from "./_components/EditFeeTypeForm";
@@ -26,18 +25,18 @@ export default async function FeeTypeDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { user, resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("fees.view");
   const { data: feeType } = await (resources.fees.getType(id) as Promise<{
     data?: FeeTypeOut;
     error?: unknown;
   }>);
   if (!feeType) notFound();
 
-  const isAdmin = userHasPermission(user, SACCO_ADMIN);
+  const canManage = can("fees.manage_types");
   const waiting =
     feeType.charging_status === "not_confirmed" || feeType.charging_status === "starts_later";
   const charging =
-    isAdmin && waiting
+    canManage && waiting
       ? await (resources.fees.previewCharging(
           id,
           feeType.charging_starts_on ?? undefined,
@@ -51,7 +50,7 @@ export default async function FeeTypeDetailPage({
       <ScheduledChargingCard
         key={`${feeType.charging_status}-${feeType.charging_starts_on}-${feeType.amount}`}
         feeType={feeType}
-        canConfirm={isAdmin}
+        canConfirm={canManage}
         preview={charging.data ?? null}
         previewError={
           charging.error
@@ -99,7 +98,7 @@ export default async function FeeTypeDetailPage({
         <Row label="Requires collection">{feeType.requires_collection ? "Yes" : "No"}</Row>
       </Card>
 
-      {isAdmin ? (
+      {canManage ? (
         <Card className="flex flex-col gap-3 p-6">
           <h2 className="text-[var(--text-h5)] font-semibold">Edit</h2>
           <EditFeeTypeForm feeType={feeType} />

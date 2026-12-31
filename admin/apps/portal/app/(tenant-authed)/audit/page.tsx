@@ -19,7 +19,7 @@ export default async function AuditPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("audit.view", "audit.own_area");
 
   const one = (k: string): string | undefined =>
     typeof sp[k] === "string" ? (sp[k] as string) : undefined;

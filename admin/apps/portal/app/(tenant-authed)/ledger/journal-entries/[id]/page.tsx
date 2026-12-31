@@ -23,7 +23,7 @@ export default async function JournalEntryDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("ledger.view");
   const { data: entry } = await (resources.ledger.getJournalEntry(id) as Promise<{
     data?: JournalEntryOut;
     error?: unknown;

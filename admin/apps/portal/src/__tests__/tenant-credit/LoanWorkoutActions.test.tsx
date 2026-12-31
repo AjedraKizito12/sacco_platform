@@ -19,6 +19,7 @@ vi.mock("@/auth/use-auth", () => ({
 import {
   LoanWorkoutActions,
 } from "../../../app/(tenant-authed)/credit/loans/[id]/_components/LoanWorkoutActions";
+import { signIn } from "../staff-user";
 
 const glAccounts: GlAccountOption[] = [
   { id: "g1", code: "5100", name: "Loan Loss", usable_for: ["loan_loss_expense"] },
@@ -40,6 +41,7 @@ function renderActions(status: string) {
 describe("LoanWorkoutActions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    signIn();
     toast.dismiss();
   });
 
@@ -52,7 +54,7 @@ describe("LoanWorkoutActions", () => {
     await userEvent.click(screen.getByRole("button", { name: /write off/i }));
     await userEvent.type(screen.getByLabelText(/amount/i), "500000");
     await userEvent.type(screen.getByLabelText(/reason/i), "Borrower deceased; collateral exhausted.");
-    await userEvent.click(screen.getByRole("button", { name: /post write-off/i }));
+    await userEvent.click(screen.getByRole("button", { name: /request write-off/i }));
 
     expect(await screen.findByText(/loan written off/i)).toBeInTheDocument();
     expect(writeOff).toHaveBeenCalledWith("l1", expect.objectContaining({ amount: "500000" }));
@@ -95,7 +97,7 @@ describe("LoanWorkoutActions", () => {
   });
 
   it.each([
-    ["disbursed", "Write off", writeOff, /post write-off/i, /amount/i],
+    ["disbursed", "Write off", writeOff, /request write-off/i, /amount/i],
     ["disbursed", "Restructure", restructure, /request restructuring/i, /periods/i],
     ["written_off", "Recover", recover, /post recovery/i, /amount/i],
   ])("%s loan, %s: a second one gets its own key", async (status, open, mock, submit, field) => {

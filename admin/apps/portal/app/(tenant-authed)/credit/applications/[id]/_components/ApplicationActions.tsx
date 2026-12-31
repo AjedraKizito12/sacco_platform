@@ -24,12 +24,15 @@ import { BlockedReason } from "@/components/BlockedReason";
 
 export function ApplicationActions({
   applicationId,
-  isOwnRequest,
+  canWithdraw,
+  canDecide,
   blockedReason,
 }: {
   applicationId: string;
-  /** The API lets only the submitter withdraw, and only somebody else decide. */
-  isOwnRequest: boolean;
+  /** The submitter, who may still prepare loans. */
+  canWithdraw: boolean;
+  /** Says the API: not their own request, and their roles allow it. */
+  canDecide: boolean;
   /** Why the API would refuse an approval now. */
   blockedReason?: string;
 }) {
@@ -124,9 +127,10 @@ export function ApplicationActions({
   return (
     <div className="flex flex-col items-end gap-2">
       <div className="flex items-center gap-2">
-      {isOwnRequest ? (
+      {canWithdraw ? (
         <Button variant="ghost" onClick={() => setWithdrawOpen(true)}>Withdraw</Button>
-      ) : (
+      ) : null}
+      {canDecide ? (
         <>
           <Button
             onClick={() => setApproveOpen(true)}
@@ -137,9 +141,9 @@ export function ApplicationActions({
           </Button>
           <Button variant="secondary" onClick={() => setRejectOpen(true)}>Reject</Button>
         </>
-      )}
+      ) : null}
       </div>
-      {blockedReason && !isOwnRequest ? (
+      {blockedReason && canDecide ? (
         <BlockedReason id="approve-blocked">{blockedReason}</BlockedReason>
       ) : null}
 

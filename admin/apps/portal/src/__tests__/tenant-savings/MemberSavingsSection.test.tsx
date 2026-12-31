@@ -19,7 +19,7 @@ const account: SavingsAccountOut = {
 function renderSection(accounts: SavingsAccountOut[]) {
   return render(
     <TenantCurrencyProvider currency="UGX" timeZone="Africa/Kampala">
-      <MemberSavingsSection memberId="m1" accounts={accounts} />
+      <MemberSavingsSection canOpen memberId="m1" accounts={accounts} />
     </TenantCurrencyProvider>,
   );
 }

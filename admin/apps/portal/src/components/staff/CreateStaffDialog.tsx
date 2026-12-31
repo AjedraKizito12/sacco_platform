@@ -7,10 +7,12 @@ import { Button, Checkbox, FormDialog, FormField, Input, toast } from "@sacco/ui
 import { useTypedMutation } from "@sacco/api-client";
 import {
   tenantUserCreateSchema,
+  type StaffRoleOut,
   type TenantUserCreateInput,
 } from "@sacco/schemas";
 import { apiErrorMessage } from "@/lib/api-error";
-import { passwordEmailMessage, SACCO_ADMIN_HELP, type PasswordEmail } from "./copy";
+import { passwordEmailMessage, ROLES_HELP, SACCO_ADMIN_HELP, type PasswordEmail } from "./copy";
+import { RoleChecklist } from "./RoleChecklist";
 
 /** Adds a person who can sign in, and emails them a link to choose a password. */
 export function CreateStaffDialog({
@@ -18,6 +20,7 @@ export function CreateStaffDialog({
   description,
   submitLabel,
   withRole,
+  roles,
   create,
   invalidates,
   listPath,
@@ -25,8 +28,10 @@ export function CreateStaffDialog({
   title: string;
   description: string;
   submitLabel: string;
-  /** Offer the admin / account manager choice. */
+  /** Offer to make the person an admin. */
   withRole: boolean;
+  /** Roles to choose from. Left out: no choice is offered. */
+  roles?: StaffRoleOut[];
   create: (vars: TenantUserCreateInput) => Promise<{ data?: PasswordEmail; error?: unknown }>;
   invalidates: (readonly unknown[])[];
   listPath: string;
@@ -35,7 +40,7 @@ export function CreateStaffDialog({
 
   const form = useForm<TenantUserCreateInput>({
     resolver: zodResolver(tenantUserCreateSchema),
-    defaultValues: { email: "", full_name: "", is_admin: false },
+    defaultValues: { email: "", full_name: "", is_admin: false, ...(roles ? { role_ids: [] } : {}) },
   });
 
   const mutation = useTypedMutation<PasswordEmail, TenantUserCreateInput>(
@@ -99,6 +104,22 @@ export function CreateStaffDialog({
           <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} {...field} />
         )}
       />
+      {roles ? (
+        <FormField
+          control={form.control}
+          name="role_ids"
+          label="Roles"
+          helpText={ROLES_HELP}
+          render={({ field, describedBy }) => (
+            <RoleChecklist
+              roles={roles}
+              value={field.value ?? []}
+              onChange={field.onChange}
+              describedBy={describedBy}
+            />
+          )}
+        />
+      ) : null}
       {withRole ? (
         <FormField
           control={form.control}

@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
-import { SACCO_ADMIN } from "@/auth/permissions";
+import type { StaffPermission } from "@sacco/schemas";
+import { type CurrentUserShape, staffCan, userHasPermission } from "@/auth/permissions";
 import {
   Activity,
   BadgeCheck,
@@ -38,6 +39,8 @@ export type NavIcon = ComponentType<{ size?: number; strokeWidth?: number }>;
 export interface NavLeaf {
   label: string;
   href: string;
+  /** SACCO staff need any of these to open it. */
+  staff?: StaffPermission[];
 }
 
 export interface NavItem {
@@ -49,6 +52,8 @@ export interface NavItem {
   children?: NavLeaf[];
   /** UX-only permission gate (API still enforces). */
   permission?: string;
+  /** SACCO staff need any of these to open it. */
+  staff?: StaffPermission[];
   /** Placeholder for a not-yet-built feature: shown disabled with a "Soon" pill. */
   comingSoon?: boolean;
 }
@@ -56,8 +61,6 @@ export interface NavItem {
 export interface NavGroup {
   label?: string;
   items: NavItem[];
-  /** UX-only gate for the whole group, heading included. */
-  permission?: string;
 }
 
 export type ShellVariant = "platform" | "tenant" | "member";
@@ -86,24 +89,28 @@ const TENANT_NAV: NavGroup[] = [
         label: "Members",
         href: "/members",
         icon: Users,
+        staff: ["members.view"],
         children: [{ label: "KYC submissions", href: "/members/kyc-submissions" }],
       },
       {
         label: "Savings",
         href: "/savings",
         icon: Landmark,
+        staff: ["savings.view"],
         children: [{ label: "Accounts", href: "/savings/accounts" }],
       },
       {
         label: "Shares",
         href: "/shares",
         icon: PieChart,
+        staff: ["shares.view"],
         children: [{ label: "Accounts", href: "/shares/accounts" }],
       },
       {
         label: "Credit",
         href: "/credit",
         icon: Banknote,
+        staff: ["loans.view"],
         children: [
           { label: "Applications", href: "/credit/applications" },
           { label: "Loans", href: "/credit/loans" },
@@ -112,6 +119,7 @@ const TENANT_NAV: NavGroup[] = [
       {
         label: "Fees",
         icon: Receipt,
+        staff: ["fees.view"],
         children: [
           { label: "Fee types", href: "/fees/types" },
           { label: "Assessments", href: "/fees/assessments" },
@@ -125,6 +133,7 @@ const TENANT_NAV: NavGroup[] = [
       {
         label: "Ledger",
         icon: FileText,
+        staff: ["ledger.view"],
         children: [
           { label: "Accounts", href: "/ledger/accounts" },
           { label: "Journal entries", href: "/ledger/journal-entries" },
@@ -134,29 +143,42 @@ const TENANT_NAV: NavGroup[] = [
         label: "Reports",
         href: "/reports",
         icon: PieChart,
+        staff: ["reports.financial", "reports.loans", "reports.savings"],
         children: [
-          { label: "Trial balance", href: "/reports/trial-balance" },
-          { label: "Loan portfolio", href: "/reports/loan-portfolio" },
-          { label: "Income statement", href: "/reports/income-statement" },
-          { label: "Savings statement", href: "/reports/savings-statement" },
-          { label: "Fee collection", href: "/reports/fee-collection" },
+          { label: "Trial balance", href: "/reports/trial-balance", staff: ["reports.financial"] },
+          { label: "Loan portfolio", href: "/reports/loan-portfolio", staff: ["reports.loans"] },
+          { label: "Income statement", href: "/reports/income-statement", staff: ["reports.financial"] },
+          { label: "Savings statement", href: "/reports/savings-statement", staff: ["reports.savings"] },
+          { label: "Fee collection", href: "/reports/fee-collection", staff: ["reports.savings"] },
           { label: "Report runs", href: "/reports/runs" },
         ],
       },
     ],
   },
-  { label: "Billing", items: [{ label: "Billing", href: "/billing", icon: Wallet }] },
+  { label: "Billing", items: [{ label: "Billing", href: "/billing", icon: Wallet, staff: ["settings.billing"] }] },
   {
     label: "Administration",
-    permission: SACCO_ADMIN,
     items: [
-      { label: "Staff", href: "/staff", icon: Users },
-      { label: "Support access", href: "/support-access", icon: LifeBuoy },
-      { label: "Organization KYC", href: "/organization/kyc", icon: ShieldCheck },
+      {
+        label: "Staff",
+        href: "/staff",
+        icon: Users,
+        staff: ["staff.manage"],
+      },
+      { label: "Roles", href: "/staff/roles", icon: KeyRound, staff: ["staff.manage"] },
+      {
+        label: "Approval rules",
+        href: "/organization/approval-rules",
+        icon: BadgeCheck,
+        staff: ["settings.approval_rules"],
+      },
+      { label: "Support access", href: "/support-access", icon: LifeBuoy, staff: ["settings.support_access"] },
+      { label: "Organization KYC", href: "/organization/kyc", icon: ShieldCheck, staff: ["settings.view"] },
       {
         label: "Member KYC requirements",
         href: "/organization/member-kyc-requirements",
         icon: ListChecks,
+        staff: ["settings.organization"],
       },
     ],
   },
@@ -164,7 +186,7 @@ const TENANT_NAV: NavGroup[] = [
     label: "Approvals & Audit",
     items: [
       { label: "Approvals", href: "/approvals", icon: CheckCircle2 },
-      { label: "Audit", href: "/audit", icon: History },
+      { label: "Audit", href: "/audit", icon: History, staff: ["audit.view", "audit.own_area"] },
     ],
   },
   {
@@ -315,4 +337,25 @@ export function navForVariant(variant: ShellVariant): NavGroup[] {
   if (variant === "platform") return PLATFORM_NAV;
   if (variant === "member") return MEMBER_NAV;
   return TENANT_NAV;
+}
+
+/**
+ * The menu this person can use: links they can't open are left out, then parents
+ * and headings with nothing under them. UX only; the API decides.
+ */
+export function visibleNav(variant: ShellVariant, user: CurrentUserShape | null): NavGroup[] {
+  const allowed = (x: { permission?: string; staff?: StaffPermission[] }) =>
+    (!x.permission || userHasPermission(user, x.permission)) &&
+    (!x.staff || staffCan(user, ...x.staff));
+  return navForVariant(variant)
+    .map((group) => ({
+      ...group,
+      items: group.items
+        .filter(allowed)
+        .map((item) =>
+          item.children ? { ...item, children: item.children.filter(allowed) } : item,
+        )
+        .filter((item) => item.href || item.comingSoon || (item.children?.length ?? 0) > 0),
+    }))
+    .filter((group) => group.items.length > 0);
 }

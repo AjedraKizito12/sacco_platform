@@ -19,7 +19,7 @@ export default async function ShareAccountDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("shares.view");
   const { data: account } = await (resources.shares.getAccount(id) as Promise<{
     data?: ShareAccountWithBalanceOut;
     error?: unknown;

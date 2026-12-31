@@ -42,4 +42,21 @@ describe("getTenantPageContext", () => {
     expect(ctx.user.id).toBe("u1");
     expect(ctx.resources.billing).toBeDefined();
   });
+
+  it("lets in only people holding one of the page's permissions", async () => {
+    getServerAccessToken.mockResolvedValue({ accessToken: "ta" });
+    getServerTenantSlug.mockResolvedValue("alpha");
+    getServerCurrentUser.mockResolvedValue({ id: "u1", permissions: ["loans.view"] });
+    const ctx = await getTenantPageContext("ledger.view", "loans.view");
+    expect(ctx.can("loans.view")).toBe(true);
+    expect(ctx.can("loans.approve")).toBe(false);
+    await expect(getTenantPageContext("ledger.view")).rejects.toThrow(
+      "REDIRECT:/permission-denied",
+    );
+    // An older session without the list gets nothing rather than everything.
+    getServerCurrentUser.mockResolvedValue({ id: "u1", is_admin: true });
+    await expect(getTenantPageContext("ledger.view")).rejects.toThrow(
+      "REDIRECT:/permission-denied",
+    );
+  });
 });

@@ -8,7 +8,7 @@ import { AssessmentsTable, type AssessmentRow } from "./_components/AssessmentsT
 export const metadata = { title: "Fee assessments" };
 
 export default async function FeeAssessmentsPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("fees.view");
   const [{ data: assessments }, { data: feeTypes }] = await Promise.all([
     resources.fees.listAssessments({}) as Promise<{
       data?: FeeAssessmentOut[];
@@ -35,9 +35,11 @@ export default async function FeeAssessmentsPage() {
           <Button asChild variant="secondary">
             <Link href="/fees/types">Fee types</Link>
           </Button>
-          <Button asChild>
-            <Link href="/fees/assessments/new">New assessment</Link>
-          </Button>
+          {can("fees.charge") ? (
+            <Button asChild>
+              <Link href="/fees/assessments/new">New assessment</Link>
+            </Button>
+          ) : null}
         </div>
       </div>
       <AssessmentsTable rows={rows} />

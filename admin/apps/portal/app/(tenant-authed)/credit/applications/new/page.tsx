@@ -16,7 +16,7 @@ export default async function NewLoanApplicationPage({
   searchParams: Promise<{ member_id?: string }>;
 }) {
   const sp = await searchParams;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("loans.prepare");
   const [{ data: members }, { data: products }, { data: accounts }] =
     await Promise.all([
       resources.members.list({}) as Promise<{ data?: MemberOut[]; error?: unknown }>,

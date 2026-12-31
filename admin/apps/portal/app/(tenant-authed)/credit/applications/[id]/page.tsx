@@ -1,5 +1,6 @@
 // admin/apps/portal/app/(tenant-authed)/credit/applications/[id]/page.tsx
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   Card,
@@ -23,9 +24,9 @@ import { accountsFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { ApplicationActions } from "./_components/ApplicationActions";
 import { CancelApplicationButton } from "./_components/CancelApplicationButton";
 import {
-  DisburseButton,
+  RequestPayoutButton,
   type DisbursementAccountChoice,
-} from "./_components/DisburseButton";
+} from "./_components/RequestPayoutButton";
 import { GuarantorsSection } from "./_components/GuarantorsSection";
 
 export const metadata = { title: "Loan application" };
@@ -45,7 +46,7 @@ export default async function LoanApplicationDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { user, resources } = await getTenantPageContext();
+  const { user, resources, can } = await getTenantPageContext("loans.view");
 
   const { data: application } = await (resources.credit.getApplication(id) as Promise<{
     data?: LoanApplicationOut;
@@ -75,11 +76,27 @@ export default async function LoanApplicationDetailPage({
     approvalRequest = data;
   }
 
-  // Member-submitted applications carry no payout account; the disbursing
-  // operator picks one. member_savings → the borrower's savings accounts;
+  // The payout waits for a second person. Only people who may request or approve
+  // payouts can see that request.
+  let payoutRequest: ApprovalRequestOut | undefined;
+  if (application.status === "approved" && can("loans.payout_request", "loans.payout_approve")) {
+    const { data } = await (resources.makerChecker.listTenant({
+      status: "pending",
+      operation_type: "credit.disburse_loan",
+    }) as Promise<{ data?: ApprovalRequestOut[]; error?: unknown }>);
+    payoutRequest = data?.find((r) => r.payload["application_id"] === id);
+  }
+  const canRequestPayout = !payoutRequest && can("loans.payout_request");
+
+  // Member-submitted applications carry no payout account; whoever
+  // requests the payout picks one. member_savings → the borrower's savings accounts;
   // cash / internal_gl → the ledger accounts that apply.
   let accountChoice: DisbursementAccountChoice | undefined;
-  if (application.status === "approved" && !application.disbursement_account_id) {
+  if (
+    application.status === "approved" &&
+    canRequestPayout &&
+    !application.disbursement_account_id
+  ) {
     if (application.disbursement_destination === "member_savings") {
       const { data: savings } = await (resources.savings.listAccounts({
         member_id: application.member_id,
@@ -126,12 +143,16 @@ export default async function LoanApplicationDetailPage({
           <StatusBadge entity="loan_application" status={application.status} />
           {application.status === "approved" ? (
             <div className="flex items-start gap-3">
-              <CancelApplicationButton applicationId={id} />
-              <DisburseButton
-                applicationId={id}
-                {...(accountChoice ? { accountChoice } : {})}
-                {...blocked}
-              />
+              {can("loans.prepare", "loans.approve") ? (
+                <CancelApplicationButton applicationId={id} />
+              ) : null}
+              {canRequestPayout ? (
+                <RequestPayoutButton
+                  applicationId={id}
+                  {...(accountChoice ? { accountChoice } : {})}
+                  {...blocked}
+                />
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -148,9 +169,31 @@ export default async function LoanApplicationDetailPage({
           action={
             <ApplicationActions
               applicationId={id}
-              isOwnRequest={approvalRequest.requested_by === user.id}
+              canWithdraw={
+                approvalRequest.requested_by === user.id && can("loans.prepare")
+              }
+              canDecide={approvalRequest.can_decide ?? false}
               {...blocked}
             />
+          }
+        />
+      ) : null}
+
+      {payoutRequest ? (
+        <MakerCheckerBanner
+          approvalRequestId={payoutRequest.id}
+          operationLabel="Loan payout"
+          requesterName={payoutRequest.requested_by === user.id ? "you" : "another staff member"}
+          requestedAt={<FormattedDateTime value={payoutRequest.requested_at} />}
+          quorumRequired={payoutRequest.required_approvals}
+          quorumCurrent={payoutRequest.current_approvals}
+          action={
+            <Link
+              href={`/approvals/${payoutRequest.id}`}
+              className="text-[13px] underline underline-offset-2"
+            >
+              Review
+            </Link>
           }
         />
       ) : null}
@@ -190,7 +233,7 @@ export default async function LoanApplicationDetailPage({
         applicationId={id}
         check={guarantorCheck}
         members={memberOptions}
-        isOpen={isPending}
+        canEdit={isPending && can("loans.prepare")}
       />
     </div>
   );

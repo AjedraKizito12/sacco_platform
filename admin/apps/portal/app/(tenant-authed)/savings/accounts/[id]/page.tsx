@@ -18,7 +18,7 @@ export default async function SavingsAccountDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("savings.view");
   const [{ data: account }, { data: txns }, { data: glAccounts }] = await Promise.all([
     resources.savings.getAccount(id) as Promise<{
       data?: SavingsAccountWithBalanceOut;

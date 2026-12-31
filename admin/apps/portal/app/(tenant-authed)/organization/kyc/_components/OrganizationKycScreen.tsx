@@ -26,7 +26,13 @@ import { useAuth } from "@/auth/use-auth";
 import { apiErrorMessage } from "@/lib/api-error";
 import { KycCompletionCard } from "@/components/kyc/KycCompletionCard";
 
-export function OrganizationKycScreen({ initial }: { initial: OrganizationKycOut }) {
+export function OrganizationKycScreen({
+  initial,
+  canEdit = true,
+}: {
+  initial: OrganizationKycOut;
+  canEdit?: boolean;
+}) {
   const { resources } = useAuth();
   const [latest, setLatest] = useState(initial);
 
@@ -103,6 +109,7 @@ export function OrganizationKycScreen({ initial }: { initial: OrganizationKycOut
           className="flex flex-col gap-5"
           onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
         >
+          <fieldset disabled={!canEdit} className="contents">
           {ORGANIZATION_KYC_FIELDS.map((spec) => (
             <FormField
               key={spec.key}
@@ -132,11 +139,14 @@ export function OrganizationKycScreen({ initial }: { initial: OrganizationKycOut
               }
             />
           ))}
-          <div>
-            <Button type="submit" disabled={mutation.isPending}>
-              Save organization KYC
-            </Button>
-          </div>
+          </fieldset>
+          {canEdit ? (
+            <div>
+              <Button type="submit" disabled={mutation.isPending}>
+                Save organization KYC
+              </Button>
+            </div>
+          ) : null}
         </form>
         </Card>
 

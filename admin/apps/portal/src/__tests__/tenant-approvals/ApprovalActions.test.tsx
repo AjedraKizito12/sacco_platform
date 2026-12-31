@@ -32,6 +32,8 @@ function renderActions(props: {
   currentUserId: string;
   loanApplicationId?: string;
   blockedReason?: string;
+  canDecide?: boolean;
+  hasApproved?: boolean;
 }) {
   const qc = new QueryClient();
   return render(
@@ -42,6 +44,8 @@ function renderActions(props: {
         status={props.status}
         requestedBy={props.requestedBy}
         currentUserId={props.currentUserId}
+        canDecide={props.canDecide ?? props.requestedBy !== props.currentUserId}
+        hasApproved={props.hasApproved ?? false}
         {...(props.loanApplicationId ? { loanApplicationId: props.loanApplicationId } : {})}
         {...(props.blockedReason ? { blockedReason: props.blockedReason } : {})}
       />
@@ -84,6 +88,17 @@ describe("ApprovalActions", () => {
     renderActions({ status: "pending", requestedBy: ME, currentUserId: ME });
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel request" })).toBeInTheDocument();
+  });
+
+  it.each([
+    [false, /your roles don't let you decide/i],
+    [true, /someone else must approve it too/i],
+  ])("explains why someone can't decide (already approved: %s)", (hasApproved, why) => {
+    renderActions({
+      status: "pending", requestedBy: OTHER, currentUserId: ME, canDecide: false, hasApproved,
+    });
+    expect(screen.getByText(why)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("renders no actions when not pending", () => {

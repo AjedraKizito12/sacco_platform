@@ -12,7 +12,7 @@ import { ApplicationsTable, type ApplicationRow } from "./_components/Applicatio
 export const metadata = { title: "Loan applications" };
 
 export default async function LoanApplicationsPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("loans.view");
   const [{ data: applications }, { data: members }, { data: products }] =
     await Promise.all([
       resources.credit.listApplications({}) as Promise<{
@@ -44,9 +44,11 @@ export default async function LoanApplicationsPage() {
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
         <h1 className="text-[var(--text-h3)] font-semibold">Loan applications</h1>
-        <Button asChild>
-          <Link href="/credit/applications/new">New application</Link>
-        </Button>
+        {can("loans.prepare") ? (
+          <Button asChild>
+            <Link href="/credit/applications/new">New application</Link>
+          </Button>
+        ) : null}
       </div>
       <ApplicationsTable rows={rows} />
     </div>

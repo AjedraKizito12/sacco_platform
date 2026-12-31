@@ -22,7 +22,7 @@ export default async function LedgerAccountDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("ledger.view");
   const { data: account } = await (resources.ledger.getAccount(id) as Promise<{
     data?: AccountWithBalanceOut;
     error?: unknown;

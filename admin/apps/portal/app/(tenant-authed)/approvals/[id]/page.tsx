@@ -29,9 +29,14 @@ export default async function ApprovalDetailPage({
     data.operation_type === "credit.approve_application" && typeof applicationId === "string"
       ? applicationId
       : undefined;
+  // Guarantors must hold up at the approval and again at the payout.
+  const guaranteed =
+    (loanApplicationId || data.operation_type === "credit.disburse_loan") &&
+    typeof applicationId === "string" &&
+    data.status === "pending";
   const { data: guarantorCheck } =
-    loanApplicationId && data.status === "pending"
-      ? await (resources.credit.checkGuarantors(loanApplicationId) as Promise<{
+    guaranteed
+      ? await (resources.credit.checkGuarantors(applicationId) as Promise<{
           data?: GuarantorCheckOut;
           error?: unknown;
         }>)
@@ -54,6 +59,8 @@ export default async function ApprovalDetailPage({
           requestedBy={data.requested_by}
           currentUserId={user.id}
           subjectLabel={subjectLabel}
+          canDecide={data.can_decide ?? false}
+          hasApproved={data.actions.some((a) => a.actor_user_id === user.id)}
           {...(loanApplicationId ? { loanApplicationId } : {})}
           {...(guarantorCheck?.reason ? { blockedReason: guarantorCheck.reason } : {})}
         />

@@ -18,6 +18,8 @@ export interface ApprovalRequestOut {
   requested_at: string;
   required_approvals: number;
   current_approvals: number;
+  /** SACCO staff only: may the signed-in person approve or reject it now? */
+  can_decide?: boolean;
   status: string;
   expires_at: string | null;
   executed_at: string | null;
@@ -45,6 +47,7 @@ export const TENANT_OPERATION_LABELS: Record<string, string> = {
   "savings.withdraw": "Withdraw from savings",
   "shares.redeem_shares": "Redeem shares",
   "credit.approve_application": "Approve loan application",
+  "credit.disburse_loan": "Pay out loan",
   "credit.write_off": "Write off loan",
   "credit.restructure_schedule": "Restructure loan schedule",
   "credit.apply_payroll_batch": "Apply payroll batch",
@@ -64,6 +67,22 @@ export function operationLabel(operationType: string): string {
   const words = tail.replace(/_/g, " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+
+// ── Rules ────────────────────────────────────────────────────────────────────
+
+export interface ApprovalSettingsOut {
+  /** Requests above this need two approvers. Null: the rule is off. */
+  two_approver_amount: string | null;
+}
+
+export const approvalSettingsSchema = z.object({
+  /** Empty switches the rule off. */
+  two_approver_amount: z
+    .string()
+    .trim()
+    .regex(/^(\d+(\.\d{1,4})?)?$/, "Enter an amount, or leave it empty"),
+});
+export type ApprovalSettingsInput = z.infer<typeof approvalSettingsSchema>;
 
 // ── Action inputs ────────────────────────────────────────────────────────────
 

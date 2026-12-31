@@ -31,6 +31,10 @@ export interface ApprovalActionsProps {
   requestedBy: string;
   currentUserId: string;
   subjectLabel: string;
+  /** Says the API: not their own request, and their roles allow it. */
+  canDecide: boolean;
+  /** They gave one of the approvals and it waits for another. */
+  hasApproved: boolean;
   /**
    * Set when the request approves a loan application. Rejecting or cancelling
    * then goes through the application, which closes both; the generic endpoints
@@ -47,6 +51,8 @@ export function ApprovalActions({
   requestedBy,
   currentUserId,
   subjectLabel,
+  canDecide,
+  hasApproved,
   loanApplicationId,
   blockedReason,
 }: ApprovalActionsProps) {
@@ -157,6 +163,12 @@ export function ApprovalActions({
             Cancel request
           </Button>
         </>
+      ) : !canDecide ? (
+        <span className="text-[13px] text-[var(--text-tertiary)]">
+          {hasApproved
+            ? "You approved this request. Someone else must approve it too."
+            : "Your roles don't let you decide this request."}
+        </span>
       ) : (
         <>
           <Button
@@ -182,7 +194,7 @@ export function ApprovalActions({
         </>
       )}
       </div>
-      {blockedReason && !isOwnRequest ? (
+      {blockedReason && canDecide ? (
         <BlockedReason id="approve-blocked">{blockedReason}</BlockedReason>
       ) : null}
 

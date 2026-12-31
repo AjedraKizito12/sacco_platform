@@ -13,10 +13,10 @@ export default function PermissionDenied() {
           aria-hidden
         />
         <h1 className="mb-2 text-[var(--text-h3)] font-semibold">
-          You don&apos;t have permission to view this section
+          Your roles don&apos;t let you open this page
         </h1>
         <p className="mb-6 text-[var(--text-secondary)]">
-          Contact your administrator if you believe this is wrong.
+          Ask your admin if you need it. A change to your roles applies straight away.
         </p>
         <Button asChild>
           <Link href="/">Back to dashboard</Link>

@@ -8,15 +8,21 @@ import { EditStaffForm } from "@/components/staff/EditStaffForm";
 import { PasswordLinkButton } from "@/components/staff/PasswordLinkButton";
 import type { PasswordEmail } from "@/components/staff/copy";
 
-/** Everything the SACCO admin can change about one staff member. */
-export function StaffMemberActions({ user }: { user: TenantUserOut }) {
+/** Name, sign-in and password link of one staff member. */
+export function StaffMemberActions({
+  user,
+  canMakeAdmin,
+}: {
+  user: TenantUserOut;
+  canMakeAdmin: boolean;
+}) {
   const router = useRouter();
   const { resources } = useAuth();
   return (
     <div className="flex flex-col gap-4">
       <EditStaffForm
         user={user}
-        withRole
+        withRole={canMakeAdmin}
         save={(vars: TenantUserPatchInput) =>
           resources.staff.patch(
             user.id,

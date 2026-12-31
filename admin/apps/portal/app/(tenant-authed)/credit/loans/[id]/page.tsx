@@ -45,7 +45,7 @@ export default async function LoanDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("loans.view");
 
   const { data: loan } = await (resources.credit.getLoan(id) as Promise<{
     data?: LoanOut;
@@ -81,7 +81,7 @@ export default async function LoanDetailPage({
         </div>
         <div className="flex items-center gap-2">
           <LoanWorkoutActions loanId={id} status={loan.status} glAccounts={accounts ?? []} />
-          {isLoanRunning(loan.status) ? (
+          {isLoanRunning(loan.status) && can("loans.repay") ? (
             <RecordRepaymentButton loanId={id} glAccounts={accounts ?? []} />
           ) : null}
         </div>

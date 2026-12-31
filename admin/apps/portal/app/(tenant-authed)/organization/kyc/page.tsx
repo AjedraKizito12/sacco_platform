@@ -1,12 +1,11 @@
 import type { OrganizationKycOut } from "@sacco/schemas";
-import { getTenantPageContext, requireSaccoAdmin } from "@/auth/server-page-context";
+import { getTenantPageContext } from "@/auth/server-page-context";
 import { OrganizationKycScreen } from "./_components/OrganizationKycScreen";
 
 export const metadata = { title: "Organization KYC" };
 
 export default async function OrganizationKycPage() {
-  const { user, resources } = await getTenantPageContext();
-  requireSaccoAdmin(user);
+  const { resources, can } = await getTenantPageContext("settings.view");
 
   // getKyc is typed Promise<never> (as-never paths); cast to the real
   // { data, error } shape. GET lazily get-or-creates the singleton, so a
@@ -17,5 +16,5 @@ export default async function OrganizationKycPage() {
   }>);
   if (!data) throw new Error(`Failed to load organization KYC: ${JSON.stringify(error)}`);
 
-  return <OrganizationKycScreen initial={data} />;
+  return <OrganizationKycScreen initial={data} canEdit={can("settings.organization")} />;
 }

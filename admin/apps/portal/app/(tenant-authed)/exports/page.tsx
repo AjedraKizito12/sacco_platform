@@ -6,7 +6,7 @@ import { ExportsListTable, type ExportRow } from "./_components/ExportsListTable
 export const metadata = { title: "Exports" };
 
 export default async function ExportsPage() {
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("reports.export_member");
   const [{ data: exportsList }, { data: members }] = await Promise.all([
     resources.exports.list({}) as Promise<{ data?: MemberExport[]; error?: unknown }>,
     resources.members.list({}) as Promise<{ data?: MemberOut[]; error?: unknown }>,

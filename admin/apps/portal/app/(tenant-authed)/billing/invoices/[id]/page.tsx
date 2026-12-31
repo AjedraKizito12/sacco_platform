@@ -13,7 +13,7 @@ export default async function TenantInvoiceDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const { resources } = await getTenantPageContext();
+  const { resources } = await getTenantPageContext("settings.billing");
 
   const { data } = await (
     resources.billing.myInvoice(id) as Promise<{ data?: InvoiceDetailOut; error?: unknown }>

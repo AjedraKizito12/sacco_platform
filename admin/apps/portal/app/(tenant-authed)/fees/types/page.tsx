@@ -2,14 +2,13 @@
 import Link from "next/link";
 import { Button } from "@sacco/ui";
 import type { FeeTypeOut } from "@sacco/schemas";
-import { SACCO_ADMIN, userHasPermission } from "@/auth/permissions";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { FeeTypesTable } from "./_components/FeeTypesTable";
 
 export const metadata = { title: "Fees" };
 
 export default async function FeeTypesPage() {
-  const { user, resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("fees.view");
   // Fees switched off stay listed, so an admin can switch them on again.
   const { data } = await (resources.fees.listTypes({ include_inactive: true }) as Promise<{
     data?: FeeTypeOut[];
@@ -23,7 +22,7 @@ export default async function FeeTypesPage() {
           <Button asChild variant="secondary">
             <Link href="/fees/assessments">Assessments</Link>
           </Button>
-          {userHasPermission(user, SACCO_ADMIN) ? (
+          {can("fees.manage_types") ? (
             <Button asChild>
               <Link href="/fees/types/new">Create fee type</Link>
             </Button>

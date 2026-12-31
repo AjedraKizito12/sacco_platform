@@ -1,24 +1,31 @@
 // admin/apps/portal/app/(tenant-authed)/reports/page.tsx
 import Link from "next/link";
 import { Card } from "@sacco/ui";
+import type { StaffPermission } from "@sacco/schemas";
+import { getTenantPageContext } from "@/auth/server-page-context";
 
 export const metadata = { title: "Reports" };
 
-const REPORTS = [
-  { href: "/reports/trial-balance", label: "Trial balance" },
-  { href: "/reports/loan-portfolio", label: "Loan portfolio" },
-  { href: "/reports/income-statement", label: "Income statement" },
-  { href: "/reports/savings-statement", label: "Savings statement" },
-  { href: "/reports/fee-collection", label: "Fee collection" },
+const REPORTS: { href: string; label: string; needs?: StaffPermission }[] = [
+  { href: "/reports/trial-balance", label: "Trial balance", needs: "reports.financial" },
+  { href: "/reports/loan-portfolio", label: "Loan portfolio", needs: "reports.loans" },
+  { href: "/reports/income-statement", label: "Income statement", needs: "reports.financial" },
+  { href: "/reports/savings-statement", label: "Savings statement", needs: "reports.savings" },
+  { href: "/reports/fee-collection", label: "Fee collection", needs: "reports.savings" },
   { href: "/reports/runs", label: "Report runs" },
 ];
 
-export default function ReportsIndexPage() {
+export default async function ReportsIndexPage() {
+  const { can } = await getTenantPageContext(
+    "reports.financial",
+    "reports.loans",
+    "reports.savings",
+  );
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-[var(--text-h3)] font-semibold">Reports</h1>
       <Card className="flex flex-col divide-y divide-[var(--border-subtle)] p-2">
-        {REPORTS.map((r) => (
+        {REPORTS.filter((r) => !r.needs || can(r.needs)).map((r) => (
           <Link
             key={r.href}
             href={r.href}

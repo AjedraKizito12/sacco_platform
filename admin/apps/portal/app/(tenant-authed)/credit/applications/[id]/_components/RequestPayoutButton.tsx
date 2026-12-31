@@ -1,4 +1,4 @@
-// admin/apps/portal/app/(tenant-authed)/credit/applications/[id]/_components/DisburseButton.tsx
+// admin/apps/portal/app/(tenant-authed)/credit/applications/[id]/_components/RequestPayoutButton.tsx
 "use client";
 
 import { useState } from "react";
@@ -7,9 +7,9 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Button,
-  ConfirmDialog,
   FormDialog,
   FormField,
+  MakerCheckerConfirmDialog,
   Select,
   SelectContent,
   SelectItem,
@@ -21,10 +21,9 @@ import { useTypedMutation } from "@sacco/api-client";
 import {
   disburseWithAccountSchema,
   type DisburseWithAccountInput,
-  type LoanOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
-import { apiErrorMessage } from "@/lib/api-error";
+import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
 import { BlockedReason } from "@/components/BlockedReason";
 
 /** Payout-account choice, shown only when the application carries no account
@@ -35,9 +34,10 @@ export interface DisbursementAccountChoice {
   options: { id: string; label: string }[];
 }
 
-type DisburseBody = { idempotency_key: string; disbursement_account_id?: string };
+type PayoutBody = { idempotency_key: string; disbursement_account_id?: string };
 
-export function DisburseButton({
+/** Asks for an approved loan to be paid out. Somebody else approves the payout. */
+export function RequestPayoutButton({
   applicationId,
   accountChoice,
   blockedReason,
@@ -50,7 +50,8 @@ export function DisburseButton({
   const router = useRouter();
   const { resources } = useAuth();
   const [open, setOpen] = useState(false);
-  const [idemKey] = useState(() => crypto.randomUUID());
+  const [pending, setPending] = useState<PayoutBody | null>(null);
+  const [idemKey, renewKey] = useIdempotencyKey();
 
   const form = useForm<DisburseWithAccountInput>({
     resolver: zodResolver(disburseWithAccountSchema),
@@ -61,27 +62,31 @@ export function DisburseButton({
     },
   });
 
-  const mutation = useTypedMutation<LoanOut, DisburseBody>(
+  const finish = () => {
+    setOpen(false);
+    setPending(null);
+    form.setValue("idempotency_key", renewKey());
+    router.refresh();
+  };
+
+  const mutation = useTypedMutation<unknown, PayoutBody>(
     async (body) => {
       const res = await (
         resources.credit.disburse(applicationId, body) as Promise<{
-          data?: LoanOut;
+          data?: unknown;
           error?: unknown;
         }>
       );
       if (res.error) throw res.error;
-      return res.data as LoanOut;
+      return res.data;
     },
     {
-      onSuccess: (data) => {
-        toast.success("Loan disbursed");
-        setOpen(false);
-        router.push(`/credit/loans/${data.id}`);
+      onSuccess: () => {
+        toast.success("Payout requested — pending approval");
+        finish();
       },
       onError: (error) => {
-        toast.error("The loan was not disbursed", {
-          description: apiErrorMessage(error, "Please try again."),
-        });
+        toastPostError(error, { title: "The payout was not requested", onConflict: finish });
       },
     },
   );
@@ -89,46 +94,50 @@ export function DisburseButton({
   if (blockedReason) {
     return (
       <div className="flex flex-col items-end gap-2">
-        <Button disabled aria-describedby="disburse-blocked">Disburse</Button>
-        <BlockedReason id="disburse-blocked">{blockedReason}</BlockedReason>
+        <Button disabled aria-describedby="payout-blocked">Request payout</Button>
+        <BlockedReason id="payout-blocked">{blockedReason}</BlockedReason>
       </div>
     );
   }
 
+  const confirm = (
+    <MakerCheckerConfirmDialog
+      open={pending !== null}
+      onOpenChange={(o) => { if (!o) setPending(null); }}
+      operationLabel="loan payout"
+      subjectLabel="this approved loan"
+      busy={mutation.isPending}
+      onConfirm={() => { if (pending) mutation.mutate(pending); }}
+    />
+  );
+
   if (!accountChoice) {
     return (
       <>
-        <Button onClick={() => setOpen(true)}>Disburse</Button>
-        <ConfirmDialog
-          open={open}
-          onOpenChange={setOpen}
-          title="Disburse loan"
-          description="This creates the loan and posts the disbursement. This cannot be undone."
-          confirmLabel="Disburse"
-          busy={mutation.isPending}
-          onConfirm={() => mutation.mutate({ idempotency_key: idemKey })}
-        />
+        <Button onClick={() => setPending({ idempotency_key: idemKey })}>Request payout</Button>
+        {confirm}
       </>
     );
   }
 
   return (
     <>
-      <Button onClick={() => setOpen(true)}>Disburse</Button>
+      <Button onClick={() => setOpen(true)}>Request payout</Button>
       {open ? (
         <FormDialog
-          title="Disburse loan"
-          description="This application has no payout account yet. Choose where the loan is paid, then disburse. This cannot be undone."
+          title="Request loan payout"
+          description="This application has no payout account yet. Choose where the loan is paid."
           onDismiss={() => setOpen(false)}
-          onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
+          onSubmit={form.handleSubmit((values) => {
+            setOpen(false);
+            setPending(values);
+          })}
           footer={
             <>
               <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={mutation.isPending}>
-                Disburse loan
-              </Button>
+              <Button type="submit">Continue</Button>
             </>
           }
         >
@@ -157,6 +166,7 @@ export function DisburseButton({
           />
         </FormDialog>
       ) : null}
+      {confirm}
     </>
   );
 }

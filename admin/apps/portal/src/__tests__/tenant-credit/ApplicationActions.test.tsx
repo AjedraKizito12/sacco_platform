@@ -27,7 +27,8 @@ function renderActions(isOwnRequest = false, blockedReason?: string) {
     <QueryClientProvider client={qc}>
       <ApplicationActions
         applicationId="a1"
-        isOwnRequest={isOwnRequest}
+        canWithdraw={isOwnRequest}
+        canDecide={!isOwnRequest}
         {...(blockedReason ? { blockedReason } : {})}
       />
       <Toaster />

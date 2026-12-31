@@ -21,6 +21,7 @@ import {
   type DepositInput,
   type WithdrawInput,
 } from "@sacco/schemas";
+import { StaffGuard } from "@/auth/PermissionGuard";
 import { useAuth } from "@/auth/use-auth";
 import { GlAccountSelect } from "@/components/GlAccountSelect";
 import { onlyAccountFor, type GlAccountOption } from "@/lib/gl-accounts";
@@ -114,12 +115,16 @@ export function AccountActions({
 
   return (
     <div className="flex items-center gap-2">
-      <Button onClick={() => { depositForm.reset({ amount: "", payment_account_id: cashAccountId, idempotency_key: depositKey, narration: "" }); setDepositOpen(true); }}>
-        Deposit
-      </Button>
-      <Button variant="secondary" onClick={() => { withdrawForm.reset({ amount: "", payment_account_id: cashAccountId, idempotency_key: withdrawKey, narration: "" }); setWithdrawOpen(true); }}>
-        Withdraw
-      </Button>
+      <StaffGuard anyOf={["savings.deposit"]}>
+        <Button onClick={() => { depositForm.reset({ amount: "", payment_account_id: cashAccountId, idempotency_key: depositKey, narration: "" }); setDepositOpen(true); }}>
+          Deposit
+        </Button>
+      </StaffGuard>
+      <StaffGuard anyOf={["savings.withdraw_request"]}>
+        <Button variant="secondary" onClick={() => { withdrawForm.reset({ amount: "", payment_account_id: cashAccountId, idempotency_key: withdrawKey, narration: "" }); setWithdrawOpen(true); }}>
+          Withdraw
+        </Button>
+      </StaffGuard>
 
       {/* Deposit — direct (no maker-checker) */}
       {depositOpen ? (

@@ -2,14 +2,13 @@
 import Link from "next/link";
 import { Button } from "@sacco/ui";
 import type { SavingsProductOut } from "@sacco/schemas";
-import { SACCO_ADMIN, userHasPermission } from "@/auth/permissions";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { ProductsTable } from "./_components/ProductsTable";
 
 export const metadata = { title: "Savings" };
 
 export default async function SavingsPage() {
-  const { user, resources } = await getTenantPageContext();
+  const { resources, can } = await getTenantPageContext("savings.view");
   const { data } = await (resources.savings.listProducts({}) as Promise<{
     data?: SavingsProductOut[];
     error?: unknown;
@@ -22,7 +21,7 @@ export default async function SavingsPage() {
           <Button asChild variant="secondary">
             <Link href="/savings/accounts">Accounts</Link>
           </Button>
-          {userHasPermission(user, SACCO_ADMIN) ? (
+          {can("savings.manage_products") ? (
             <Button asChild>
               <Link href="/savings/products/new">Create product</Link>
             </Button>
