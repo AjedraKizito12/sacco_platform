@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.core.audit.models import TenantAuditLog
 from app.modules.credit.models import LoanProduct
 from app.modules.iam.permissions import ADMIN_PERMISSIONS, ALL, STARTING_ROLES
-from app.platform_.provisioning.migrations import run_tenant_migrations
 from tests.security.conftest import (
     TEST_TENANT_SCHEMA,
     _seed_member,
@@ -22,8 +21,6 @@ from tests.security.conftest import (
     _seed_products,
     _seed_tenant_user,
     _tenant_session,
-    operator_headers,
-    tenant_db_override,
 )
 from tests.security.staff_roles import Sacco, sacco
 from tests.security.test_sacco_roles import ANY_STAFF, ROUTES
@@ -249,43 +246,6 @@ async def test_nobody_changes_their_own_roles(engine: AsyncEngine) -> None:
         # Narrowing it, or adding what they already have, is fine.
         r = await x.call(holder, "PATCH", url, {"permissions": ["savings.deposit", "audit.view"]})
         assert r.status_code == 200, r.text
-
-
-async def test_roles_of_another_sacco_are_out_of_reach(engine: AsyncEngine) -> None:
-    schema = f"tenant_r{uuid.uuid4().hex[:8]}"
-    async with engine.begin() as conn:
-        await conn.execute(text(f"CREATE SCHEMA {schema}"))
-    try:
-        run_tenant_migrations(schema)
-        async with sacco(engine) as x:
-            here = await x.staff("Cashier", is_admin=True)
-            there = await _seed_other(engine, schema)
-            async with tenant_db_override(engine, schema):
-                headers = operator_headers(there)
-                roles = {r["name"]: r for r in
-                         (await x.c.get("/staff-roles", headers=headers)).json()}
-                assert set(roles) == {"Manager", "Loan officer", "Cashier"}
-                assert {r["holders"] for r in roles.values()} == {0}
-                r = await x.c.get(f"/staff-roles/{x.roles['Cashier']}", headers=headers)
-                assert r.status_code == 404
-                r = await x.c.put(
-                    f"/staff/{await _seed_other(engine, schema)}/roles",
-                    json={"role_ids": [str(x.roles["Cashier"])]}, headers=headers,
-                )
-                assert r.status_code == 422, r.text
-                assert (await x.c.get(f"/staff/{here}", headers=headers)).status_code == 404
-            other_role = roles["Cashier"]["id"]
-            assert (await x.call(here, "GET", f"/staff-roles/{other_role}")).status_code == 404
-            assert (await x.call(here, "DELETE", f"/staff-roles/{other_role}")).status_code == 404
-    finally:
-        async with engine.begin() as conn:
-            await conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
-
-
-async def _seed_other(engine: AsyncEngine, schema: str) -> uuid.UUID:
-    from tests.security.conftest import Seeded
-
-    return await _seed_tenant_user(engine, schema, seeded=Seeded())  # goes with the schema
 
 
 # ── Approvals ────────────────────────────────────────────────────────────────

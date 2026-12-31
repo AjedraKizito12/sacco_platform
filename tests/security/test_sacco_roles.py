@@ -5,7 +5,9 @@ What each starting role can do over HTTP is in test_staff_permissions.py.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
+from pathlib import Path
 
 from fastapi.routing import APIRoute
 
@@ -222,6 +224,12 @@ def test_catalogue_is_consistent() -> None:
     for p in CATALOGUE:
         assert p.area in AREAS
         assert set(p.needs) <= ALL - ADMIN_ONLY
+
+
+def test_the_portal_knows_the_same_permissions() -> None:
+    source = Path("admin/packages/schemas/src/staff-roles.ts").read_text()
+    block = source.split("STAFF_PERMISSIONS = [")[1].split("]")[0]
+    assert re.findall(r'"([^"]+)"', block) == [p.key for p in CATALOGUE]
 
 
 def test_starting_roles_are_usable_and_follow_the_duties() -> None:

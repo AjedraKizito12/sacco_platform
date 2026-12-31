@@ -59,6 +59,8 @@ disclosure · **D**enial of service · **E**levation of privilege.
 | R | Untracked auth events | `write_platform_auth_event` / `write_tenant_auth_event` / `write_member_auth_event` on every auth operation. |
 | I | Signing keys at rest | Private keys AES-GCM-encrypted under `JWT_KEK`; only public keys served via JWKS. |
 | D | Lockout used to lock victims out | Accepted: lockout is time-boxed (30 min) and applies only at the login endpoint. |
+| E | Staff member gives themselves more access | Nobody can change their own roles, widen a role they hold, or give out a permission they lack; only an admin can make an admin. Permissions are read on every request (`app/modules/iam/roles/`, `tests/security/test_staff_permissions.py`). |
+| E | One person requests and approves | Self-approval is refused whatever roles they hold; each operation has its own approve permission; a SACCO can require two approvers above an amount. **Residual:** two staff working together, or an admin who creates a second account. |
 | E | Revoked session keeps working | Redis JTI check on every decode (IAM contract). |
 | — | **Gap:** a compromised signing key cannot be killed instantly | `KeyService.rotate()` moves the old key to `retiring`, and it still verifies tokens for 75 min. See `incident-response-plan.md` §Signing key compromise. |
 
@@ -66,7 +68,7 @@ disclosure · **D**enial of service · **E**levation of privilege.
 
 | | Threat | Mitigation |
 |---|---|---|
-| S | — | Only reachable through module services, behind `CurrentTenantUser`. |
+| S | — | Only reachable through module services, behind a staff permission (`needs(...)`). |
 | T | Editing or deleting posted journals | Append-only by contract (rule 4); reversals are new entries; manual GL entries need maker-checker (rule 7). Enforced in Postgres: per-tenant triggers reject UPDATE/DELETE/TRUNCATE on `journal_entries`, `journal_lines`, `savings_transactions`, `share_transactions` and `loan_repayments` (`app/modules/ledger/append_only.py`, tenant migration 021). The only bypass is the superuser-only `session_replication_role`, used by test cleanup and never by app code (guard test). The app runs as `sacco_app` (not a superuser, owns nothing, not a member of the owner role, and has no UPDATE/DELETE/TRUNCATE on these tables), so SQL on the app's connection can neither rewrite rows nor disable the triggers (`tests/security/test_db_roles.py`). **Residual:** the `sacco_owner` role (migrations + the `provisioner` worker) and the `sacco` superuser (role setup, backups, archival) can still disable them; their credentials never reach api/worker/beat containers. |
 | R | Unattributed postings | Audit log + every posting is tied to its originating operation (`source_module`/`source_id`). |
 | I | Cross-tenant GL reads | Schema isolation. |
@@ -88,7 +90,7 @@ disclosure · **D**enial of service · **E**levation of privilege.
 
 | | Threat | Mitigation |
 |---|---|---|
-| S | — | `CurrentTenantUser` / `CurrentMember` on every route. |
+| S | — | A staff permission (`needs(...)`) or `CurrentMember` on every route. |
 | T | Balance tampering | Balances are derived from journal lines, never stored as the source of truth; `system_debit`/`system_credit` are not callable from HTTP routes. |
 | R | — | Audit log + `source_module`/`source_id` on transactions. |
 | I | Member sees another member's accounts | `/member/savings`, `/member/shares` are filtered to `current_member.id`; cross-member access gets 404 (`tests/security/test_cross_tenant_isolation.py`). |

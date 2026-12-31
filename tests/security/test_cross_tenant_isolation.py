@@ -21,6 +21,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.platform_.provisioning.migrations import run_tenant_migrations
 from tests.security.conftest import (
     TEST_TENANT_SCHEMA,
     MemberData,
@@ -40,6 +41,7 @@ from tests.security.conftest import (
     platform_headers,
     tenant_db_override,
 )
+from tests.security.staff_roles import sacco
 
 
 @asynccontextmanager
@@ -622,3 +624,43 @@ async def test_sacco_admin_cannot_see_or_decide_another_saccos_support_request(
             assert r.status_code == 200, f"positive control: {r.text}"
     finally:
         await seeded.cleanup(test_engine)
+
+
+# ── Staff roles: one SACCO's roles and staff are unknown to another ──────────
+
+
+@pytest.mark.real_permissions
+async def test_roles_of_another_sacco_are_out_of_reach(test_engine: AsyncEngine) -> None:
+    schema = f"tenant_r{uuid.uuid4().hex[:8]}"
+    async with test_engine.begin() as conn:
+        await conn.execute(text(f"CREATE SCHEMA {schema}"))
+    try:
+        run_tenant_migrations(schema)
+        gone_with_schema = Seeded()
+        there = await _seed_tenant_user(test_engine, schema, seeded=gone_with_schema)
+        colleague = await _seed_tenant_user(test_engine, schema, seeded=gone_with_schema)
+        headers = operator_headers(there)
+        async with sacco(test_engine) as x:
+            here = await x.staff("Cashier", is_admin=True)
+            async with tenant_db_override(test_engine, schema):
+                listed = (await x.c.get("/staff-roles", headers=headers)).json()
+                roles = {r["name"]: r for r in listed}
+                assert set(roles) == {"Manager", "Loan officer", "Cashier"}
+                assert {r["holders"] for r in roles.values()} == {0}
+                own = roles["Cashier"]["id"]
+                theirs = str(x.roles["Cashier"])
+                r = await x.c.get(f"/staff-roles/{theirs}", headers=headers)
+                assert r.status_code == 404
+                r = await x.c.get(f"/staff-roles/{own}", headers=headers)
+                assert r.status_code == 200, f"positive control: {r.text}"
+                for role, expected in ((theirs, 422), (own, 200)):
+                    r = await x.c.put(
+                        f"/staff/{colleague}/roles", json={"role_ids": [role]}, headers=headers
+                    )
+                    assert r.status_code == expected, r.text
+                assert (await x.c.get(f"/staff/{here}", headers=headers)).status_code == 404
+            for verb in ("GET", "DELETE"):
+                assert (await x.call(here, verb, f"/staff-roles/{own}")).status_code == 404
+    finally:
+        async with test_engine.begin() as conn:
+            await conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))

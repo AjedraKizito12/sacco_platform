@@ -44,7 +44,7 @@ All 10 core bounded contexts are **complete and on `main`**:
 
 ## Current scope
 
-- All 10 bounded contexts shipped. Ruff/mypy clean. Every tenant-scoped route requires `CurrentTenantUser`.
+- All 10 bounded contexts shipped. Ruff/mypy clean. Every staff route names a permission with `needs(...)`.
 - Manual transaction capture only (no payment gateway integrations yet — `OfflineProcessor` is the only live processor).
 - No external compliance integrations, no mobile/USSD channels.
 - Single currency per tenant (UGX default). Multi-currency columns exist; no logic keys off them yet.
@@ -388,12 +388,32 @@ X. Long forms (loan applications, member onboarding) wire
   (`admin_email` is required), restores its admins, bills, suspends and
   verifies. Everything inside a SACCO (members, staff, products, money)
   belongs to its own people. Do not add platform routes that do SACCO work.
-- **SACCO roles:** `tenant_users.is_admin` true = SACCO admin, false = account
-  manager (members + daily transactions, journals, approvals). Routes that
-  control staff, products, fee types, ledger accounts, KYC settings, support
-  access and the generic `POST /approvals` use `CurrentTenantAdmin` (403).
-  `tests/security/test_sacco_roles.py` makes every staff write route declare
-  its class. The portal mirrors this with `SACCO_ADMIN` / `requireSaccoAdmin`.
+- **Staff roles:** each SACCO defines its own; a person may hold several and
+  their permissions add up. The catalogue is fixed in code
+  (`app/modules/iam/permissions.py`); roles are data (tenant migration 027) and
+  `RoleService` is their only writer. Design:
+  `docs/superpowers/specs/2026-12-31-staff-roles-design.md`.
+  - Every staff route, reads included, declares `needs("area.action")` (several =
+    any of them). `tests/security/test_sacco_roles.py` fails on a route missing
+    from its map. Never branch on `is_admin` or a role's name to decide access.
+  - `is_admin` IS the Admin role: the fixed `ADMIN_PERMISSIONS`. It views,
+    manages and approves but does no daily entry. Admin-only permissions can't go
+    into a role.
+  - Permissions are read from the database on every request; don't cache them or
+    put them in tokens.
+  - Nobody changes their own roles or gives out a permission they don't hold
+    (admins may give any grantable one); a role somebody holds can't be deleted.
+  - Portal: pages call `getTenantPageContext(...anyOf)`, components use
+    `StaffGuard` / `staffCan`, and `nav-config.tsx` gates the menu. A new
+    permission = a catalogue row + the same key in `@sacco/schemas`
+    `STAFF_PERMISSIONS`; two tests keep pages and keys in step.
+- **Staff approvals:** each SACCO operation names its request and approve
+  permission where its executor is registered, and `ApprovalService` checks the
+  approve permission on every approve and reject. The number of approvers is fixed
+  when the request is made, from `approval_terms` (never the caller alone): the
+  highest of the caller's, the product's rule, and two above the SACCO's
+  `approval_settings.two_approver_amount` (off until set). A new operation that
+  moves money must register its amount there.
 - `StaffService` (`app/modules/iam/tenant_users/staff_service.py`) is the only
   staff CRUD. `/staff` (SACCO admin) sees all staff;
   `/platform/tenants/{tenant_id}/users` (`CurrentAdmin`, not subscription-gated)
@@ -659,7 +679,8 @@ X. Long forms (loan applications, member onboarding) wire
 - **Operator search is schema-isolated server-side**: `GET /search` derives the
   caller's schema from the tenant session (never the client) and ANDs a
   mandatory `term` filter `tenant_schema=<schema>` into the ES query.
-  Cross-tenant results are impossible. `GET /platform/search` (support+) queries
+  Cross-tenant results are impossible. Results are limited to entities the
+  person may view. `GET /platform/search` (support+) queries
   platform-entity indices only. These two are the ONLY query surfaces.
 - The ⌘K command palette (`CommandPalette` in `@sacco/ui`, driven by
   `AppShellCommandPalette`) is live for platform + operator; member has none.
@@ -698,7 +719,7 @@ X. Long forms (loan applications, member onboarding) wire
   runs in both tenant auth dependencies: any method but GET/HEAD/OPTIONS → 403,
   ended or expired access → 401 at once. Don't add exceptions.
 - `IMPERSONATION_MAX_MINUTES` (default 30) caps access; token TTLs are cut to it.
-- The SACCO decides and ends access at `/support-access` (`CurrentTenantAdmin`,
+- The SACCO decides and ends access at `/support-access` (`settings.support_access`,
   `sacco_api.py`); decisions are in its own audit log as table `support_access`.
 - A row in `ended` or `revoked` state is terminal. Looking again needs a new request.
 
@@ -811,7 +832,11 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
   penalty history. There is no `loan_penalty_charges` table.
 - Loan write-off is the only operation that decreases `outstanding_principal` without a
   member payment. It requires maker-checker with quorum=2 above the product's
-  `write_off_threshold`.
+  `write_off_threshold`. At or below it, someone who may approve write-offs
+  posts it at once; anyone else's becomes a request needing one approval.
+- A payout is always a request (`credit.disburse_loan`):
+  `POST /credit/loans/{application_id}/disburse` answers 202 and only the executor
+  calls `disburse`. One open request per application.
 - `SavingsService.record_external_credit` and `record_external_debit` are the only permitted
   paths for the credit module to create savings transaction rows. Never call savings
   `system_debit`/`system_credit` from the credit module.
@@ -820,7 +845,7 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
 - Disbursement payout account: `member_savings` credits the savings product's
   liability GL and writes an `EXTERNAL_CREDIT` savings row in the same
   transaction; `disbursement_account_id` is the borrower's savings account
-  (NULL → their only account; none/several → refused). The disbursing operator
+  (NULL → their only account; none/several → refused). The person requesting the payout
   may supply `disbursement_account_id` on `POST /credit/loans/{id}/disburse`
   ONLY when the application has none (member-submitted applications never do);
   an account approved with the application can never be changed there.
@@ -851,7 +876,8 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
   The portal shows `GET /credit/applications/{id}/guarantor-check` (staff only)
   and never works the rule out itself.
 - An approved application that can't be paid out (a guarantor left, say) is called
-  off with `LoanApplicationService.cancel`, by any staff member with a reason. It
+  off with `LoanApplicationService.cancel`, with a reason (`loans.prepare` or
+  `loans.approve`). It
   posts nothing and locks the row the payout locks, so only one of them happens.
 - A declined guarantor can be replaced only while the application waits for a
   decision; the declined row stays. `required_guarantors` can't change while the
@@ -1256,7 +1282,7 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
   before `ready` → 409.
 - The member router (`/member/exports/*`) is ALWAYS scoped to the current member;
   cross-member access → **404**, never 403. The operator router (`/exports/*`)
-  gates on `CurrentTenantUser`. Notifications (`member_export_ready/_failed`)
+  gates on `reports.export_member`. Notifications (`member_export_ready/_failed`)
   carry no PII/secrets — context is `{export_type, export_id, status_path}` only.
 - Artifacts are retained `RETENTION_DAYS` (30); expiry nulls the payload but keeps
   the row + audit trail. Full reference: `docs/data-portability.md`.

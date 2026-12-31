@@ -1,7 +1,7 @@
 """HTTP surface for member data exports.
 
-Two routers: operator `router` at `/exports` (gated by CurrentTenantUser — the
-house standard; there is no finer-grained tenant permission dep) and member
+Two routers: operator `router` at `/exports` (gated by
+`reports.export_member`) and member
 `member_router` at `/member/exports` (Task 8, gated by CurrentMember, always
 scoped to the current member).
 
