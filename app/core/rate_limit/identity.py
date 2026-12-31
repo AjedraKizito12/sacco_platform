@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -53,6 +54,22 @@ def _tenant_slug_from_aud(aud: str) -> str | None:
     return None
 
 
+def normal_ip(raw: str) -> str | None:
+    """One spelling per address, or None if *raw* isn't one.
+
+    IPv4 written as IPv6 (``::ffff:ac13:1``), as a dual-stack socket reports it,
+    becomes plain IPv4 (``172.19.0.1``). An IPv6 zone (``%eth0``) is dropped: it
+    means nothing on another machine and may hold any text.
+    """
+    try:
+        address = ipaddress.ip_address(raw.strip().partition("%")[0])
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        return str(address.ipv4_mapped)
+    return str(address)
+
+
 def client_ip(request: object, *, trusted_proxy: bool) -> str:
     """Derive the client IP, honoring ``X-Forwarded-For`` only when the
     deployment's reverse proxy is trusted to set/overwrite that header.
@@ -65,7 +82,8 @@ def client_ip(request: object, *, trusted_proxy: bool) -> str:
     if trusted_proxy:
         xff: str | None = headers.get("x-forwarded-for")
         if xff:
-            return xff.split(",")[0].strip()
+            first = xff.split(",")[0].strip()
+            return normal_ip(first) or first
     # ``Request.client`` is ``Address | None`` and is legitimately ``None`` in
     # real deployments (unix sockets, some proxy/ASGI setups). Guard here so
     # ``client_ip`` — and therefore ``derive_identity`` — can never raise into
@@ -74,7 +92,7 @@ def client_ip(request: object, *, trusted_proxy: bool) -> str:
     if client is None:
         return "unknown"
     host: str = client.host
-    return host
+    return normal_ip(host) or host
 
 
 async def _get_verification_key(

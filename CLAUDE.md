@@ -1233,7 +1233,8 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
   (`ip:<addr>`). Do not add the jti/session check to the limiter.
 - **Client IP** derives from the left-most `X-Forwarded-For` hop when
   `RATE_LIMIT_TRUSTED_PROXY` is on (default), else the socket peer. Never trust
-  `X-Forwarded-For` without a trusted proxy in front.
+  `X-Forwarded-For` without a trusted proxy in front. One address has one
+  spelling (`normal_ip`): IPv4 written as IPv6 becomes plain IPv4.
 - **Fail-open, always.** Any Redis error in the bucket path allows the request,
   sets `sacco_rate_limit_redis_health=0`, and WARN-logs. The limiter must never
   fail closed. A spike in `sacco_rate_limit_blocks_total` means the limiter is
