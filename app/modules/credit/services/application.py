@@ -188,6 +188,41 @@ class LoanApplicationService:
         )
         return application
 
+    async def cancel(
+        self,
+        *,
+        application_id: uuid.UUID,
+        cancelled_by: uuid.UUID,
+        reason: str,
+    ) -> LoanApplication:
+        """Call off an approved loan that has not been paid out.
+
+        Nothing was posted yet, so there is nothing to reverse. Without this, an
+        approved application whose guarantor can no longer stand is stuck for good.
+        """
+        if not reason.strip():
+            raise ValueError("A reason is required to cancel an application")
+        # The payout locks the same row, so only one of the two can happen.
+        application = await self._session.scalar(
+            select(LoanApplication)
+            .where(LoanApplication.id == application_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if application is None:
+            raise ValueError(f"LoanApplication '{application_id}' not found")
+        if application.status != "approved":
+            raise ValueError(f"Cannot cancel application with status '{application.status}'")
+        application.status = "cancelled"
+        application.rejection_reason = reason.strip()
+        await self._session.flush()
+        _log.info(
+            "credit.application.cancelled",
+            application_id=str(application_id),
+            cancelled_by=str(cancelled_by),
+        )
+        return application
+
     async def reject(
         self,
         *,

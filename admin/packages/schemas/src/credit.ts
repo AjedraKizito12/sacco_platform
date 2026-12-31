@@ -31,6 +31,8 @@ export const loanApplicationRejectSchema = z.object({
   reason: z.string().trim().min(1, "A reason is required").max(1000),
 });
 
+export const loanApplicationCancelSchema = loanApplicationRejectSchema;
+
 // Member self-service apply (increment 2 of the member self-service design).
 // member_id, disbursement destination, and the idempotency key are server-side.
 export const memberLoanApplySchema = z.object({
@@ -154,6 +156,7 @@ export type LoanProductInput = z.infer<typeof loanProductSchema>;
 export type LoanProductPatchInput = z.infer<typeof loanProductPatchSchema>;
 export type GuarantorNominateInput = z.infer<typeof guarantorNominateSchema>;
 export type LoanApplicationRejectInput = z.infer<typeof loanApplicationRejectSchema>;
+export type LoanApplicationCancelInput = z.infer<typeof loanApplicationCancelSchema>;
 
 /** Waiting for a decision. Statuses mirror ck_la_status in app/modules/credit/models.py. */
 export function isLoanApplicationOpen(status: string): boolean {

@@ -183,7 +183,7 @@ class LoanProductService:
                 raise ValueError(
                     f"The number of guarantors can't change while {unfinished} "
                     f"application{'' if unfinished == 1 else 's'} for this product "
-                    "wait for a decision or a payout"
+                    f"{'waits' if unfinished == 1 else 'wait'} for a decision or a payout"
                 )
             p.required_guarantors = required_guarantors
         await self._session.flush()

@@ -603,3 +603,81 @@ async def test_the_number_cannot_change_under_an_open_application(scene: Scene) 
         lambda s: LoanApplicationService(s).withdraw(application_id=app.id, withdrawn_by=STAFF)
     )
     assert (await scene.run(change)).required_guarantors == 2
+
+
+# ── A guarantor who leaves after approval ────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_an_approved_application_can_be_cancelled_when_a_guarantor_leaves(
+    scene: Scene,
+) -> None:
+    """Nobody can replace a guarantor after approval, so there must be a way out."""
+    app = await scene.application(required=1, amount="1000")
+    ann = await scene.member("Ann", "1000")
+    await scene.accepted(app, ann)
+    await scene.approve(app)
+
+    async def leave(session: Any) -> None:
+        (await session.get(Member, ann)).status = "exited"
+
+    await scene.run(leave)
+    await scene.assert_payout_refused(app, "Ann is not an active member")
+    before = await scene.money_rows()
+
+    def cancel(reason: str) -> Any:
+        return lambda s: LoanApplicationService(s).cancel(
+            application_id=app.id, cancelled_by=STAFF, reason=reason
+        )
+
+    with pytest.raises(ValueError, match="reason"):
+        await scene.run(cancel("  "))
+    cancelled = await scene.run(cancel("Ann left the SACCO"))
+    assert (cancelled.status, cancelled.rejection_reason) == ("cancelled", "Ann left the SACCO")
+    assert await scene.money_rows() == before
+    with pytest.raises(ValueError, match="'cancelled'"):
+        await scene.pay_out(app)
+    # The product's guarantor number is free to change again.
+    product = await scene.run(
+        lambda s: LoanProductService(s).update(
+            app.loan_product_id, required_guarantors=2, updated_by=STAFF
+        )
+    )
+    assert product.required_guarantors == 2
+
+
+@pytest.mark.asyncio
+async def test_only_an_approved_unpaid_application_can_be_cancelled(scene: Scene) -> None:
+    app = await scene.application(required=0, amount="1000")
+
+    def cancel(session: Any) -> Any:
+        return LoanApplicationService(session).cancel(
+            application_id=app.id, cancelled_by=STAFF, reason="Changed their mind"
+        )
+
+    with pytest.raises(ValueError, match="'submitted'"):
+        await scene.run(cancel)
+    await scene.approve(app)
+    await scene.pay_out(app)
+    with pytest.raises(ValueError, match="'disbursed'"):
+        await scene.run(cancel)
+
+
+@pytest.mark.asyncio
+async def test_cancelling_and_paying_out_together_leaves_one_result(scene: Scene) -> None:
+    app = await scene.application(required=0, amount="1000")
+    await scene.approve(app)
+    results = await asyncio.gather(
+        scene.pay_out(app),
+        scene.run(
+            lambda s: LoanApplicationService(s).cancel(
+                application_id=app.id, cancelled_by=STAFF, reason="Changed their mind"
+            )
+        ),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, ValueError) for r in results) == 1, results
+    row = await scene.run(lambda s: s.get(LoanApplication, app.id))
+    paid = not isinstance(results[0], BaseException)
+    assert row.status == ("disbursed" if paid else "cancelled")
+    assert (await scene.money_rows())[0] == int(paid)

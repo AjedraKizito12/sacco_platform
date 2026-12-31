@@ -23,6 +23,7 @@ from app.modules.credit.schemas import (
     GuarantorNominateIn,
     GuarantorOut,
     LoanApplicationApproveIn,
+    LoanApplicationCancelIn,
     LoanApplicationCreateIn,
     LoanApplicationOut,
     LoanApplicationRejectIn,
@@ -437,6 +438,24 @@ async def reject_loan_application(
             application_id=application_id,
             rejected_by=user.id,
             reason=body.reason,
+        )
+    except ValueError as exc:
+        status_code = 404 if "not found" in str(exc) else 400
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    return LoanApplicationOut.model_validate(application)
+
+
+@router.post("/applications/{application_id}/cancel", response_model=LoanApplicationOut)
+async def cancel_loan_application(
+    application_id: uuid.UUID,
+    body: LoanApplicationCancelIn,
+    session: Session,
+    user: CurrentTenantUser,
+) -> LoanApplicationOut:
+    """Call off an approved application before its payout."""
+    try:
+        application = await LoanApplicationService(session).cancel(
+            application_id=application_id, cancelled_by=user.id, reason=body.reason
         )
     except ValueError as exc:
         status_code = 404 if "not found" in str(exc) else 400

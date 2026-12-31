@@ -21,6 +21,7 @@ import { isLoanApplicationOpen } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { accountsFor, type GlAccountOption } from "@/lib/gl-accounts";
 import { ApplicationActions } from "./_components/ApplicationActions";
+import { CancelApplicationButton } from "./_components/CancelApplicationButton";
 import {
   DisburseButton,
   type DisbursementAccountChoice,
@@ -124,11 +125,14 @@ export default async function LoanApplicationDetailPage({
         <div className="flex items-center gap-3">
           <StatusBadge entity="loan_application" status={application.status} />
           {application.status === "approved" ? (
-            <DisburseButton
-              applicationId={id}
-              {...(accountChoice ? { accountChoice } : {})}
-              {...blocked}
-            />
+            <div className="flex items-start gap-3">
+              <CancelApplicationButton applicationId={id} />
+              <DisburseButton
+                applicationId={id}
+                {...(accountChoice ? { accountChoice } : {})}
+                {...blocked}
+              />
+            </div>
           ) : null}
         </div>
       </div>
@@ -173,7 +177,7 @@ export default async function LoanApplicationDetailPage({
           </Row>
         ) : null}
         {application.rejection_reason ? (
-          <Row label="Rejection reason">{application.rejection_reason}</Row>
+          <Row label={application.status === "cancelled" ? "Cancellation reason" : "Rejection reason"}>{application.rejection_reason}</Row>
         ) : null}
         {application.decided_at ? (
           <Row label="Decided at">

@@ -850,6 +850,9 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
   fee collection (`system_debit`) neither locks nor respects liens.
   The portal shows `GET /credit/applications/{id}/guarantor-check` (staff only)
   and never works the rule out itself.
+- An approved application that can't be paid out (a guarantor left, say) is called
+  off with `LoanApplicationService.cancel`, by any staff member with a reason. It
+  posts nothing and locks the row the payout locks, so only one of them happens.
 - A declined guarantor can be replaced only while the application waits for a
   decision; the declined row stays. `required_guarantors` can't change while the
   product has applications waiting for a decision or a payout.

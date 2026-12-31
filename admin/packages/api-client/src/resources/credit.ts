@@ -21,6 +21,11 @@ export function credit(api: FetchClient) {
         params: { path: { application_id: id } },
         body,
       } as never),
+    cancelApplication: (id: string, body: Record<string, unknown>) =>
+      api.POST("/credit/applications/{application_id}/cancel" as never, {
+        params: { path: { application_id: id } },
+        body,
+      } as never),
     withdrawApplication: (id: string, body: Record<string, unknown>) =>
       api.POST("/credit/applications/{application_id}/withdraw" as never, {
         params: { path: { application_id: id } },

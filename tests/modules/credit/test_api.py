@@ -623,3 +623,13 @@ async def test_guarantor_check_tells_staff_what_is_missing(client, checker_id) -
         json={"reason": "test over"},
         headers=as_checker,
     )
+
+    # Still waiting for a decision, so it is withdrawn or rejected, not cancelled.
+    cancel = f"/credit/applications/{application['id']}/cancel"
+    assert (await client.post(cancel, json={}, headers=HEADERS)).status_code == 422
+    refused = await client.post(cancel, json={"reason": "Guarantor left"}, headers=HEADERS)
+    assert refused.status_code == 400
+    missing = await client.post(
+        f"/credit/applications/{uuid.uuid4()}/cancel", json={"reason": "x"}, headers=HEADERS
+    )
+    assert missing.status_code == 404

@@ -144,6 +144,10 @@ class LoanApplicationRejectIn(BaseModel):
     reason: str | None = None
 
 
+class LoanApplicationCancelIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=1000)
+
+
 # ── Disbursement schemas ──────────────────────────────────────────────────────
 
 

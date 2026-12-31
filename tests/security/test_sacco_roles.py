@@ -61,6 +61,7 @@ BOTH_ROLES = {
     ("POST", "/credit/applications/{application_id}/withdraw"),
     ("POST", "/credit/applications/{application_id}/approve"),
     ("POST", "/credit/applications/{application_id}/reject"),
+    ("POST", "/credit/applications/{application_id}/cancel"),
     ("POST", "/credit/loans/{application_id}/disburse"),
     ("POST", "/credit/loans/{loan_id}/repayments"),
     ("POST", "/credit/loans/{loan_id}/write-off"),
