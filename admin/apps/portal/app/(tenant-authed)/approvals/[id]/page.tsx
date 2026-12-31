@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Card, FormattedDateTime, StatusBadge } from "@sacco/ui";
-import type { ApprovalRequestDetailOut } from "@sacco/schemas";
+import type { ApprovalRequestDetailOut, GuarantorCheckOut } from "@sacco/schemas";
 import { operationLabel } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { PayloadView } from "./_components/PayloadView";
@@ -29,6 +29,13 @@ export default async function ApprovalDetailPage({
     data.operation_type === "credit.approve_application" && typeof applicationId === "string"
       ? applicationId
       : undefined;
+  const { data: guarantorCheck } =
+    loanApplicationId && data.status === "pending"
+      ? await (resources.credit.checkGuarantors(loanApplicationId) as Promise<{
+          data?: GuarantorCheckOut;
+          error?: unknown;
+        }>)
+      : {};
   const requestedByLabel = data.requested_by === user.id ? "you" : data.requested_by;
 
   return (
@@ -48,6 +55,7 @@ export default async function ApprovalDetailPage({
           currentUserId={user.id}
           subjectLabel={subjectLabel}
           {...(loanApplicationId ? { loanApplicationId } : {})}
+          {...(guarantorCheck?.reason ? { blockedReason: guarantorCheck.reason } : {})}
         />
       </div>
 

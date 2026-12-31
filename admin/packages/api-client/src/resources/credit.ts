@@ -32,6 +32,10 @@ export function credit(api: FetchClient) {
       api.GET("/credit/applications/{application_id}/guarantors" as never, {
         params: { path: { application_id: applicationId } },
       } as never),
+    checkGuarantors: (applicationId: string) =>
+      api.GET("/credit/applications/{application_id}/guarantor-check" as never, {
+        params: { path: { application_id: applicationId } },
+      } as never),
     addGuarantor: (applicationId: string, body: Record<string, unknown>) =>
       api.POST("/credit/applications/{application_id}/guarantors" as never, {
         params: { path: { application_id: applicationId } },

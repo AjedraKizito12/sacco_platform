@@ -35,6 +35,7 @@ const product: LoanProductOut = {
   gl_loan_loss_expense_code: "5100",
   penalty_fee_type_code: null,
   write_off_threshold: "0.00",
+  required_guarantors: 2,
   is_active: true,
   created_at: "2026-06-21T00:00:00Z",
   updated_at: "2026-06-21T00:00:00Z",
@@ -61,6 +62,21 @@ describe("EditProductForm", () => {
   it("prefills the current name", () => {
     renderForm();
     expect(screen.getByLabelText(/^name/i)).toHaveValue("Personal Loan");
+  });
+
+  it("changes how many guarantors are needed", async () => {
+    patchProduct.mockResolvedValue({ data: { id: "p1" }, error: undefined });
+    renderForm();
+    const field = screen.getByLabelText(/required guarantors/i);
+    expect(field).toHaveValue("2");
+    await userEvent.clear(field);
+    await userEvent.type(field, "3");
+    await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+    expect(await screen.findByText(/product updated/i)).toBeInTheDocument();
+    expect(patchProduct).toHaveBeenCalledWith(
+      "p1",
+      expect.objectContaining({ required_guarantors: "3" }),
+    );
   });
 
   it("patches the changed name and refreshes", async () => {

@@ -122,6 +122,7 @@ export const loanProductSchema = z.object({
   min_amount: moneyString({ min: "0.01" }),
   max_amount: moneyString({ min: "0.01" }),
   required_approvals: intString({ min: 1 }),
+  required_guarantors: intString({ min: 0, max: 20 }),
   repayment_allocation: z.enum(["INTEREST_PRINCIPAL"]),
   disbursement_destinations: z.array(disbursementDestinationSchema).min(1),
   // GL account codes (strings) from the ledger; write_off_threshold is money.
@@ -138,6 +139,7 @@ export const loanProductPatchSchema = z.object({
   description: z.string().trim().max(1000).optional().or(z.literal("")),
   penalty_fee_type_code: z.string().trim().max(40).optional().or(z.literal("")),
   write_off_threshold: moneyString({ min: "0" }).optional().or(z.literal("")),
+  required_guarantors: intString({ min: 0, max: 20 }).optional(),
 });
 
 export type LoanApplicationInput = z.infer<typeof loanApplicationSchema>;
@@ -194,6 +196,23 @@ export interface GuarantorOut {
   guaranteed_amount: string;
   status: string;
   consented_at: string | null;
+}
+
+export interface GuarantorDetailOut extends GuarantorOut {
+  name: string;
+  member_number: string | null;
+  /** Null once it no longer matters: they declined, or the application is closed. */
+  covered: boolean | null;
+  problem: string | null;
+}
+
+/** Whether an application's guarantors let it be approved or paid out. Staff only. */
+export interface GuarantorCheckOut {
+  required: number;
+  open_places: number;
+  /** Why the loan can't go ahead, or null when nothing is missing. */
+  reason: string | null;
+  guarantors: GuarantorDetailOut[];
 }
 
 export interface LoanOut {
@@ -320,6 +339,7 @@ export interface LoanProductOut {
   gl_loan_loss_expense_code: string | null;
   penalty_fee_type_code: string | null;
   write_off_threshold: string;
+  required_guarantors: number;
   is_active: boolean;
   created_at: string;
   updated_at: string;

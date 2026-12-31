@@ -20,14 +20,18 @@ import {
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
 import { apiErrorMessage } from "@/lib/api-error";
+import { BlockedReason } from "@/components/BlockedReason";
 
 export function ApplicationActions({
   applicationId,
   isOwnRequest,
+  blockedReason,
 }: {
   applicationId: string;
   /** The API lets only the submitter withdraw, and only somebody else decide. */
   isOwnRequest: boolean;
+  /** Why the API would refuse an approval now. */
+  blockedReason?: string;
 }) {
   const router = useRouter();
   const { resources } = useAuth();
@@ -118,15 +122,26 @@ export function ApplicationActions({
   );
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-col items-end gap-2">
+      <div className="flex items-center gap-2">
       {isOwnRequest ? (
         <Button variant="ghost" onClick={() => setWithdrawOpen(true)}>Withdraw</Button>
       ) : (
         <>
-          <Button onClick={() => setApproveOpen(true)}>Approve</Button>
+          <Button
+            onClick={() => setApproveOpen(true)}
+            disabled={!!blockedReason}
+            aria-describedby={blockedReason ? "approve-blocked" : undefined}
+          >
+            Approve
+          </Button>
           <Button variant="secondary" onClick={() => setRejectOpen(true)}>Reject</Button>
         </>
       )}
+      </div>
+      {blockedReason && !isOwnRequest ? (
+        <BlockedReason id="approve-blocked">{blockedReason}</BlockedReason>
+      ) : null}
 
       <ConfirmDialog
         open={approveOpen}

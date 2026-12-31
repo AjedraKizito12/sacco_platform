@@ -110,6 +110,7 @@ const validProduct = {
   min_amount: "100000",
   max_amount: "5000000",
   required_approvals: "1",
+  required_guarantors: "0",
   repayment_allocation: "INTEREST_PRINCIPAL",
   disbursement_destinations: ["member_savings"],
   gl_principal_receivable_code: "1200",
@@ -136,6 +137,13 @@ describe("loanProductSchema (corrected to backend enums)", () => {
       loanProductSchema.safeParse({ ...validProduct, repayment_frequency: "lump_sum" }).success,
     ).toBe(true);
   });
+  it("takes 0 to 20 required guarantors", () => {
+    for (const ok of ["0", "20"])
+      expect(loanProductSchema.safeParse({ ...validProduct, required_guarantors: ok }).success).toBe(true);
+    for (const bad of ["", "-1", "21", "1.5"])
+      expect(loanProductSchema.safeParse({ ...validProduct, required_guarantors: bad }).success).toBe(false);
+  });
+
   it("rejects a blank name and an empty destinations list", () => {
     expect(loanProductSchema.safeParse({ ...validProduct, name: "" }).success).toBe(false);
     expect(
@@ -172,6 +180,7 @@ describe("LoanProductOut", () => {
       gl_loan_loss_expense_code: "5100",
       penalty_fee_type_code: null,
       write_off_threshold: "0.0000",
+      required_guarantors: 0,
       is_active: true,
       created_at: "2026-06-21T00:00:00Z",
       updated_at: "2026-06-21T00:00:00Z",

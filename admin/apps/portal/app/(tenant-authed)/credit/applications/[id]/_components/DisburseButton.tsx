@@ -25,6 +25,7 @@ import {
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
 import { apiErrorMessage } from "@/lib/api-error";
+import { BlockedReason } from "@/components/BlockedReason";
 
 /** Payout-account choice, shown only when the application carries no account
  * (member-submitted applications never do). The server page builds the options:
@@ -39,9 +40,12 @@ type DisburseBody = { idempotency_key: string; disbursement_account_id?: string 
 export function DisburseButton({
   applicationId,
   accountChoice,
+  blockedReason,
 }: {
   applicationId: string;
   accountChoice?: DisbursementAccountChoice;
+  /** Why the API would refuse the payout now. */
+  blockedReason?: string;
 }) {
   const router = useRouter();
   const { resources } = useAuth();
@@ -81,6 +85,15 @@ export function DisburseButton({
       },
     },
   );
+
+  if (blockedReason) {
+    return (
+      <div className="flex flex-col items-end gap-2">
+        <Button disabled aria-describedby="disburse-blocked">Disburse</Button>
+        <BlockedReason id="disburse-blocked">{blockedReason}</BlockedReason>
+      </div>
+    );
+  }
 
   if (!accountChoice) {
     return (

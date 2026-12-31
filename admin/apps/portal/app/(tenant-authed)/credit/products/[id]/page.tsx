@@ -48,6 +48,7 @@ export default async function LoanProductDetailPage({
           <Money amount={product.min_amount} /> – <Money amount={product.max_amount} />
         </Row>
         <Row label="Required approvals">{product.required_approvals}</Row>
+        <Row label="Required guarantors">{product.required_guarantors}</Row>
         <Row label="Repayment allocation">{product.repayment_allocation}</Row>
         <Row label="Disbursement destinations">
           {product.disbursement_destinations.join(", ")}

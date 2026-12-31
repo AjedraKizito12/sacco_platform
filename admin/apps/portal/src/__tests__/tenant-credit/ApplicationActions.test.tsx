@@ -21,11 +21,15 @@ vi.mock("@/auth/use-auth", () => ({
 
 import { ApplicationActions } from "../../../app/(tenant-authed)/credit/applications/[id]/_components/ApplicationActions";
 
-function renderActions(isOwnRequest = false) {
+function renderActions(isOwnRequest = false, blockedReason?: string) {
   const qc = new QueryClient();
   return render(
     <QueryClientProvider client={qc}>
-      <ApplicationActions applicationId="a1" isOwnRequest={isOwnRequest} />
+      <ApplicationActions
+        applicationId="a1"
+        isOwnRequest={isOwnRequest}
+        {...(blockedReason ? { blockedReason } : {})}
+      />
       <Toaster />
     </QueryClientProvider>,
   );
@@ -46,6 +50,14 @@ describe("ApplicationActions", () => {
     await userEvent.click(confirmButtons[confirmButtons.length - 1]!);
     expect(await screen.findByText(/application approved/i)).toBeInTheDocument();
     expect(approveApplication).toHaveBeenCalledWith("a1", {});
+  });
+
+  it("disables Approve and says why, but still lets the checker reject", () => {
+    renderActions(false, "Ben has not accepted yet");
+    const approve = screen.getByRole("button", { name: "Approve" });
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAccessibleDescription("Ben has not accepted yet");
+    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
   });
 
   it("requires a reason to reject", async () => {

@@ -62,6 +62,7 @@ export function CreateProductForm({
       min_amount: "",
       max_amount: "",
       required_approvals: "1",
+      required_guarantors: "0",
       repayment_allocation: "INTEREST_PRINCIPAL",
       disbursement_destinations: [],
       gl_principal_receivable_code: onlyAccountFor(glAccounts, "loan_principal_receivable")?.code ?? "",
@@ -186,6 +187,12 @@ export function CreateProductForm({
             onBlur={field.onBlur} name={field.name} ref={field.ref} />
         )} />
       <FormField control={form.control} name="required_approvals" label="Required approvals" required
+        render={({ field, id, describedBy, invalid }) => (
+          <Input id={id} inputMode="numeric" aria-describedby={describedBy}
+            aria-invalid={invalid} {...field} />
+        )} />
+      <FormField control={form.control} name="required_guarantors" label="Required guarantors" required
+        helpText="Members who must agree and pledge savings before a loan is approved. 0 for none."
         render={({ field, id, describedBy, invalid }) => (
           <Input id={id} inputMode="numeric" aria-describedby={describedBy}
             aria-invalid={invalid} {...field} />

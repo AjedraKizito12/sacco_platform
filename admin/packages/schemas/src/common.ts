@@ -54,7 +54,7 @@ export const percentageString = (opts?: { min?: number; max?: number }) => {
 };
 
 /** Whole-number string (integer-as-string on the wire; Pydantic lax-coerces). */
-export const intString = (opts?: { min?: number }) => {
+export const intString = (opts?: { min?: number; max?: number }) => {
   let schema: z.ZodType<string> = z
     .string()
     .trim()
@@ -62,6 +62,10 @@ export const intString = (opts?: { min?: number }) => {
   if (opts?.min !== undefined) {
     const m = opts.min;
     schema = schema.refine((v) => Number.parseInt(v, 10) >= m, `Must be ≥ ${m}`);
+  }
+  if (opts?.max !== undefined) {
+    const m = opts.max;
+    schema = schema.refine((v) => Number.parseInt(v, 10) <= m, `Must be ≤ ${m}`);
   }
   return schema;
 };

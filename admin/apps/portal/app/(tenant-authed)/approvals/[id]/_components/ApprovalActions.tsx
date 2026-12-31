@@ -22,6 +22,7 @@ import {
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
 import { apiErrorMessage } from "@/lib/api-error";
+import { BlockedReason } from "@/components/BlockedReason";
 import { toastApprovalOutcome } from "@/lib/approval-outcome";
 
 export interface ApprovalActionsProps {
@@ -36,6 +37,8 @@ export interface ApprovalActionsProps {
    * would leave the application waiting for ever.
    */
   loanApplicationId?: string;
+  /** Why the API would refuse an approval now. */
+  blockedReason?: string;
 }
 
 export function ApprovalActions({
@@ -45,6 +48,7 @@ export function ApprovalActions({
   currentUserId,
   subjectLabel,
   loanApplicationId,
+  blockedReason,
 }: ApprovalActionsProps) {
   const router = useRouter();
   const { resources } = useAuth();
@@ -142,7 +146,8 @@ export function ApprovalActions({
   const isOwnRequest = currentUserId === requestedBy;
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-col items-end gap-2">
+      <div className="flex items-center gap-2">
       {isOwnRequest ? (
         <>
           <span className="text-[13px] text-[var(--text-tertiary)]">
@@ -156,6 +161,8 @@ export function ApprovalActions({
         <>
           <Button
             variant="primary"
+            disabled={!!blockedReason}
+            aria-describedby={blockedReason ? "approve-blocked" : undefined}
             onClick={() => {
               approveForm.reset();
               setApproveOpen(true);
@@ -174,6 +181,10 @@ export function ApprovalActions({
           </Button>
         </>
       )}
+      </div>
+      {blockedReason && !isOwnRequest ? (
+        <BlockedReason id="approve-blocked">{blockedReason}</BlockedReason>
+      ) : null}
 
       {/* Approve — checker side: approving EXECUTES the operation once quorum is met. */}
       {approveOpen ? (

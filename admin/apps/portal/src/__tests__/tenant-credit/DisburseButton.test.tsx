@@ -54,6 +54,17 @@ describe("DisburseButton", () => {
     expect(push).toHaveBeenCalledWith("/credit/loans/l9");
   });
 
+  it("is disabled with the reason while the guarantors fall short", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DisburseButton applicationId="a1" blockedReason="Ben has no savings account" />
+      </QueryClientProvider>,
+    );
+    const button = screen.getByRole("button", { name: "Disburse" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Ben has no savings account");
+  });
+
   it("asks for a payout account when the application has none", async () => {
     disburse.mockResolvedValue({ data: { id: "l9" }, error: undefined });
     renderButton({

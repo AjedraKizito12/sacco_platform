@@ -83,6 +83,7 @@ describe("CreateProductForm", () => {
       repayment_frequency: "monthly",
       repayment_allocation: "INTEREST_PRINCIPAL",
       required_approvals: "1",
+      required_guarantors: "0",
       disbursement_destinations: ["member_savings"],
       gl_principal_receivable_code: GL,
       gl_interest_receivable_code: GL,

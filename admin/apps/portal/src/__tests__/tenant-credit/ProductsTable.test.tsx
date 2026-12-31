@@ -53,6 +53,7 @@ const product: LoanProductOut = {
   gl_loan_loss_expense_code: "5100",
   penalty_fee_type_code: null,
   write_off_threshold: "0.00",
+  required_guarantors: 0,
   is_active: true,
   created_at: "2026-06-21T00:00:00Z",
   updated_at: "2026-06-21T00:00:00Z",

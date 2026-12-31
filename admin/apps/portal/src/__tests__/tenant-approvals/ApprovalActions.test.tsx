@@ -31,6 +31,7 @@ function renderActions(props: {
   requestedBy: string;
   currentUserId: string;
   loanApplicationId?: string;
+  blockedReason?: string;
 }) {
   const qc = new QueryClient();
   return render(
@@ -42,6 +43,7 @@ function renderActions(props: {
         requestedBy={props.requestedBy}
         currentUserId={props.currentUserId}
         {...(props.loanApplicationId ? { loanApplicationId: props.loanApplicationId } : {})}
+        {...(props.blockedReason ? { blockedReason: props.blockedReason } : {})}
       />
       <Toaster />
     </QueryClientProvider>,
@@ -52,6 +54,20 @@ describe("ApprovalActions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     toast.dismiss();
+  });
+
+  it("disables Approve and says why while the loan can't be approved", () => {
+    renderActions({
+      status: "pending",
+      requestedBy: OTHER,
+      currentUserId: ME,
+      loanApplicationId: "a1",
+      blockedReason: "Ben has not accepted yet",
+    });
+    const approve = screen.getByRole("button", { name: "Approve" });
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAccessibleDescription("Ben has not accepted yet");
+    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
   });
 
   it("non-self pending shows Approve + Reject and approves", async () => {

@@ -33,6 +33,7 @@ export function EditProductForm({
       description: product.description ?? "",
       penalty_fee_type_code: product.penalty_fee_type_code ?? "",
       write_off_threshold: product.write_off_threshold,
+      required_guarantors: String(product.required_guarantors),
     },
   });
 
@@ -89,6 +90,12 @@ export function EditProductForm({
           <MoneyInput id={id} aria-describedby={describedBy} aria-invalid={invalid}
             value={field.value ?? ""} onValueChange={field.onChange}
             onBlur={field.onBlur} name={field.name} ref={field.ref} />
+        )} />
+      <FormField control={form.control} name="required_guarantors" label="Required guarantors"
+        helpText="Can only change while no application for this product waits for a decision or a payout."
+        render={({ field, id, describedBy, invalid }) => (
+          <Input id={id} inputMode="numeric" aria-describedby={describedBy}
+            aria-invalid={invalid} {...field} />
         )} />
       <div className="flex gap-3">
         <Button type="submit" disabled={mutation.isPending}>Save changes</Button>

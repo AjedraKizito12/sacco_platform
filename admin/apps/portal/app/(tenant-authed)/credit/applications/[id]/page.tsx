@@ -11,7 +11,7 @@ import {
 } from "@sacco/ui";
 import type {
   ApprovalRequestOut,
-  GuarantorOut,
+  GuarantorCheckOut,
   LoanApplicationOut,
   LoanProductOut,
   MemberOut,
@@ -52,10 +52,10 @@ export default async function LoanApplicationDetailPage({
   }>);
   if (!application) notFound();
 
-  const [{ data: guarantors }, { data: members }, { data: product }] =
+  const [{ data: guarantorCheck }, { data: members }, { data: product }] =
     await Promise.all([
-      resources.credit.listGuarantors(id) as Promise<{
-        data?: GuarantorOut[];
+      resources.credit.checkGuarantors(id) as Promise<{
+        data?: GuarantorCheckOut;
         error?: unknown;
       }>,
       resources.members.list({}) as Promise<{ data?: MemberOut[]; error?: unknown }>,
@@ -105,11 +105,15 @@ export default async function LoanApplicationDetailPage({
   const memberById = new Map((members ?? []).map((m) => [m.id, m]));
   const m = memberById.get(application.member_id);
   const memberLabel = m ? `${m.full_name} (${m.member_number})` : application.member_id;
-  const memberOptions = (members ?? []).map((mm) => ({
-    id: mm.id,
-    full_name: mm.full_name,
-    member_number: mm.member_number,
-  }));
+  // Only an active member other than the borrower can guarantee the loan.
+  const memberOptions = (members ?? [])
+    .filter((mm) => mm.status === "active" && mm.id !== application.member_id)
+    .map((mm) => ({
+      id: mm.id,
+      full_name: mm.full_name,
+      member_number: mm.member_number,
+    }));
+  const blocked = guarantorCheck?.reason ? { blockedReason: guarantorCheck.reason } : {};
 
   return (
     <div className="flex flex-col gap-6">
@@ -123,6 +127,7 @@ export default async function LoanApplicationDetailPage({
             <DisburseButton
               applicationId={id}
               {...(accountChoice ? { accountChoice } : {})}
+              {...blocked}
             />
           ) : null}
         </div>
@@ -140,6 +145,7 @@ export default async function LoanApplicationDetailPage({
             <ApplicationActions
               applicationId={id}
               isOwnRequest={approvalRequest.requested_by === user.id}
+              {...blocked}
             />
           }
         />
@@ -178,8 +184,9 @@ export default async function LoanApplicationDetailPage({
 
       <GuarantorsSection
         applicationId={id}
-        guarantors={guarantors ?? []}
+        check={guarantorCheck}
         members={memberOptions}
+        isOpen={isPending}
       />
     </div>
   );

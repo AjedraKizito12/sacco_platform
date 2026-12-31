@@ -20,7 +20,7 @@ import { useTypedMutation } from "@sacco/api-client";
 import {
   guarantorNominateSchema,
   type GuarantorNominateInput,
-  type GuarantorOut,
+  type GuarantorCheckOut,
 } from "@sacco/schemas";
 import { useAuth } from "@/auth/use-auth";
 import { apiErrorMessage } from "@/lib/api-error";
@@ -33,20 +33,23 @@ export interface MemberOption {
 
 export function GuarantorsSection({
   applicationId,
-  guarantors,
+  check,
   members,
+  isOpen,
 }: {
   applicationId: string;
-  guarantors: GuarantorOut[];
+  /** Undefined when it could not be loaded. */
+  check: GuarantorCheckOut | undefined;
+  /** Who could guarantee this loan: active members other than the borrower. */
   members: MemberOption[];
+  /** The application still waits for a decision. */
+  isOpen: boolean;
 }) {
   const router = useRouter();
   const { resources } = useAuth();
-  const memberById = new Map(members.map((m) => [m.id, m]));
-  const label = (id: string) => {
-    const m = memberById.get(id);
-    return m ? `${m.full_name} (${m.member_number})` : id;
-  };
+  const guarantors = check?.guarantors ?? [];
+  const openPlaces = isOpen ? (check?.open_places ?? 0) : 0;
+  const isReplacing = guarantors.some((g) => g.status === "declined");
 
   const [nominateOpen, setNominateOpen] = useState(false);
   const [consent, setConsent] = useState<
@@ -117,30 +120,69 @@ export function GuarantorsSection({
     },
   );
 
+  if (check && check.required === 0 && guarantors.length === 0) return null;
+
+  const people = (n: number) => `${n} ${n === 1 ? "guarantor" : "guarantors"}`;
+  const buttonLabel = `${isReplacing ? "Replace" : "Add"} ${
+    openPlaces === 1 ? "guarantor" : "guarantors"
+  }`;
+  const selected = nominateForm.watch("guarantor_member_ids").length;
+
   return (
     <Card className="flex flex-col gap-3 p-6">
       <div className="flex items-center justify-between">
-        <h2 className="text-[var(--text-h5)] font-semibold">Guarantors</h2>
-        <Button variant="secondary" onClick={() => setNominateOpen(true)} disabled={nominatable.length === 0}>
-          Add guarantor
-        </Button>
+        <div className="flex flex-col">
+          <h2 className="text-[var(--text-h5)] font-semibold">Guarantors</h2>
+          {check ? (
+            <p className="text-[var(--text-secondary)]">
+              This loan product needs {people(check.required)}.
+            </p>
+          ) : null}
+        </div>
+        {openPlaces > 0 ? (
+          <Button
+            variant="secondary"
+            onClick={() => setNominateOpen(true)}
+            disabled={nominatable.length < openPlaces}
+          >
+            {buttonLabel}
+          </Button>
+        ) : null}
       </div>
+      {openPlaces > nominatable.length ? (
+        <p className="text-[var(--text-secondary)]">
+          There are not enough active members left to nominate.
+        </p>
+      ) : null}
 
-      {guarantors.length === 0 ? (
+      {!check ? (
+        <p className="text-[var(--text-secondary)]">
+          The guarantors could not be loaded. Reload the page to try again.
+        </p>
+      ) : guarantors.length === 0 ? (
         <p className="text-[var(--text-secondary)]">No guarantors nominated.</p>
       ) : (
         <ul className="flex flex-col divide-y divide-[var(--border-subtle)]">
           {guarantors.map((g) => (
             <li key={g.id} className="flex items-center justify-between gap-4 py-3">
               <div className="flex flex-col">
-                <span className="font-medium">{label(g.guarantor_member_id)}</span>
-                <span className="text-[var(--text-secondary)]">
-                  <Money amount={g.guaranteed_amount} /> guaranteed
+                <span className="font-medium">
+                  {g.member_number ? `${g.name} (${g.member_number})` : g.name}
                 </span>
+                <span className="text-[var(--text-secondary)]">
+                  Pledge: <Money amount={g.guaranteed_amount} />
+                </span>
+                {g.problem ? (
+                  <span className="text-[13px] text-[var(--text-danger)]">{g.problem}</span>
+                ) : g.covered ? (
+                  <span className="text-[13px] text-[var(--text-success)]">
+                    Savings cover this pledge
+                  </span>
+                ) : null}
               </div>
               <div className="flex items-center gap-3">
                 <StatusBadge entity="guarantor" status={g.status} />
-                {g.status === "nominated" ? (
+                {isOpen && g.status === "nominated" ? (
                   <>
                     <Button
                       onClick={() =>
@@ -172,7 +214,7 @@ export function GuarantorsSection({
         description={
           consent?.action === "decline"
             ? "Record that this member has declined to guarantee the loan."
-            : "Record that this member has consented to guarantee the loan."
+            : "Record that this member has consented to guarantee the loan. Their pledge is held from their savings once the loan is paid out."
         }
         confirmLabel={consent?.action === "decline" ? "Decline" : "Accept"}
         destructive={consent?.action === "decline"}
@@ -182,8 +224,10 @@ export function GuarantorsSection({
 
       {nominateOpen ? (
         <FormDialog
-          title="Add guarantors"
-          description="Select members to nominate as guarantors for this application."
+          title={buttonLabel}
+          description={`Choose ${openPlaces} ${
+            openPlaces === 1 ? "member" : "members"
+          } to guarantee this loan.`}
           onDismiss={() => setNominateOpen(false)}
           onSubmit={nominateForm.handleSubmit((values) => addMutation.mutate(values))}
           footer={
@@ -191,7 +235,7 @@ export function GuarantorsSection({
               <Button type="button" variant="ghost" onClick={() => setNominateOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={addMutation.isPending}>
+              <Button type="submit" disabled={addMutation.isPending || selected !== openPlaces}>
                 {addMutation.isPending ? "Adding…" : "Add selected"}
               </Button>
             </>
@@ -212,8 +256,10 @@ export function GuarantorsSection({
                       <Checkbox
                         id={`nominate-${m.id}`}
                         checked={checked}
+                        disabled={!checked && openPlaces > 1 && current.length >= openPlaces}
                         onCheckedChange={(c) => {
-                          const next = new Set<string>(current);
+                          // With one place, choosing somebody else moves the choice.
+                          const next = new Set<string>(openPlaces === 1 ? [] : current);
                           if (c) next.add(m.id);
                           else next.delete(m.id);
                           field.onChange([...next]);
