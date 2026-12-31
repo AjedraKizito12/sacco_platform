@@ -1360,7 +1360,8 @@ async def test_accrue_skips_flat_loans(test_engine):
     session2 = await _new_session(test_engine)
     try:
         updated_loan = await session2.get(Loan, loan.id)
-        assert updated_loan.accrued_interest == Decimal("0")
+        # What was booked at payout, and nothing more.
+        assert updated_loan.accrued_interest == loan.accrued_interest > 0
     finally:
         await session2.close()
         await _cleanup(test_engine)

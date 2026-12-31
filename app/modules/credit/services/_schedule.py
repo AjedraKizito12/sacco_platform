@@ -93,6 +93,12 @@ def compute_schedule(
         raise ValueError(f"Unknown interest_method: '{interest_method}'")
 
 
+def split_evenly(total: Decimal, periods: int) -> list[Decimal]:
+    """Equal parts that add up to ``total``; the last one takes the rounding."""
+    part = (total / Decimal(periods)).quantize(_QUANTIZE, rounding=ROUND_HALF_UP)
+    return [part] * (periods - 1) + [total - part * Decimal(periods - 1)]
+
+
 def _due_dates(
     disbursement_date: date, repayment_frequency: str, term_periods: int
 ) -> list[date]:
@@ -134,29 +140,18 @@ def _flat_schedule(
         principal * rate_decimal * (Decimal(term_periods) / periods_per_year)
     ).quantize(_QUANTIZE, rounding=ROUND_HALF_UP)
 
-    interest_per_period = (total_interest / Decimal(term_periods)).quantize(
-        _QUANTIZE, rounding=ROUND_HALF_UP
-    )
-    principal_per_period = (principal / Decimal(term_periods)).quantize(
-        _QUANTIZE, rounding=ROUND_HALF_UP
-    )
-
-    # Last-period adjustment to absorb rounding residual.
-    interest_residual = total_interest - interest_per_period * Decimal(term_periods - 1)
-    principal_residual = principal - principal_per_period * Decimal(term_periods - 1)
-
+    interest = split_evenly(total_interest, term_periods)
+    principals = split_evenly(principal, term_periods)
     dates = _due_dates(disbursement_date, repayment_frequency, term_periods)
     schedule = []
     for i in range(term_periods):
-        p = principal_per_period if i < term_periods - 1 else principal_residual
-        ir = interest_per_period if i < term_periods - 1 else interest_residual
         schedule.append(
             ScheduledInstallment(
                 period_number=i + 1,
                 due_date=dates[i],
-                principal_due=p,
-                interest_due=ir,
-                total_due=p + ir,
+                principal_due=principals[i],
+                interest_due=interest[i],
+                total_due=principals[i] + interest[i],
             )
         )
     return schedule

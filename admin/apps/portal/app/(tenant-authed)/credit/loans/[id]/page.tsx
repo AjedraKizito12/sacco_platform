@@ -95,7 +95,7 @@ export default async function LoanDetailPage({
             <Money amount={loan.outstanding_principal} />
           </span>
         </div>
-        <Row label="Accrued interest"><Money amount={loan.accrued_interest} /></Row>
+        <Row label="Interest owed"><Money amount={loan.accrued_interest} /></Row>
         <Row label="Accrued penalties"><Money amount={loan.accrued_penalties} /></Row>
       </Card>
 

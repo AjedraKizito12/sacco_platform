@@ -157,12 +157,12 @@ class Books(Scene):
         return await self.run(lambda s: FeeCollectionService(s).list_collections(fee))
 
     async def loan(
-        self, *guarantors: uuid.UUID, amount: str = "100000", borrower: uuid.UUID | None = None
+        self, *guarantors: uuid.UUID, amount: str = "100000", borrower: uuid.UUID | None = None,
+        interest: str = "reducing_balance",
     ) -> Loan:
         app = await self.application(len(guarantors), amount, borrower)
-        # Interest is charged month by month, so what a loan owes and its ledger agree.
         await self.run(lambda s: s.execute(
-            update(LoanProduct).values(interest_method="reducing_balance")))
+            update(LoanProduct).values(interest_method=interest)))
         if guarantors:
             await self.accepted(app, *guarantors)
         await self.approve(app)

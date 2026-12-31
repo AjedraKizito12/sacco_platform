@@ -873,6 +873,14 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
 - Every `journal_line` produced by a credit operation must carry `sub_ledger_type='loan'`
   and `sub_ledger_id=loan.id`. Lines without `sub_ledger_id` are not queryable in the
   loan sub-ledger.
+- **Flat interest is owed in full from payout.** Disbursement books it once and sets
+  `accrued_interest` to the same amount; nothing accrues later. Repayments of a flat
+  loan pay the oldest installment first, interest then principal in each
+  (`_split_by_installment`); a reducing-balance loan pays all accrued interest first.
+  Early payoff takes the whole interest. New terms spread what is still owed over the
+  new installments and never add interest. For both methods the interest receivable of
+  a loan equals its `accrued_interest`; `scripts/check_loan_interest.py` (read only)
+  lists loans where it doesn't.
 - Loan penalties are fees. The authoritative penalty record is `fee_assessments` with
   `target_type='loan'`. The credit module snapshots `accrued_penalties`; it does not store
   penalty history. There is no `loan_penalty_charges` table.

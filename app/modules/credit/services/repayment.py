@@ -38,13 +38,14 @@ class LoanRepaymentService:
         savings_account_id: uuid.UUID | None = None,
         payment_use: Literal["cash_payment", "payroll_clearing"] = "cash_payment",
     ) -> LoanRepayment:
-        """Apply a repayment to a loan. Interest-first allocation.
+        """Apply a repayment to a loan. Interest first (per installment on a flat loan).
 
         Steps:
         1. Idempotency guard.
         2. Lock loan row (FOR UPDATE).
         3. Validate loan status.
-        4. Allocate: interest → principal → penalties. More than is owed is refused.
+        4. Allocate: interest → principal → penalties; a flat loan does so for each
+           installment in turn. More than is owed is refused.
         5. Post GL entry (balanced double-entry).
         6. Update loan snapshot fields.
         7. Create LoanRepayment row.
@@ -88,11 +89,23 @@ class LoanRepaymentService:
         # ── Step 4: Allocation ────────────────────────────────────────────────
         remaining = amount
 
-        interest_applied = min(remaining, loan.accrued_interest)
-        remaining -= interest_applied
+        interest_applied = principal_applied = Decimal("0")
+        if loan.interest_method == "flat":
+            # The whole interest is owed from payout. Taking it all first would leave
+            # the principal of every installment unpaid, and put a borrower who pays on
+            # time in arrears.
+            interest_applied, principal_applied = await self._split_by_installment(
+                loan, amount
+            )
+            remaining -= interest_applied + principal_applied
 
-        principal_applied = min(remaining, loan.outstanding_principal)
-        remaining -= principal_applied
+        more_interest = min(remaining, loan.accrued_interest - interest_applied)
+        interest_applied += more_interest
+        remaining -= more_interest
+
+        more_principal = min(remaining, loan.outstanding_principal - principal_applied)
+        principal_applied += more_principal
+        remaining -= more_principal
 
         penalties_applied = min(remaining, loan.accrued_penalties)
         remaining -= penalties_applied
@@ -308,6 +321,33 @@ class LoanRepaymentService:
                 f"Insufficient available balance in savings account "
                 f"'{savings_account_id}': {available} < {amount}"
             )
+
+    async def _split_by_installment(
+        self, loan: Loan, amount: Decimal
+    ) -> tuple[Decimal, Decimal]:
+        """(interest, principal) when the oldest installments are paid in full first."""
+        interest = principal = Decimal("0")
+        for inst in await self._session.scalars(
+            select(LoanInstallment)
+            .where(
+                LoanInstallment.loan_id == loan.id,
+                LoanInstallment.is_superseded.is_(False),
+            )
+            .order_by(LoanInstallment.period_number)
+            .with_for_update()
+        ):
+            # Never more than the loan itself owes: part may have been written off.
+            interest += min(
+                amount - interest - principal,
+                inst.interest_due - inst.interest_paid,
+                loan.accrued_interest - interest,
+            )
+            principal += min(
+                amount - interest - principal,
+                inst.principal_due - inst.principal_paid,
+                loan.outstanding_principal - principal,
+            )
+        return interest, principal
 
     async def _update_installments(
         self,

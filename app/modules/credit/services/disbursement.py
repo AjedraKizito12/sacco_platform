@@ -250,7 +250,7 @@ class LoanDisbursementService:
 
         # Step 10: Flat method — post interest booking GL entry at disbursement.
         if product.interest_method == "flat":
-            total_interest = sum(i.interest_due for i in schedule)
+            total_interest = sum((i.interest_due for i in schedule), Decimal("0"))
             if total_interest > Decimal("0"):
                 await ledger_svc.post_journal_entry(
                     reference=f"LOAN-INT-BOOK-{loan.id}",
@@ -274,6 +274,8 @@ class LoanDisbursementService:
                         },
                     ],
                 )
+                # Owed from today, as booked. Installments say when each part is due.
+                loan.accrued_interest = total_interest
 
         # Step 11: Finalize.
         loan.status = "disbursed"

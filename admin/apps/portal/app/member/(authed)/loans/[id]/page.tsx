@@ -76,7 +76,7 @@ export default async function MemberLoanDetailPage({
           <Money amount={loan.principal_amount} />
         </div>
         <div className="flex justify-between gap-4">
-          <span className="text-[var(--text-secondary)]">Accrued interest</span>
+          <span className="text-[var(--text-secondary)]">Interest owed</span>
           <Money amount={loan.accrued_interest} />
         </div>
         <div className="flex justify-between gap-4">

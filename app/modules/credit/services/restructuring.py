@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.credit.models import Loan, LoanInstallment, LoanRestructuring
-from app.modules.credit.services._schedule import compute_schedule
+from app.modules.credit.services._schedule import compute_schedule, split_evenly
 from app.modules.maker_checker.service import ApprovalService
 
 _log = structlog.get_logger(__name__)
@@ -171,14 +171,19 @@ class LoanRestructuringService:
                 term_periods=remaining_periods,
                 disbursement_date=today,
             )
+            interest = [row.interest_due for row in schedule]
+            if loan.interest_method == "flat":
+                # Its interest was fixed and booked at payout. What is still owed is
+                # spread over the new installments; more time adds no new charge.
+                interest = split_evenly(loan.accrued_interest, remaining_periods)
             for idx, row in enumerate(schedule):
                 inst = LoanInstallment(
                     loan_id=loan_id,
                     period_number=last_paid_period + 1 + idx,
                     due_date=row.due_date,
                     principal_due=row.principal_due,
-                    interest_due=row.interest_due,
-                    total_due=row.total_due,
+                    interest_due=interest[idx],
+                    total_due=row.principal_due + interest[idx],
                     restructuring_id=None,  # set after LoanRestructuring is created
                 )
                 self._session.add(inst)
@@ -193,13 +198,18 @@ class LoanRestructuringService:
             else:
                 for orig in unpaid:
                     shifted_date = _shift_date(orig.due_date, freq, periods_added)
+                    principal_due, interest_due = orig.principal_due, orig.interest_due
+                    if loan.interest_method == "flat":
+                        # Without what was already paid, so it still adds up to what is owed.
+                        principal_due -= orig.principal_paid
+                        interest_due -= orig.interest_paid
                     inst = LoanInstallment(
                         loan_id=loan_id,
                         period_number=orig.period_number + periods_added,
                         due_date=shifted_date,
-                        principal_due=orig.principal_due,
-                        interest_due=orig.interest_due,
-                        total_due=orig.total_due,
+                        principal_due=principal_due,
+                        interest_due=interest_due,
+                        total_due=principal_due + interest_due,
                         restructuring_id=None,
                     )
                     self._session.add(inst)
