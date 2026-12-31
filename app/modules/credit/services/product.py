@@ -5,14 +5,14 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.credit.models import LoanProduct
+from app.modules.credit.models import LoanApplication, LoanProduct
 
 _log = structlog.get_logger(__name__)
 
@@ -46,6 +46,7 @@ class LoanProductService:
         gl_loan_loss_expense_code: str | None = None,
         penalty_fee_type_code: str | None = None,
         write_off_threshold: Decimal = Decimal("0"),
+        required_guarantors: int = 0,
         created_by: uuid.UUID,
     ) -> LoanProduct:
         """Create and persist a new loan product. Validates all business rules."""
@@ -67,6 +68,8 @@ class LoanProductService:
             raise ValueError("max_term_periods must be >= 1")
         if required_approvals < 1:
             raise ValueError("required_approvals must be >= 1")
+        if required_guarantors < 0:
+            raise ValueError("required_guarantors must be >= 0")
         if write_off_threshold < Decimal("0"):
             raise ValueError("write_off_threshold must be >= 0")
         if repayment_allocation not in _VALID_REPAYMENT_ALLOCATIONS:
@@ -113,6 +116,7 @@ class LoanProductService:
             gl_loan_loss_expense_code=gl_loan_loss_expense_code,
             penalty_fee_type_code=penalty_fee_type_code,
             write_off_threshold=write_off_threshold,
+            required_guarantors=required_guarantors,
         )
         self._session.add(product)
         await self._session.flush()
@@ -146,11 +150,15 @@ class LoanProductService:
         description: str | None = None,
         penalty_fee_type_code: str | None = None,
         write_off_threshold: Decimal | None = None,
+        required_guarantors: int | None = None,
         updated_by: uuid.UUID,
     ) -> LoanProduct:
         """Patch non-financial fields only. Financial/structural fields (rates,
         amounts, GL codes, interest method) are immutable after creation to
-        protect the snapshots on existing loan rows."""
+        protect the snapshots on existing loan rows.
+
+        The number of guarantors isn't copied onto an application, so it can't
+        change while one is waiting for a decision or for its payout."""
         p = await self.get(product_id)
         if name is not None:
             p.name = name
@@ -162,6 +170,22 @@ class LoanProductService:
             if write_off_threshold < Decimal("0"):
                 raise ValueError("write_off_threshold must be >= 0")
             p.write_off_threshold = write_off_threshold
+        if required_guarantors is not None and required_guarantors != p.required_guarantors:
+            if required_guarantors < 0:
+                raise ValueError("required_guarantors must be >= 0")
+            unfinished = await self._session.scalar(
+                select(func.count())
+                .select_from(LoanApplication)
+                .where(LoanApplication.loan_product_id == product_id)
+                .where(LoanApplication.status.in_(("submitted", "under_review", "approved")))
+            )
+            if unfinished:
+                raise ValueError(
+                    f"The number of guarantors can't change while {unfinished} "
+                    f"application{'' if unfinished == 1 else 's'} for this product "
+                    "wait for a decision or a payout"
+                )
+            p.required_guarantors = required_guarantors
         await self._session.flush()
         _log.info(
             "loan_product.updated",

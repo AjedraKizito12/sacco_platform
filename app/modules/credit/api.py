@@ -18,6 +18,7 @@ from app.core.db import get_tenant_session
 from app.modules.credit.models import Loan, LoanApplication, LoanInstallment
 from app.modules.credit.schemas import (
     DisburseIn,
+    GuarantorCheckOut,
     GuarantorConsentIn,
     GuarantorNominateIn,
     GuarantorOut,
@@ -267,6 +268,7 @@ async def create_loan_product(
             gl_loan_loss_expense_code=body.gl_loan_loss_expense_code,
             penalty_fee_type_code=body.penalty_fee_type_code,
             write_off_threshold=body.write_off_threshold,
+            required_guarantors=body.required_guarantors,
             created_by=user.id,
         )
     except ValueError as exc:
@@ -312,6 +314,7 @@ async def patch_loan_product(
             description=body.description,
             penalty_fee_type_code=body.penalty_fee_type_code,
             write_off_threshold=body.write_off_threshold,
+            required_guarantors=body.required_guarantors,
             updated_by=user.id,
         )
     except ValueError as exc:
@@ -663,6 +666,23 @@ async def list_guarantors(
         _select(LoanGuarantor).where(LoanGuarantor.loan_application_id == application_id)
     )
     return [GuarantorOut.model_validate(g) for g in result.scalars().all()]
+
+
+@router.get("/applications/{application_id}/guarantor-check")
+async def check_guarantors(
+    application_id: uuid.UUID,
+    session: Session,
+    user: CurrentTenantUser,
+) -> GuarantorCheckOut:
+    """Each guarantor, and what still stops the loan. Staff only: it names people
+    and their savings."""
+    from app.modules.credit.services.guarantor import GuarantorService
+
+    try:
+        application = await LoanApplicationService(session).get(application_id=application_id)
+        return await GuarantorService(session).overview(application)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.post("/guarantors/{guarantor_id}/accept")

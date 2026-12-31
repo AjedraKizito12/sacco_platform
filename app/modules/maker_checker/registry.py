@@ -13,6 +13,14 @@ approval_registry: dict[str, Callable[..., Any]] = {}
 operation_type_permissions: dict[str, str] = {}
 
 
+class ExecutionBlocked(ValueError):
+    """An executor cannot run yet, for a reason staff can put right.
+
+    Unlike any other executor error, it is raised to the approver and nothing is
+    recorded: the request stays pending and can be approved again later.
+    """
+
+
 def approval_executor(operation_type: str, *, required_permission: str = "") -> Any:
     """Decorator: register an async function as the executor for operation_type.
 

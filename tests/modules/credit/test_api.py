@@ -561,3 +561,65 @@ async def test_loans_eligible_for_fee_200(client):
     )
     assert resp.status_code == 200
     assert isinstance(resp.json(), list)
+
+
+async def test_guarantor_check_tells_staff_what_is_missing(client, checker_id) -> None:
+    """The approver sees the real reason, and the request stays open."""
+    accounts = [
+        await _create_gl_account(client, "1300", "Loans Receivable", "asset"),
+        await _create_gl_account(client, "1310", "Interest Receivable", "asset"),
+        await _create_gl_account(client, "4100", "Interest Income", "income"),
+    ]
+    product_id = await _create_loan_product(client, *accounts)
+    resp = await client.patch(
+        f"/credit/products/{product_id}", json={"required_guarantors": 1}, headers=HEADERS
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["required_guarantors"] == 1
+    cash_id = await _create_gl_account(client, "1020", "Cash", "asset")
+    resp = await client.post(
+        "/credit/applications",
+        json={
+            "loan_product_id": product_id,
+            "member_id": await _create_member(client),
+            "requested_amount": "10000",
+            "requested_term_periods": 12,
+            "disbursement_destination": "cash",
+            "disbursement_account_id": cash_id,
+            "idempotency_key": f"app-{uuid.uuid4()}",
+        },
+        headers=HEADERS,
+    )
+    assert resp.status_code == 201, resp.text
+    application = resp.json()
+    reason = "This loan needs 1 guarantor and has 0 nominated"
+
+    check = await client.get(
+        f"/credit/applications/{application['id']}/guarantor-check", headers=HEADERS
+    )
+    assert check.status_code == 200, check.text
+    assert check.json() == {"required": 1, "open_places": 1, "reason": reason, "guarantors": []}
+
+    as_checker = {**HEADERS, "X-Tenant-Actor-ID": checker_id}
+    for path in (
+        f"/credit/applications/{application['id']}/approve",
+        f"/approvals/{application['approval_request_id']}/approve",
+    ):
+        refused = await client.post(path, json={}, headers=as_checker)
+        assert refused.status_code == 400
+        assert refused.json()["detail"] == reason
+    request = await client.get(
+        f"/approvals/{application['approval_request_id']}", headers=HEADERS
+    )
+    assert request.json()["status"] == "pending"
+    assert request.json()["current_approvals"] == 0
+
+    missing = await client.get(
+        f"/credit/applications/{uuid.uuid4()}/guarantor-check", headers=HEADERS
+    )
+    assert missing.status_code == 404
+    await client.post(
+        f"/credit/applications/{application['id']}/reject",
+        json={"reason": "test over"},
+        headers=as_checker,
+    )

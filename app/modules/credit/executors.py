@@ -45,6 +45,10 @@ async def execute_approve_application(
             "status": "approved",
         }
 
+    from app.modules.credit.services.guarantor import GuarantorService  # noqa: PLC0415
+
+    await GuarantorService(session).require_ready(application, approved_amount)
+
     application.status = "approved"
     application.approved_amount = approved_amount
     application.approved_term_periods = approved_term_periods

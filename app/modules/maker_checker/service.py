@@ -16,7 +16,7 @@ from app.modules.maker_checker.models.platform import (
     PlatformApprovalRequest,
 )
 from app.modules.maker_checker.models.tenant import TenantApprovalAction, TenantApprovalRequest
-from app.modules.maker_checker.registry import approval_registry
+from app.modules.maker_checker.registry import ExecutionBlocked, approval_registry
 from app.workers.celery_app import celery_app
 
 if TYPE_CHECKING:
@@ -127,8 +127,8 @@ class ApprovalService:
 
         if count >= request.required_approvals:
             request.status = "approved"
-            metrics.maker_checker_decisions.add(1, {"outcome": "approved"})
             await self._execute(request)
+            metrics.maker_checker_decisions.add(1, {"outcome": "approved"})
             from app.modules.maker_checker.notifications import (  # noqa: PLC0415
                 notify_decided,
             )
@@ -252,6 +252,8 @@ class ApprovalService:
                 event_type="ApprovalExecuted",
                 payload={"operation_type": request.operation_type},
             )
+        except ExecutionBlocked:
+            raise
         except Exception as exc:
             request.status = "execution_failed"
             request.execution_result = {"error": str(exc)}

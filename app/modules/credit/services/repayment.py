@@ -300,6 +300,8 @@ class LoanRepaymentService:
                 "A repayment from savings must debit the savings product's "
                 "liability account"
             )
+        # A payout may be pledging the same savings right now.
+        await savings_svc.lock_accounts([savings_account_id])
         available = await savings_svc.get_available_balance(savings_account_id)
         if amount > available:
             raise ValueError(

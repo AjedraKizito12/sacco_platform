@@ -838,6 +838,21 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
 - Lien mutations (place_liens, adjust_liens, release_liens, reactivate_liens) must
   happen in the same DB transaction as the triggering financial operation (disbursement,
   repayment, write-off, recovery). Never update liens in a separate transaction.
+- **Guarantors come first.** A product with `required_guarantors` N pays out only
+  when exactly N accepted, active members each have free savings (balance less
+  all active liens) covering their share. `GuarantorService.check` is the only
+  place this is judged: `require_ready` runs in the approval executor and again
+  in `disburse`, where it locks the savings accounts (in id order) before any
+  money moves. Shares come from `split_shares` and always sum to the principal.
+  A failure raises `ExecutionBlocked`: nothing is recorded and the request stays
+  pending. Withdrawals, repayments from savings and payouts lock the savings
+  account before reading its available balance; new code must too. Known gap:
+  fee collection (`system_debit`) neither locks nor respects liens.
+  The portal shows `GET /credit/applications/{id}/guarantor-check` (staff only)
+  and never works the rule out itself.
+- A declined guarantor can be replaced only while the application waits for a
+  decision; the declined row stays. `required_guarantors` can't change while the
+  product has applications waiting for a decision or a payout.
 - Payroll batch lines are applied one per commit. A failed line records status=error
   and does NOT roll back successfully applied lines.
 - Restructuring never deletes installment rows. Mark is_superseded=true and write new rows.

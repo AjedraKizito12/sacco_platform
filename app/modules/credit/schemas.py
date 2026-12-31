@@ -36,6 +36,7 @@ class LoanProductOut(BaseModel):
     gl_loan_loss_expense_code: str | None
     penalty_fee_type_code: str | None
     write_off_threshold: Decimal
+    required_guarantors: int
     is_active: bool
     created_at: datetime
     updated_at: datetime
@@ -59,6 +60,7 @@ class LoanProductCreateIn(BaseModel):
     gl_loan_loss_expense_code: str | None = None
     penalty_fee_type_code: str | None = None
     write_off_threshold: Decimal = Decimal("0")
+    required_guarantors: int = Field(default=0, ge=0, le=20)
 
 
 class LoanProductPatchIn(BaseModel):
@@ -66,6 +68,7 @@ class LoanProductPatchIn(BaseModel):
     description: str | None = None
     penalty_fee_type_code: str | None = None
     write_off_threshold: Decimal | None = None
+    required_guarantors: int | None = Field(default=None, ge=0, le=20)
 
 
 class MemberLoanProductOut(BaseModel):
@@ -275,6 +278,27 @@ class GuarantorOut(BaseModel):
     guaranteed_amount: Decimal
     status: str
     consented_at: datetime | None = None
+
+
+class GuarantorDetailOut(GuarantorOut):
+    """A guarantor as staff see one. ``covered`` and ``problem`` are null once
+    the answer no longer matters: they declined, or the application is closed."""
+
+    name: str
+    member_number: str | None
+    covered: bool | None = None
+    problem: str | None = None
+
+
+class GuarantorCheckOut(BaseModel):
+    """Whether an application's guarantors let it be approved or paid out."""
+
+    required: int
+    # Places nobody holds: never filled, or given up by somebody who declined.
+    open_places: int
+    # Why it can't go ahead, naming guarantors. Null when nothing is missing.
+    reason: str | None
+    guarantors: list[GuarantorDetailOut]
 
 
 class GuarantorConsentIn(BaseModel):

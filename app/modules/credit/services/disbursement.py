@@ -90,6 +90,13 @@ class LoanDisbursementService:
         principal = application.approved_amount
         term_periods = application.approved_term_periods
 
+        # Step 2b: The guarantors must accept and cover their shares. Checked before
+        # anything is written; their savings stay locked until this transaction ends.
+        from app.modules.credit.services.guarantor import GuarantorService  # noqa: PLC0415
+
+        guarantor_svc = GuarantorService(self._session)
+        covers = await guarantor_svc.require_ready(application, principal, lock=True)
+
         # Step 3: Resolve GL account IDs from codes.
         principal_recv = await self._session.scalar(
             select(ChartOfAccount).where(
@@ -289,14 +296,8 @@ class LoanDisbursementService:
         # Step 11: Finalize.
         loan.status = "disbursed"
 
-        # ── Step 11a: Place guarantor liens (no-op when required_guarantors=0) ──
-        from app.modules.credit.services.guarantor import GuarantorService  # noqa: PLC0415
-        guarantor_svc = GuarantorService(self._session)
-        await guarantor_svc.place_liens(
-            loan_id=loan.id,
-            loan_application_id=loan_application_id,
-            principal_amount=principal,
-        )
+        # ── Step 11a: Place guarantor liens (none when required_guarantors=0) ──
+        await guarantor_svc.place_liens(loan_id=loan.id, covers=covers)
 
         loan.disbursed_at = disbursement_date
         application.status = "disbursed"

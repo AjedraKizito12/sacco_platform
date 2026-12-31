@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -10,6 +11,9 @@ from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.modules.credit.models import Loan, LoanApplication, LoanGuarantor, LoanProduct
+from app.modules.ledger.models import JournalEntry
+from app.modules.members.models import Member
+from app.modules.savings.models import SavingsAccount, SavingsProduct, SavingsTransaction
 from tests.ledger_lock import allow_ledger_cleanup
 
 TEST_TENANT_SCHEMA = "tenant_test"
@@ -54,7 +58,58 @@ async def _cleanup(engine: AsyncEngine) -> None:
         await session.execute(delete(Loan))
         await session.execute(delete(LoanApplication))
         await session.execute(delete(LoanProduct))
+        await session.execute(delete(SavingsTransaction))
+        await session.execute(delete(SavingsAccount))
+        await session.execute(delete(SavingsProduct))
+        await session.execute(delete(JournalEntry).where(JournalEntry.reference == "TEST-DEP"))
+        await session.execute(delete(Member))
         await session.commit()
+
+
+async def _create_member(session: AsyncSession) -> uuid.UUID:
+    """An active member with 20,000 in savings (rows only; the ledger entry has no lines)."""
+    member = Member(
+        member_number=f"M-{uuid.uuid4().hex[:8]}",
+        full_name="Test Guarantor",
+        date_of_birth=date(1990, 1, 1),
+        gender="female",
+        status="active",
+    )
+    product = SavingsProduct(
+        name=f"Savings {uuid.uuid4()}",
+        interest_rate=Decimal("0"),
+        liability_account_id=uuid.uuid4(),
+    )
+    session.add_all([member, product])
+    await session.flush()
+    account = SavingsAccount(
+        member_id=member.id,
+        savings_product_id=product.id,
+        product_name=product.name,
+        interest_rate=Decimal("0"),
+        minimum_balance=Decimal("0"),
+        liability_account_id=product.liability_account_id,
+    )
+    entry = JournalEntry(
+        reference="TEST-DEP",
+        description="Test deposit",
+        posted_by=uuid.uuid4(),
+        idempotency_key=str(uuid.uuid4()),
+    )
+    session.add_all([account, entry])
+    await session.flush()
+    session.add(
+        SavingsTransaction(
+            savings_account_id=account.id,
+            transaction_type="deposit",
+            amount=Decimal("20000"),
+            journal_entry_id=entry.id,
+            posted_by=uuid.uuid4(),
+            idempotency_key=str(uuid.uuid4()),
+        )
+    )
+    await session.commit()
+    return member.id
 
 
 async def _create_product(session: AsyncSession, required_guarantors: int = 1) -> LoanProduct:
@@ -129,7 +184,7 @@ async def test_nominate_creates_guarantor_rows(test_engine: AsyncEngine) -> None
     try:
         product = await _create_product(session, required_guarantors=2)
         application = await _create_application(session, product)
-        guarantor_ids = [uuid.uuid4(), uuid.uuid4()]
+        guarantor_ids = [await _create_member(session), await _create_member(session)]
 
         from app.modules.credit.services.guarantor import GuarantorService
         svc = GuarantorService(session)
@@ -190,9 +245,9 @@ async def test_nominate_on_zero_guarantor_product_raises(test_engine: AsyncEngin
 
 @pytest.mark.anyio
 async def test_accept_sets_accepted_status(test_engine: AsyncEngine) -> None:
-    guarantor_member_id = uuid.uuid4()
     session = await _new_session(test_engine)
     try:
+        guarantor_member_id = await _create_member(session)
         product = await _create_product(session, required_guarantors=1)
         application = await _create_application(session, product)
 
@@ -218,9 +273,9 @@ async def test_accept_sets_accepted_status(test_engine: AsyncEngine) -> None:
 
 @pytest.mark.anyio
 async def test_decline_sets_declined_status(test_engine: AsyncEngine) -> None:
-    guarantor_member_id = uuid.uuid4()
     session = await _new_session(test_engine)
     try:
+        guarantor_member_id = await _create_member(session)
         product = await _create_product(session, required_guarantors=1)
         application = await _create_application(session, product)
 
@@ -244,9 +299,9 @@ async def test_decline_sets_declined_status(test_engine: AsyncEngine) -> None:
 
 @pytest.mark.anyio
 async def test_accept_wrong_member_raises(test_engine: AsyncEngine) -> None:
-    guarantor_member_id = uuid.uuid4()
     session = await _new_session(test_engine)
     try:
+        guarantor_member_id = await _create_member(session)
         product = await _create_product(session, required_guarantors=1)
         application = await _create_application(session, product)
 
@@ -278,7 +333,7 @@ async def test_adjust_liens_reduces_proportionally(test_engine: AsyncEngine) -> 
         # Setup: product, application, guarantor, lien
         product = await _create_product(session, required_guarantors=1)
         application = await _create_application(session, product)
-        guarantor_member_id = uuid.uuid4()
+        guarantor_member_id = await _create_member(session)
 
         from app.modules.credit.services.guarantor import GuarantorService
         svc = GuarantorService(session)
@@ -330,7 +385,7 @@ async def test_release_liens_zeros_and_deactivates(test_engine: AsyncEngine) -> 
     try:
         product = await _create_product(session, required_guarantors=1)
         application = await _create_application(session, product)
-        guarantor_member_id = uuid.uuid4()
+        guarantor_member_id = await _create_member(session)
 
         from app.modules.credit.services.guarantor import GuarantorService
         svc = GuarantorService(session)
@@ -379,7 +434,7 @@ async def test_reactivate_liens_restores_lien(test_engine: AsyncEngine) -> None:
     try:
         product = await _create_product(session, required_guarantors=1)
         application = await _create_application(session, product)
-        guarantor_member_id = uuid.uuid4()
+        guarantor_member_id = await _create_member(session)
 
         from app.modules.credit.services.guarantor import GuarantorService
         svc = GuarantorService(session)

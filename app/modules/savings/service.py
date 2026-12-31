@@ -408,6 +408,20 @@ class SavingsService:
                 f"balance after withdrawal {remaining} < minimum {account.minimum_balance}"
             )
 
+    async def lock_accounts(self, savings_account_ids: list[uuid.UUID]) -> None:
+        """Hold these accounts until the transaction ends, so that nothing else can
+        pledge or spend their savings meanwhile.
+
+        Always locked in id order, so that two callers can't wait for each other.
+        FOR NO KEY UPDATE still lets other transactions credit the accounts.
+        """
+        await self._session.execute(
+            select(SavingsAccount.id)
+            .where(SavingsAccount.id.in_(savings_account_ids))
+            .order_by(SavingsAccount.id)
+            .with_for_update(key_share=True)
+        )
+
     async def submit_withdrawal(
         self,
         *,
@@ -492,7 +506,7 @@ class SavingsService:
         result = await self._session.scalar(
             select(SavingsAccount)
             .where(SavingsAccount.member_id == member_id)
-            .order_by(SavingsAccount.created_at)
+            .order_by(SavingsAccount.created_at, SavingsAccount.id)
             .limit(1)
         )
         return result
