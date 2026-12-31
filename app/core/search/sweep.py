@@ -5,6 +5,10 @@ it never notices a hard-deleted row. This daily sweep, per (index, scope), diffs
 the ES doc-id set against the current source-row id set and deletes the orphans.
 Hard-deletes are rare in this system (financial data is append-only; members are
 never hard-deleted), so a daily cadence is ample.
+
+A last step removes every document of a SACCO that has departed, meaning it has
+no row in ``platform.tenants`` any more. A tenant that still has a row keeps its
+documents, whatever its state.
 """
 from __future__ import annotations
 
@@ -52,6 +56,7 @@ async def _run(database_url: str) -> None:
         for schema in await _tenant_schemas(engine):
             for entity in tenant_entities:
                 await _safe_sweep(engine, es, entity, schema)
+        await _sweep_departed_tenants(engine, es, tenant_entities)
     finally:
         await es.close()
         await engine.dispose()
@@ -127,3 +132,67 @@ async def _sweep_entity(
     _log.info(
         "search.swept", index=entity.index, scope=scope, deleted=len(orphans)
     )
+
+
+async def _indexed_schemas(es: Any, entity: SearchEntity) -> set[str]:
+    """Every tenant schema that has documents in this index."""
+    result = await es.search(
+        index=entity.index,
+        size=0,
+        aggs={"schemas": {"terms": {"field": "tenant_schema", "size": 10_000}}},
+        ignore_unavailable=True,
+    )
+    aggregations = result.get("aggregations") or {}
+    return {b["key"] for b in aggregations.get("schemas", {}).get("buckets", [])}
+
+
+async def _existing_schemas(engine: AsyncEngine) -> set[str]:
+    """Schemas of every tenant that still exists, in whatever state."""
+    async with engine.connect() as conn:
+        result = await conn.execute(
+            text("SELECT schema_name FROM platform.tenants")
+        )
+        return {r[0] for r in result.fetchall()}
+
+
+async def _sweep_departed_tenants(
+    engine: AsyncEngine, es: Any, entities: list[SearchEntity]
+) -> None:
+    """Delete the documents of tenants that no longer exist.
+
+    The index is read BEFORE the tenant table: a tenant row is always committed
+    before its first document is indexed, so a tenant created meanwhile is found
+    in the table. An unreadable or empty tenant table deletes nothing.
+    """
+    try:
+        indexed = [(entity, await _indexed_schemas(es, entity)) for entity in entities]
+        existing = await _existing_schemas(engine)
+    except Exception:  # noqa: BLE001
+        _log.warning("search.sweep_departed_skipped", reason="read_failed", exc_info=True)
+        return
+    if not existing:
+        _log.warning("search.sweep_departed_skipped", reason="no_tenants")
+        return
+
+    for entity, schemas in indexed:
+        for schema in sorted(schemas - existing):
+            try:
+                result = await es.delete_by_query(
+                    index=entity.index,
+                    query={"term": {"tenant_schema": schema}},
+                    conflicts="proceed",
+                )
+            except Exception:  # noqa: BLE001
+                _log.warning(
+                    "search.sweep_departed_failed",
+                    index=entity.index,
+                    scope=schema,
+                    exc_info=True,
+                )
+                continue
+            _log.info(
+                "search.swept_departed_tenant",
+                index=entity.index,
+                scope=schema,
+                deleted=result["deleted"],
+            )

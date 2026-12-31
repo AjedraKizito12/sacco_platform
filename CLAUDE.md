@@ -674,7 +674,9 @@ X. Long forms (loan applications, member onboarding) wire
 - Every hit carries `status`/`status_entity`; the palette renders a
   `<StatusBadge>` per result and a "Navigate" group derived from `nav-config`.
 - A daily `sweep_deleted_search_docs` beat removes ES docs whose source row
-  vanished (diffs ES ids vs source ids per index+scope). Terminal-state records
+  vanished (diffs ES ids vs source ids per index+scope), and all docs of a SACCO
+  with no `platform.tenants` row left. It must read the index before that table,
+  and delete nothing if the table is unreadable or empty. Terminal-state records
   (exited/void/cancelled/archived) stay searchable with their badge.
 - **Cross-tenant member search is explicitly OUT** — platform never queries
   tenant indices; members are searchable only within their own tenant.
