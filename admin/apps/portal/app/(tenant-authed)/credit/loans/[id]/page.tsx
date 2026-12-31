@@ -10,6 +10,7 @@ import {
   Percentage,
   StatusBadge,
 } from "@sacco/ui";
+import { isLoanRunning } from "@sacco/schemas";
 import type {
   LoanInstallmentOut,
   LoanOut,
@@ -80,7 +81,9 @@ export default async function LoanDetailPage({
         </div>
         <div className="flex items-center gap-2">
           <LoanWorkoutActions loanId={id} status={loan.status} glAccounts={accounts ?? []} />
-          <RecordRepaymentButton loanId={id} glAccounts={accounts ?? []} />
+          {isLoanRunning(loan.status) ? (
+            <RecordRepaymentButton loanId={id} glAccounts={accounts ?? []} />
+          ) : null}
         </div>
       </div>
 

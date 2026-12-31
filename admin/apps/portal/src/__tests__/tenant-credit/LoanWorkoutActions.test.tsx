@@ -58,6 +58,11 @@ describe("LoanWorkoutActions", () => {
     expect(writeOff).toHaveBeenCalledWith("l1", expect.objectContaining({ amount: "500000" }));
   });
 
+  it("offers nothing on a loan that is fully repaid", () => {
+    renderActions("closed");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("submits a restructure for approval", async () => {
     restructure.mockResolvedValue({ data: { approval_request_id: "ar1" }, error: undefined });
     renderActions("disbursed");

@@ -158,6 +158,11 @@ export function isLoanApplicationOpen(status: string): boolean {
   return status === "submitted" || status === "under_review";
 }
 
+/** Paid out and not finished: it can take repayments, a write-off or a restructuring. */
+export function isLoanRunning(status: string): boolean {
+  return status === "disbursed" || status === "in_arrears";
+}
+
 // Mirror app/modules/credit/schemas.py. Decimals/uuids/datetimes are JSON strings.
 export interface LoanApplicationOut {
   id: string;

@@ -44,7 +44,7 @@ class LoanRepaymentService:
         1. Idempotency guard.
         2. Lock loan row (FOR UPDATE).
         3. Validate loan status.
-        4. Allocate: interest → principal → penalties → overpayment.
+        4. Allocate: interest → principal → penalties. More than is owed is refused.
         5. Post GL entry (balanced double-entry).
         6. Update loan snapshot fields.
         7. Create LoanRepayment row.
@@ -99,15 +99,21 @@ class LoanRepaymentService:
 
         overpayment = remaining
 
-        # Total actually applied to loan (excluding overpayment)
         total_applied = interest_applied + principal_applied + penalties_applied
+
+        # Extra money has no ledger account to go to, so it is refused instead of
+        # being taken without a posting.
+        if overpayment > Decimal("0"):
+            raise ValueError(
+                f"The repayment of {amount:,.2f} is more than the "
+                f"{total_applied:,.2f} owed on this loan"
+            )
 
         # ── Step 4b: Repayment from member savings — validate before posting ──
         if savings_account_id is not None:
             await self._validate_savings_source(
                 loan=loan,
                 amount=amount,
-                overpayment=overpayment,
                 payment_account_id=payment_account_id,
                 savings_account_id=savings_account_id,
             )
@@ -117,53 +123,29 @@ class LoanRepaymentService:
             )
 
         # ── Step 5: Post GL entry ─────────────────────────────────────────────
-        # Only post GL for what was actually applied (not overpayment).
         # Dr payment_account (cash/bank) for the total applied.
         # Cr principal_receivable for principal_applied (if > 0).
         # Cr interest_receivable for interest_applied (if > 0).
-        gl_lines: list[dict[str, Any]] = []
-
-        if total_applied > Decimal("0"):
-            gl_lines.append({
-                "account_id": payment_account_id,
-                "debit_amount": total_applied,
-                "credit_amount": Decimal("0"),
-                "sub_ledger_type": "loan",
-                "sub_ledger_id": loan.id,
-            })
-            if principal_applied > Decimal("0"):
-                gl_lines.append({
-                    "account_id": loan.gl_principal_receivable_id,
-                    "debit_amount": Decimal("0"),
-                    "credit_amount": principal_applied,
-                    "sub_ledger_type": "loan",
-                    "sub_ledger_id": loan.id,
-                })
-            if interest_applied > Decimal("0"):
-                gl_lines.append({
-                    "account_id": loan.gl_interest_receivable_id,
-                    "debit_amount": Decimal("0"),
-                    "credit_amount": interest_applied,
-                    "sub_ledger_type": "loan",
-                    "sub_ledger_id": loan.id,
-                })
-        else:
-            # Pure overpayment: no GL movement (nothing was applied)
-            # Create a zero-effect entry so journal_entry_id is populated.
-            # We still need a balanced entry — use payment account as both sides
-            # with zero amounts... but LedgerService requires at least 2 lines and
-            # debits == credits. Post a minimal balanced self-referencing entry.
-            gl_lines.append({
-                "account_id": payment_account_id,
-                "debit_amount": Decimal("0"),
-                "credit_amount": Decimal("0"),
-                "sub_ledger_type": "loan",
-                "sub_ledger_id": loan.id,
-            })
+        gl_lines: list[dict[str, Any]] = [{
+            "account_id": payment_account_id,
+            "debit_amount": total_applied,
+            "credit_amount": Decimal("0"),
+            "sub_ledger_type": "loan",
+            "sub_ledger_id": loan.id,
+        }]
+        if principal_applied > Decimal("0"):
             gl_lines.append({
                 "account_id": loan.gl_principal_receivable_id,
                 "debit_amount": Decimal("0"),
-                "credit_amount": Decimal("0"),
+                "credit_amount": principal_applied,
+                "sub_ledger_type": "loan",
+                "sub_ledger_id": loan.id,
+            })
+        if interest_applied > Decimal("0"):
+            gl_lines.append({
+                "account_id": loan.gl_interest_receivable_id,
+                "debit_amount": Decimal("0"),
+                "credit_amount": interest_applied,
                 "sub_ledger_type": "loan",
                 "sub_ledger_id": loan.id,
             })
@@ -298,14 +280,13 @@ class LoanRepaymentService:
         *,
         loan: Loan,
         amount: Decimal,
-        overpayment: Decimal,
         payment_account_id: uuid.UUID,
         savings_account_id: uuid.UUID,
     ) -> None:
         """A repayment taken from savings must keep the GL and the member's
         savings statement in step: the account is the borrower's, the GL debit
-        is that product's liability account, the lien-aware available balance
-        covers it, and nothing is left over as an (unposted) overpayment."""
+        is that product's liability account, and the lien-aware available balance
+        covers it."""
         from app.modules.savings.service import SavingsService  # noqa: PLC0415
 
         savings_svc = SavingsService(self._session)
@@ -318,11 +299,6 @@ class LoanRepaymentService:
             raise ValueError(
                 "A repayment from savings must debit the savings product's "
                 "liability account"
-            )
-        if overpayment > Decimal("0"):
-            raise ValueError(
-                f"Repayment from savings of {amount} exceeds the amount owed "
-                f"by {overpayment}"
             )
         available = await savings_svc.get_available_balance(savings_account_id)
         if amount > available:

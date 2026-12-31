@@ -1484,35 +1484,31 @@ async def test_repayment_exact_payoff_closes_loan(test_engine):
 
 
 @pytest.mark.asyncio
-async def test_repayment_overpayment(test_engine):
-    """Repayment > total owed → overpayment > 0, loan closed."""
+async def test_repayment_above_what_is_owed_is_refused(test_engine):
+    """Extra money would be taken without a ledger posting, so nothing is recorded."""
     accounts = await _setup_disbursement_accounts(test_engine)
     loan, accrued_interest = await _make_disbursed_loan_with_interest(test_engine, accounts)
-
     total_owed = loan.outstanding_principal + accrued_interest
-    overpay_amount = total_owed + Decimal("50.00")
 
     session = await _new_session(test_engine)
     try:
-        svc = LoanRepaymentService(session)
-        repayment = await svc.apply_repayment(
-            loan_id=loan.id,
-            amount=overpay_amount,
-            payment_account_id=accounts["disbursement_account"],
-            posted_by=accounts["actor"],
-            idempotency_key=f"rpy-{uuid.uuid4()}",
-        )
-        await session.commit()
+        with pytest.raises(ValueError, match="more than the .* owed on this loan"):
+            await LoanRepaymentService(session).apply_repayment(
+                loan_id=loan.id,
+                amount=total_owed + Decimal("50.00"),
+                payment_account_id=accounts["disbursement_account"],
+                posted_by=accounts["actor"],
+                idempotency_key=f"rpy-{uuid.uuid4()}",
+            )
     finally:
         await session.close()
 
-    assert repayment.overpayment == Decimal("50.00")
-
     session2 = await _new_session(test_engine)
     try:
+        assert await LoanRepaymentService(session2).list_repayments(loan.id) == []
         updated = await session2.get(Loan, loan.id)
-        assert updated.status == "closed"
-        assert updated.outstanding_principal == Decimal("0")
+        assert updated.status == "disbursed"
+        assert updated.outstanding_principal == loan.outstanding_principal
     finally:
         await session2.close()
         await _cleanup(test_engine)
@@ -2809,7 +2805,7 @@ async def test_repay_from_savings_overpayment_raises(test_engine):
         finally:
             await session.close()
 
-        with pytest.raises(ValueError, match="exceeds the amount owed"):
+        with pytest.raises(ValueError, match="owed on this loan"):
             await _repay(
                 test_engine, loan.id, "130000", accounts["savings_liability_id"], funded_id
             )

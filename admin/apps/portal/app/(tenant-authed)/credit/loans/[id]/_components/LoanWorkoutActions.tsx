@@ -21,6 +21,7 @@ import {
 } from "@sacco/ui";
 import { useTypedMutation } from "@sacco/api-client";
 import {
+  isLoanRunning,
   loanRecoverySchema,
   loanRestructureSchema,
   loanWriteOffSchema,
@@ -47,6 +48,7 @@ export function LoanWorkoutActions({
   const router = useRouter();
   const { resources } = useAuth();
   const isWrittenOff = status === "written_off";
+  const isRunning = isLoanRunning(status);
 
   const [writeOffOpen, setWriteOffOpen] = useState(false);
   const [restructureOpen, setRestructureOpen] = useState(false);
@@ -151,12 +153,12 @@ export function LoanWorkoutActions({
     <div className="flex items-center gap-2">
       {isWrittenOff ? (
         <Button variant="secondary" onClick={() => setRecoverOpen(true)}>Recover</Button>
-      ) : (
+      ) : isRunning ? (
         <>
           <Button variant="secondary" onClick={() => setWriteOffOpen(true)}>Write off</Button>
           <Button variant="secondary" onClick={() => setRestructureOpen(true)}>Restructure</Button>
         </>
-      )}
+      ) : null}
 
       {/* Write-off */}
       {writeOffOpen ? (
