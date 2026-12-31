@@ -17,13 +17,11 @@ user can grant access, whatever their role.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.platform_.auth import (
     CurrentAdmin,
     CurrentPlatformUser,
@@ -44,7 +42,7 @@ from app.platform_.impersonations.service import ImpersonationService
 
 router = APIRouter(prefix="/platform/impersonations", tags=["platform-impersonations"])
 
-Session = Annotated[AsyncSession, Depends(get_platform_session)]
+Session = PlatformDB
 
 
 class _RevokeIn(BaseModel):

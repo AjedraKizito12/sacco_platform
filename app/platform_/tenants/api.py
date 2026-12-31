@@ -1,11 +1,10 @@
 """FastAPI router for /platform/tenants."""
 import uuid
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.modules.maker_checker.registry import approval_executor
 from app.platform_.auth import CurrentAdmin, CurrentSuperuser, CurrentSupport
 from app.platform_.billing.exceptions import (
@@ -34,7 +33,7 @@ from app.platform_.tenants.service import TenantService
 
 router = APIRouter(prefix="/platform/tenants", tags=["platform-tenants"])
 
-Session = Annotated[AsyncSession, Depends(get_platform_session)]
+Session = PlatformDB
 
 
 @approval_executor("tenant.retry_provisioning")  # type: ignore[misc]

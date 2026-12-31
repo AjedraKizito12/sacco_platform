@@ -1,12 +1,9 @@
 """FastAPI router for /platform/ops/backups (superuser-only, direct action)."""
 from __future__ import annotations
 
-from typing import Annotated
+from fastapi import APIRouter, HTTPException, status
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.platform_.auth import CurrentSuperuser
 from app.platform_.ops.schemas import (
     BackupRunOut,
@@ -18,7 +15,7 @@ from app.platform_.ops.service import OpsService, VerificationInProgress
 
 router = APIRouter(prefix="/platform/ops", tags=["platform-ops"])
 
-PlatformSession = Annotated[AsyncSession, Depends(get_platform_session)]
+PlatformSession = PlatformDB
 
 
 @router.get("/backups", response_model=BackupStatusOut)

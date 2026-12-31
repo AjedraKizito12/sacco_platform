@@ -1,11 +1,10 @@
 """FastAPI router for /platform/users."""
 import uuid
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.modules.maker_checker.registry import approval_executor
 from app.platform_.auth import CurrentSuperuser, CurrentSupport
 from app.platform_.users.schemas import (
@@ -17,7 +16,7 @@ from app.platform_.users.service import MAKER_CHECKER_FIELDS, PlatformUserServic
 
 router = APIRouter(prefix="/platform/users", tags=["platform-users"])
 
-Session = Annotated[AsyncSession, Depends(get_platform_session)]
+Session = PlatformDB
 
 
 @approval_executor("platform_user.update_sensitive")  # type: ignore[misc]

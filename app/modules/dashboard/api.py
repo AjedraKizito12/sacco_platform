@@ -12,18 +12,17 @@ import contextlib
 import json
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Request
 
 from app.core.config import get_settings
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.dashboard.schemas import TenantDashboardStatsOut
 from app.modules.dashboard.service import TenantDashboardStatsService
 from app.modules.iam.dependencies import Staff, needs
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+Session = TenantDB
 
 _CACHE_TTL_SECONDS = 60
 

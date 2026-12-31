@@ -10,11 +10,11 @@ import uuid
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Header, HTTPException, Query, Response, UploadFile
 from sqlalchemy import select as _select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.credit.models import Loan, LoanApplication, LoanInstallment
 from app.modules.credit.schemas import (
     DisburseIn,
@@ -64,7 +64,7 @@ member_router = APIRouter(prefix="/member/loans", tags=["member-loans"])
 member_app_router = APIRouter(prefix="/member/loan-applications", tags=["member-loans"])
 # Member self-service loan products (read-only; active products, slim shape).
 member_products_router = APIRouter(prefix="/member/loan-products", tags=["member-loans"])
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+Session = TenantDB
 
 
 async def _member_loan_or_404(

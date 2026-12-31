@@ -4,10 +4,10 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.iam.dependencies import Staff, needs
 from app.modules.iam.permissions import PermissionDenied
 from app.modules.iam.reset_links import password_email_on
@@ -30,7 +30,7 @@ from app.modules.iam.tenant_users.staff_service import (
 
 router = APIRouter(prefix="/staff", tags=["staff"])
 
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+Session = TenantDB
 StaffManager = Annotated[Staff, needs("staff.manage")]
 RoleManager = Annotated[Staff, needs("staff.manage_roles")]
 

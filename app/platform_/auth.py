@@ -21,16 +21,15 @@ from typing import Annotated
 import structlog
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.core.config import get_settings
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.core.observability import bind_actor_context
 from app.platform_.models import PlatformUser
 
 _log = structlog.get_logger(__name__)
 
-PlatformSession = Annotated[AsyncSession, Depends(get_platform_session)]
+PlatformSession = PlatformDB
 ActorHeader = Annotated[str, Header(alias="X-Platform-Actor-ID")]
 
 # ── Binding switch (runs at import time) ──────────────────────────────────────

@@ -1,5 +1,6 @@
 import asyncio
 import time
+import traceback
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any
@@ -12,9 +13,10 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
-from app.core.db import engine
+from app.core.db import READ_METHODS, engine
 from app.core.idempotency import IdempotencyConflict
 from app.core.notifications.api import (
     member_self_router as notifications_member_router,
@@ -272,6 +274,29 @@ async def idempotency_conflict_handler(
 async def permission_denied_handler(_request: Request, exc: PermissionDenied) -> JSONResponse:
     # `code` tells the portal this is about the person's roles, not the subscription.
     return JSONResponse(status_code=403, content={"detail": str(exc), "code": exc.code})
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_error_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+    """Mostly a save that failed. If the connection dropped during the save it may
+    still have gone through, so the message asks people to look before retrying."""
+    # The error's own text can hold the values being saved: log only its kind and place.
+    _log.error(
+        "Database error",
+        path=request.url.path,
+        error=type(getattr(exc, "orig", None) or exc).__name__,
+        where=traceback.format_tb(exc.__traceback__),
+    )
+    if request.method in READ_METHODS:
+        return JSONResponse(status_code=500, content={"detail": "internal server error"})
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "We couldn't confirm that this was saved. "
+            "Reload the page to check before trying again.",
+            "code": "save_unconfirmed",
+        },
+    )
 
 
 @app.exception_handler(Exception)

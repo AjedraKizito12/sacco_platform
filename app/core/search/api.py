@@ -8,13 +8,12 @@ supplies a schema, so cross-tenant results are impossible.
 from __future__ import annotations
 
 import time
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.core.search.client import get_search_client
 from app.core.search.registry import resolve_indices
 from app.core.search.schemas import SearchHitOut, SearchResultsOut
@@ -25,7 +24,7 @@ from app.platform_.auth import CurrentSupport
 platform_search_router = APIRouter(prefix="/platform/search", tags=["search"])
 tenant_search_router = APIRouter(prefix="/search", tags=["search"])
 
-TenantSession = Annotated[AsyncSession, Depends(get_tenant_session)]
+TenantSession = TenantDB
 
 
 def _results(hits: list[SearchHit], started: float) -> SearchResultsOut:

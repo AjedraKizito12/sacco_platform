@@ -13,10 +13,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.modules.iam.dependencies import Staff, needs
 from app.modules.maker_checker.service import ApprovalService
 from app.platform_.auth import (
@@ -70,7 +69,7 @@ tenant_router = APIRouter(prefix="/billing/me", tags=["billing-tenant"])
 )
 async def list_plans(
     _user: CurrentFinance,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
     only_active: bool = False,
 ) -> list[SubscriptionPlanOut]:
     plans = await PlanService(session).list_plans(only_active=only_active)
@@ -85,7 +84,7 @@ async def list_plans(
 async def create_plan(
     payload: SubscriptionPlanIn,
     _user: CurrentAdmin,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> SubscriptionPlanOut:
     try:
         plan = await PlanService(session).create(**payload.model_dump())
@@ -101,7 +100,7 @@ async def create_plan(
 async def get_plan(
     plan_id: uuid.UUID,
     _user: CurrentFinance,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> SubscriptionPlanOut:
     plan = await PlanService(session).get(plan_id)
     if plan is None:
@@ -117,7 +116,7 @@ async def update_plan(
     plan_id: uuid.UUID,
     payload: SubscriptionPlanPatch,
     _user: CurrentAdmin,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> SubscriptionPlanOut:
     try:
         plan = await PlanService(session).update(
@@ -140,7 +139,7 @@ async def update_plan(
 )
 async def list_subscriptions(
     _user: CurrentFinance,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
     tenant_id: uuid.UUID | None = None,
     status_filter: str | None = None,
 ) -> list[SubscriptionOut]:
@@ -165,7 +164,7 @@ async def list_subscriptions(
 async def assign_subscription(
     payload: SubscriptionCreateIn,
     _user: CurrentAdmin,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> SubscriptionOut:
     try:
         sub = await SubscriptionService(session).assign(
@@ -189,7 +188,7 @@ async def assign_subscription(
 async def get_subscription(
     subscription_id: uuid.UUID,
     _user: CurrentFinance,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> SubscriptionOut:
     sub = await SubscriptionService(session).get(subscription_id)
     if sub is None:
@@ -204,7 +203,7 @@ async def cancel_subscription(
     subscription_id: uuid.UUID,
     payload: SubscriptionCancelIn,
     user: CurrentAdmin,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
     mode: str = "at_period_end",
 ) -> dict[str, str]:
     """Cancel a subscription. Two modes:
@@ -263,7 +262,7 @@ async def cancel_subscription(
 async def reactivate_subscription(
     subscription_id: uuid.UUID,
     _user: CurrentAdmin,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> SubscriptionOut:
     try:
         sub = await SubscriptionService(session).reactivate(
@@ -282,7 +281,7 @@ async def reactivate_subscription(
 @platform_router.get("/invoices", response_model=list[InvoiceOut])
 async def list_invoices(
     _user: CurrentFinance,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
     tenant_id: uuid.UUID | None = None,
     status_filter: str | None = None,
 ) -> list[InvoiceOut]:
@@ -309,7 +308,7 @@ async def list_invoices(
 async def get_invoice_pdf(
     invoice_id: uuid.UUID,
     _user: CurrentFinance,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> Response:
     from sqlalchemy import select
 
@@ -341,7 +340,7 @@ async def get_invoice_pdf(
 async def get_invoice(
     invoice_id: uuid.UUID,
     _user: CurrentFinance,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> InvoiceDetailOut:
     from sqlalchemy import select
 
@@ -379,7 +378,7 @@ async def void_invoice(
     invoice_id: uuid.UUID,
     payload: InvoiceVoidIn,
     user: CurrentAdmin,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> dict[str, str]:
     """Submit a void-invoice approval request. The actual void runs in
     the `billing.void_invoice` executor on approval.
@@ -409,7 +408,7 @@ async def record_payment(
     invoice_id: uuid.UUID,
     payload: PaymentRecordIn,
     user: CurrentFinance,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> dict[str, str]:
     """Maker action: create Payment(pending) + ApprovalRequest in one tx.
 
@@ -468,7 +467,7 @@ async def reject_payment(
     payment_id: uuid.UUID,
     payload: PaymentRejectIn,
     user: CurrentAdmin,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> dict[str, str]:
     """Checker action: reject a pending payment.
 
@@ -509,7 +508,7 @@ async def reject_payment(
 )
 async def list_pending_payments(
     _user: CurrentFinance,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> list[PaymentOut]:
     from sqlalchemy import select
 
@@ -529,7 +528,7 @@ async def list_pending_payments(
 
 async def _get_tenant_id_from_slug(
     request: Request,
-    platform_session: Annotated[AsyncSession, Depends(get_platform_session)],
+    platform_session: PlatformDB,
 ) -> uuid.UUID:
     """Resolve the tenant UUID from the X-Tenant-Slug header.
 
@@ -563,7 +562,7 @@ async def _get_tenant_id_from_slug(
 async def get_my_invoice_pdf(
     invoice_id: uuid.UUID,
     _user: Annotated[Staff, needs("settings.billing")],
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
     tenant_id: Annotated[uuid.UUID, Depends(_get_tenant_id_from_slug)],
 ) -> Response:
     from sqlalchemy import select
@@ -596,7 +595,7 @@ async def get_my_invoice_pdf(
 @tenant_router.get("/subscription", response_model=SubscriptionOut)
 async def get_my_subscription(
     _user: Annotated[Staff, needs("settings.billing")],
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
     tenant_id: Annotated[uuid.UUID, Depends(_get_tenant_id_from_slug)],
 ) -> SubscriptionOut:
     sub = await SubscriptionService(session).get_live_for_tenant(tenant_id)
@@ -608,7 +607,7 @@ async def get_my_subscription(
 @tenant_router.get("/invoices", response_model=list[InvoiceOut])
 async def list_my_invoices(
     _user: Annotated[Staff, needs("settings.billing")],
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
     tenant_id: Annotated[uuid.UUID, Depends(_get_tenant_id_from_slug)],
 ) -> list[InvoiceOut]:
     from sqlalchemy import select
@@ -628,7 +627,7 @@ async def list_my_invoices(
 async def get_my_invoice(
     invoice_id: uuid.UUID,
     _user: Annotated[Staff, needs("settings.billing")],
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
     tenant_id: Annotated[uuid.UUID, Depends(_get_tenant_id_from_slug)],
 ) -> InvoiceDetailOut:
     from sqlalchemy import select

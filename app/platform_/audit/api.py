@@ -5,15 +5,10 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Query
 
 from app.core.audit.models import PlatformAuditLog, TenantAuditLog
-from app.core.db import (
-    get_platform_session,
-    get_session_for_tenant_schema,
-    get_tenant_session,
-)
+from app.core.db import PlatformDB, TenantDB, TenantSchemaDB
 from app.modules.iam.dependencies import CurrentPermissions, Staff, needs
 from app.modules.iam.permissions import own_audit_tables
 from app.platform_.audit.schemas import AuditEntryOut, AuditLogPage
@@ -23,9 +18,9 @@ from app.platform_.auth import CurrentAdmin
 router = APIRouter(tags=["platform-audit"])
 tenant_router = APIRouter(tags=["audit"])
 
-PlatformSession = Annotated[AsyncSession, Depends(get_platform_session)]
-TenantSchemaSession = Annotated[AsyncSession, Depends(get_session_for_tenant_schema)]
-TenantSession = Annotated[AsyncSession, Depends(get_tenant_session)]
+PlatformSession = PlatformDB
+TenantSchemaSession = TenantSchemaDB
+TenantSession = TenantDB
 
 
 def _page(rows: list[Any], total: int, page: int, page_size: int) -> AuditLogPage:

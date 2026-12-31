@@ -15,9 +15,8 @@ from typing import Annotated
 import structlog
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.modules.iam.keys.service import KeyService
 from app.modules.iam.platform_auth.schemas import (
     PlatformLoginRequest,
@@ -36,7 +35,7 @@ _bearer = HTTPBearer()
 
 async def get_platform_auth_service(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
 ) -> PlatformAuthService:
     """FastAPI dependency that constructs a PlatformAuthService per request.
 

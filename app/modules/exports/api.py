@@ -14,13 +14,13 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit.service import TenantAuditService
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.exports.models import MemberExport
 from app.modules.exports.schemas import ExportRequestIn, MemberExportOut
 from app.modules.exports.service import ExportNotFound, ExportStateError, MemberExportService
@@ -29,7 +29,7 @@ from app.modules.iam.dependencies import CurrentMember, Staff, needs
 router = APIRouter(prefix="/exports", tags=["exports"])
 member_router = APIRouter(prefix="/member/exports", tags=["member-exports"])
 
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+Session = TenantDB
 
 _MIME = {
     "pdf": "application/pdf",

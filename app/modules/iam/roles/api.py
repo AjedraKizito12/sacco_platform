@@ -4,10 +4,9 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, HTTPException, Response
 
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.iam.dependencies import Staff, needs
 from app.modules.iam.permissions import ADMIN_PERMISSIONS, AREAS, CATALOGUE
 from app.modules.iam.roles.schemas import (
@@ -27,7 +26,7 @@ from app.modules.iam.roles.service import (
 
 router = APIRouter(prefix="/staff-roles", tags=["staff-roles"])
 
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+Session = TenantDB
 # Whoever adds staff needs the names of the roles too.
 RoleReader = Annotated[Staff, needs("staff.manage")]
 RoleManager = Annotated[Staff, needs("staff.manage_roles")]

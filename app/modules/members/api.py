@@ -3,11 +3,10 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, HTTPException, Request
 
 from app.core.config import get_settings
-from app.core.db import get_platform_session, get_tenant_session
+from app.core.db import PlatformDB, TenantDB
 from app.core.kyc.schemas import KycCompletionOut, KycRequirementsIn, KycRequirementsOut
 from app.modules.iam.dependencies import CurrentMember, Staff, needs
 from app.modules.iam.keys.service import KeyService
@@ -42,8 +41,8 @@ router = APIRouter(prefix="/members", tags=["members"])
 # Member self-service routes live under /member/* (distinct from operator /members/*).
 member_router = APIRouter(prefix="/member", tags=["member-self"])
 
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
-PlatformSession = Annotated[AsyncSession, Depends(get_platform_session)]
+Session = TenantDB
+PlatformSession = PlatformDB
 
 
 @member_router.get("/me", response_model=MemberSelfOut)

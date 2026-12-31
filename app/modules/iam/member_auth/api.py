@@ -5,10 +5,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.core.config import get_settings
-from app.core.db import get_platform_session, get_tenant_session
+from app.core.db import PlatformDB, TenantDB
 from app.modules.iam.keys.service import KeyService
 from app.modules.iam.member_auth.schemas import (
     MemberLoginRequest,
@@ -26,8 +25,8 @@ _bearer = HTTPBearer()
 
 async def get_member_auth_service(
     request: Request,
-    tenant_db: Annotated[AsyncSession, Depends(get_tenant_session)],
-    platform_db: Annotated[AsyncSession, Depends(get_platform_session)],
+    tenant_db: TenantDB,
+    platform_db: PlatformDB,
 ) -> MemberAuthService:
     """Construct a MemberAuthService per request.
 

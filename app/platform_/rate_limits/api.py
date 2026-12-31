@@ -8,13 +8,12 @@ the read-only ``peek_remaining_many`` HMGET path, never ``check_bucket``.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.core.rate_limit.bucket import peek_remaining_many
 from app.core.rate_limit.policies import (
     Policy,
@@ -32,7 +31,7 @@ from app.platform_.rate_limits.schemas import (
 
 router = APIRouter(prefix="/platform/rate-limits", tags=["platform-rate-limits"])
 
-PlatformSession = Annotated[AsyncSession, Depends(get_platform_session)]
+PlatformSession = PlatformDB
 
 
 @router.get("", response_model=RateLimitConfigOut)

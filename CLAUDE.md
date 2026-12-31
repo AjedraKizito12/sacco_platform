@@ -328,6 +328,15 @@ X. Long forms (loan applications, member onboarding) wire
 - The module's own models.py + service.py before editing that module
 
 ## Core module contracts (do not violate)
+- **Save first, then reply.** Routes and dependencies take their session as `TenantDB`,
+  `PlatformDB` or `TenantSchemaDB` from `app/core/db.py`, never as `Depends(get_..._session)`.
+  Those carry `scope="function"`, which makes FastAPI commit before it sends the reply; the
+  default scope replies first, so a failed save looks like a success. Any other `yield`
+  dependency needs the same scope (`tests/core/test_reply_after_save.py` checks every route).
+  The session is closed once the handler returns: don't use it from a streaming response or a
+  background task. These sessions keep their `search_path` after a commit mid-request.
+- A database error on a write answers 500 `code: "save_unconfirmed"`, never "not saved": a save
+  whose connection dropped may have gone through. Retrying with the same idempotency key is safe.
 - Direct RabbitMQ client usage is forbidden outside `app/core/outbox/`. All events go through `EventPublisher.publish()`.
 - All event consumers must check `processed_events` before acting. At-least-once delivery is the contract.
 - Approvable operations must be registered via `@approval_executor` and invoked through `ApprovalService`. Direct execution paths for approvable operations are forbidden.

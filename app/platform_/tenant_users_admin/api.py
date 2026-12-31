@@ -14,9 +14,8 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_session_for_tenant_schema
+from app.core.db import TenantSchemaDB
 from app.modules.iam.reset_links import password_email_on
 from app.modules.iam.tenant_users.schemas import (
     AdminUserCreateIn,
@@ -40,7 +39,7 @@ router = APIRouter(
 )
 
 # Path-injected cross-schema session.
-TenantSchemaSession = Annotated[AsyncSession, Depends(get_session_for_tenant_schema)]
+TenantSchemaSession = TenantSchemaDB
 
 
 def get_admin_accounts(request: Request, session: TenantSchemaSession) -> StaffService:

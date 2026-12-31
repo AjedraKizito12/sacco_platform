@@ -3,10 +3,9 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, HTTPException
 
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.iam.dependencies import CurrentMember, Staff, needs
 from app.modules.shares.schemas import (
     OpenAccountIn,
@@ -26,7 +25,7 @@ router = APIRouter(prefix="/shares", tags=["shares"])
 # Member self-service shares (read-only; scoped to the current member).
 member_router = APIRouter(prefix="/member/shares", tags=["member-shares"])
 
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+Session = TenantDB
 
 
 @member_router.get("", response_model=list[ShareAccountListItemOut])

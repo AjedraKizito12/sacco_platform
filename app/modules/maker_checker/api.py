@@ -3,11 +3,10 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.iam.dependencies import (
     CurrentPermissions,
     CurrentTenantUser,
@@ -31,7 +30,7 @@ from app.modules.maker_checker.service import ApprovalService
 
 router = APIRouter(prefix="/approvals", tags=["maker-checker"])
 
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+Session = TenantDB
 
 
 @router.post("", response_model=ApprovalRequestOut, status_code=201)

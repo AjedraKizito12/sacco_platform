@@ -9,14 +9,12 @@ Superuser-only (platform auth dependency):
 from __future__ import annotations
 
 import base64
-from typing import Annotated
 
 import structlog
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.modules.iam.keys.models import JwtSigningKey
 from app.modules.iam.keys.schemas import JwkOut, JwksResponse, JwtKeyOut
 
@@ -28,7 +26,7 @@ jwks_router = APIRouter(tags=["jwks"])
 # Superuser admin endpoints.
 key_mgmt_router = APIRouter(prefix="/platform/jwt-keys", tags=["platform-jwt-keys"])
 
-PlatformSession = Annotated["AsyncSession", Depends(get_platform_session)]
+PlatformSession = PlatformDB
 
 
 def _rsa_pem_to_jwk(kid: str, public_key_pem: str, algorithm: str) -> JwkOut:

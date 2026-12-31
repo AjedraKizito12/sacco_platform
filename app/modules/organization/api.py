@@ -2,17 +2,16 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter
 
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.iam.dependencies import Staff, needs
 from app.modules.organization.schemas import OrganizationKycOut, OrganizationKycValuesIn
 from app.modules.organization.service import OrganizationKycService
 
 router = APIRouter(prefix="/organization", tags=["organization"])
 
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+Session = TenantDB
 
 
 @router.get("/kyc", response_model=OrganizationKycOut)

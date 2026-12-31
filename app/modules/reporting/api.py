@@ -10,12 +10,12 @@ import uuid  # noqa: TC003 — FastAPI inspects uuid.UUID at runtime via get_typ
 from datetime import UTC, date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.iam.dependencies import CurrentMember, CurrentPermissions, Staff, needs
 from app.modules.reporting.models import (
     ReportFeeCollectionRow,
@@ -42,7 +42,7 @@ from app.modules.reporting.schemas import (
 router = APIRouter(prefix="/reporting", tags=["reporting"])
 # Member self-service consolidated statement (on-demand, scoped to the member).
 member_router = APIRouter(prefix="/member/statement", tags=["member-reports"])
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+Session = TenantDB
 
 # Who sees which report's runs; the same permission opens the report itself.
 _RUN_PERMISSION = {

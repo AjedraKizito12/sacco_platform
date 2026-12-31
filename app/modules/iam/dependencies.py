@@ -30,10 +30,9 @@ import structlog
 from fastapi import Depends, Header, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 
 from app.core.config import get_settings
-from app.core.db import get_platform_session, get_tenant_session
+from app.core.db import PlatformDB, TenantDB
 from app.core.observability import bind_actor_context
 from app.modules.iam.keys.service import KeyService
 from app.modules.iam.permissions import ALL, PermissionDenied
@@ -55,7 +54,7 @@ _bearer = HTTPBearer()
 
 async def get_current_platform_user_jwt(
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
-    session: Annotated[AsyncSession, Depends(get_platform_session)],
+    session: PlatformDB,
     request: Request,
 ) -> PlatformUser:
     """Real platform auth dependency: validates Bearer JWT, checks session.
@@ -115,7 +114,7 @@ async def get_current_platform_user_jwt(
 
 async def get_current_tenant_user_stub(
     x_tenant_actor_id: Annotated[str, Header(alias="X-Tenant-Actor-ID")],
-    session: Annotated[AsyncSession, Depends(get_tenant_session)],
+    session: TenantDB,
     request: Request,
 ) -> TenantUser:
     """Stub: validates X-Tenant-Actor-ID against tenant_users. NOT production auth.
@@ -167,8 +166,8 @@ async def get_current_tenant_user_stub(
 
 async def get_current_tenant_user_jwt(
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
-    tenant_db: Annotated[AsyncSession, Depends(get_tenant_session)],
-    platform_db: Annotated[AsyncSession, Depends(get_platform_session)],
+    tenant_db: TenantDB,
+    platform_db: PlatformDB,
     request: Request,
 ) -> TenantUser:
     """Real tenant auth dependency: validates Bearer JWT, checks session.
@@ -243,7 +242,7 @@ async def get_current_tenant_user_jwt(
 
 async def get_current_member_stub(
     x_member_actor_id: Annotated[str, Header(alias="X-Member-Actor-ID")],
-    session: Annotated[AsyncSession, Depends(get_tenant_session)],
+    session: TenantDB,
 ) -> Member:
     """Stub: validates X-Member-Actor-ID against members. NOT production auth.
 
@@ -277,8 +276,8 @@ async def get_current_member_stub(
 
 async def get_current_member_jwt(
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
-    tenant_db: Annotated[AsyncSession, Depends(get_tenant_session)],
-    platform_db: Annotated[AsyncSession, Depends(get_platform_session)],
+    tenant_db: TenantDB,
+    platform_db: PlatformDB,
     request: Request,
 ) -> Member:
     """Real member auth dependency: validates Bearer JWT (aud=member:<slug>).
@@ -362,7 +361,7 @@ class RequiresPermission:
     async def __call__(
         self,
         user: CurrentTenantUser,
-        session: Annotated[AsyncSession, Depends(get_tenant_session)],
+        session: TenantDB,
     ) -> TenantUser:
         if not (await access.permissions_of(session, user)).intersection(self.permissions):
             raise PermissionDenied.missing(*self.permissions)
@@ -380,7 +379,7 @@ def needs(*permissions: str) -> Any:
 
 async def get_current_permissions(
     user: CurrentTenantUser,
-    session: Annotated[AsyncSession, Depends(get_tenant_session)],
+    session: TenantDB,
 ) -> frozenset[str]:
     return await access.permissions_of(session, user)
 

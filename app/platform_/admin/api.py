@@ -8,19 +8,17 @@ from __future__ import annotations
 
 import contextlib
 import json
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Request
 
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.platform_.admin.schemas import DashboardStatsOut
 from app.platform_.admin.service import DashboardStatsService
 from app.platform_.auth import CurrentAdmin
 
 router = APIRouter(prefix="/platform/admin", tags=["platform-admin"])
 
-PlatformSession = Annotated[AsyncSession, Depends(get_platform_session)]
+PlatformSession = PlatformDB
 
 _CACHE_KEY = "dashboard:platform:stats"
 _CACHE_TTL_SECONDS = 60

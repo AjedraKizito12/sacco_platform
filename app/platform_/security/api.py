@@ -10,10 +10,9 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, HTTPException, Query, status
 
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.platform_.auth import CurrentAdmin, CurrentSupport
 from app.platform_.security.schemas import (
     DependencyScanOut,
@@ -26,7 +25,7 @@ from app.platform_.security.service import IncidentNotFound, SecurityService
 
 router = APIRouter(prefix="/platform/security", tags=["platform-security"])
 
-PlatformSession = Annotated[AsyncSession, Depends(get_platform_session)]
+PlatformSession = PlatformDB
 
 
 def _not_found() -> HTTPException:

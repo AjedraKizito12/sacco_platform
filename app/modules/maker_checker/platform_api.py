@@ -10,13 +10,11 @@ session.sync_session.info["is_platform"], which get_platform_session sets.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_platform_session
+from app.core.db import PlatformDB
 from app.modules.maker_checker.models.platform import PlatformApprovalRequest
 from app.modules.maker_checker.schemas import (
     ApprovalActionOut,
@@ -31,7 +29,7 @@ from app.platform_.auth import CurrentAdmin, CurrentSupport
 
 router = APIRouter(prefix="/platform/approvals", tags=["platform-maker-checker"])
 
-Session = Annotated[AsyncSession, Depends(get_platform_session)]
+Session = PlatformDB
 
 
 @router.post("", response_model=ApprovalRequestOut, status_code=201)

@@ -2,18 +2,18 @@ import re
 import uuid  # noqa: TC003 — used at runtime by FastAPI path-param injection
 from collections.abc import AsyncGenerator
 from datetime import date
-from typing import cast
+from typing import Annotated, cast
 
 import structlog
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from redis.asyncio import Redis
-from sqlalchemy import text
+from sqlalchemy import Connection, event, text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.orm import DeclarativeBase, Session, SessionTransaction
 
 from app.core.config import get_settings
 
@@ -68,7 +68,7 @@ async def _resolve_tenant_schema(slug: str, redis_client: Redis) -> str:
     return schema_name
 
 
-_READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 async def _check_offboarding_gate(slug: str, method: str) -> None:
@@ -100,7 +100,7 @@ async def _check_offboarding_gate(slug: str, method: str) -> None:
     if state == "active":
         return
     if state == "read_only":
-        if method in _READ_METHODS:
+        if method in READ_METHODS:
             return
         raise HTTPException(
             status_code=403, detail="Tenant is read-only (offboarding)."
@@ -166,6 +166,25 @@ async def _check_subscription_gate(slug: str) -> None:
     raise HTTPException(status_code=403, detail="Subscription state invalid")
 
 
+async def _look_in(session: AsyncSession, search_path: str) -> None:
+    """Point the session at ``search_path`` for as long as it lives.
+
+    ``SET LOCAL`` ends with the transaction, so work done after a commit in the
+    middle of a request (a payroll batch commits after every line) would no longer
+    find the SACCO's tables. Setting it again whenever a transaction begins fixes
+    that, and the setting still can't leak to the next user of the connection.
+    ``search_path`` must be validated by the caller.
+    """
+    statement = text(f"SET LOCAL search_path TO {search_path}")
+
+    @event.listens_for(session.sync_session, "after_begin")
+    def _again(_session: Session, transaction: SessionTransaction, connection: Connection) -> None:
+        if not transaction.nested:
+            connection.execute(statement)
+
+    await session.execute(statement)
+
+
 async def get_tenant_session(
     request: Request,
 ) -> AsyncGenerator[AsyncSession, None]:
@@ -210,9 +229,7 @@ async def get_tenant_session(
 
     # schema_name is validated against ^tenant_[a-z0-9_]{1,40}$ — safe to interpolate.
     async with AsyncSessionFactory() as session:
-        await session.execute(
-            text(f"SET LOCAL search_path TO {schema_name}, platform")  # noqa: S608
-        )
+        await _look_in(session, f"{schema_name}, platform")
         try:
             yield session
             await session.commit()
@@ -224,7 +241,7 @@ async def get_tenant_session(
 async def get_platform_session() -> AsyncGenerator[AsyncSession, None]:
     """FastAPI dependency: yield an AsyncSession with search_path set to platform."""
     async with AsyncSessionFactory() as session:
-        await session.execute(text("SET LOCAL search_path TO platform"))
+        await _look_in(session, "platform")
         session.sync_session.info["is_platform"] = True
         try:
             yield session
@@ -287,12 +304,24 @@ async def get_session_for_tenant_schema(
             )
 
         # schema_name validated; safe to interpolate.
-        await session.execute(
-            text(f"SET LOCAL search_path TO {schema_name}, platform")  # noqa: S608
-        )
+        await _look_in(session, f"{schema_name}, platform")
         try:
             yield session
             await session.commit()
         except Exception:
             await session.rollback()
             raise
+
+
+# What routes and other dependencies use for a session. ``scope="function"`` is
+# the point: FastAPI then runs the commit above BEFORE it sends the reply, so a
+# save that fails is an error the client sees, and whoever reads the reply finds
+# the change saved. With the default scope the reply goes out first. Never write
+# ``Depends(get_..._session)`` directly: besides that, one request mixing the two
+# scopes would get two separate sessions.
+# (tests/core/test_reply_after_save.py checks every route.)
+TenantDB = Annotated[AsyncSession, Depends(get_tenant_session, scope="function")]
+PlatformDB = Annotated[AsyncSession, Depends(get_platform_session, scope="function")]
+TenantSchemaDB = Annotated[
+    AsyncSession, Depends(get_session_for_tenant_schema, scope="function")
+]

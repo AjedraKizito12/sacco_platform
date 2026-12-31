@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.db import get_platform_session, get_tenant_session
+from app.core.db import PlatformDB, TenantDB
 from app.core.notifications.catalog import BY_CODE, CHANNELS
 from app.core.notifications.models import (
     NotificationTemplate,
@@ -41,8 +41,8 @@ from app.core.notifications.schemas import (
 from app.modules.iam.dependencies import CurrentMember, CurrentTenantUser
 from app.platform_.auth import CurrentAdmin, CurrentPlatformUser, CurrentSupport
 
-TenantSession = Annotated[AsyncSession, Depends(get_tenant_session)]
-PlatformSession = Annotated[AsyncSession, Depends(get_platform_session)]
+TenantSession = TenantDB
+PlatformSession = PlatformDB
 
 platform_self_router = APIRouter(
     prefix="/platform/notifications/me", tags=["notifications"]

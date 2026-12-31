@@ -4,11 +4,10 @@ import uuid
 from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.fees.models import FeeType
 from app.modules.fees.schemas import (
     FeeAssessmentCreateIn,
@@ -35,7 +34,7 @@ from app.modules.ledger.service import LedgerService
 router = APIRouter(prefix="/fees", tags=["fees"])
 # Member self-service fees (read-only; scoped to the current member).
 member_router = APIRouter(prefix="/member/fees", tags=["member-fees"])
-Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+Session = TenantDB
 
 
 @member_router.get("", response_model=list[FeeAssessmentOut])

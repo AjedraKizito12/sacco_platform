@@ -6,10 +6,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.db import get_tenant_session
+from app.core.db import TenantDB
 from app.modules.iam.dependencies import Staff, needs
 from app.platform_.impersonations.exceptions import (
     SupportRequestClosed,
@@ -28,7 +27,7 @@ router = APIRouter(prefix="/support-access", tags=["support-access"])
 
 
 async def get_support_access(
-    request: Request, session: Annotated[AsyncSession, Depends(get_tenant_session)]
+    request: Request, session: TenantDB
 ) -> SaccoSupportAccessService:
     # get_tenant_session has already validated the slug.
     slug = request.headers.get(get_settings().tenant_header, "")

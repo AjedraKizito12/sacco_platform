@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, HTTPException
 
-from app.core.db import get_platform_session, get_session_for_tenant_schema
+from app.core.db import PlatformDB, TenantSchemaDB
 from app.modules.organization.schemas import OrganizationKycOut
 from app.modules.organization.service import KycIncomplete, OrganizationKycService
 from app.platform_.auth import CurrentAdmin
@@ -15,8 +13,8 @@ from app.platform_.kyc.service import SaccoKycRequirementsService
 
 router = APIRouter(prefix="/platform", tags=["platform-kyc"])
 
-PlatformSession = Annotated[AsyncSession, Depends(get_platform_session)]
-TenantSchemaSession = Annotated[AsyncSession, Depends(get_session_for_tenant_schema)]
+PlatformSession = PlatformDB
+TenantSchemaSession = TenantSchemaDB
 
 
 @router.get("/kyc/sacco-requirements", response_model=SaccoKycRequirementsOut)
