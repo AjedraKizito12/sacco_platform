@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 from app.core.idempotency import ensure_same_request
 from app.core.outbox.publisher import EventPublisher
 from app.modules.credit.models import Loan, LoanProduct
+from app.modules.iam.roles import access
 from app.modules.ledger.models import ChartOfAccount, JournalEntry
 from app.modules.ledger.service import LedgerService
 from app.modules.maker_checker.service import ApprovalService
@@ -40,8 +41,10 @@ class LoanWriteOffService:
     ) -> dict[str, Any]:
         """Write off a portion (or all) of a loan's outstanding principal.
 
-        If amount <= product.write_off_threshold → executes directly in this transaction.
-        If amount > threshold → submits a maker-checker approval request (quorum=2).
+        Above the product's write_off_threshold: an approval request (quorum=2).
+        At or below it: done now if ``actor_id`` may approve write-offs and the
+        amount doesn't need two approvers; otherwise a request (ApprovalService
+        works out how many must approve).
 
         Returns dict with keys:
             direct: bool
@@ -91,9 +94,14 @@ class LoanWriteOffService:
         if product is None:
             raise ValueError(f"LoanProduct '{loan.loan_product_id}' not found")
 
-        if amount > product.write_off_threshold:
+        approval_svc = ApprovalService(self._session)
+        above_threshold = amount > product.write_off_threshold
+        if (
+            above_threshold
+            or await approval_svc.needs_two_approvers(amount)
+            or "loans.write_off_approve" not in await access.permissions_of_id(self._session, actor_id)
+        ):
             # Maker-checker path.
-            approval_svc = ApprovalService(self._session)
             request = await approval_svc.submit(
                 operation_type="credit.write_off",
                 payload={
@@ -104,7 +112,7 @@ class LoanWriteOffService:
                     "loan_loss_account_code": loan_loss_account_code,
                 },
                 requested_by=actor_id,
-                required_approvals=2,
+                required_approvals=2 if above_threshold else 1,
             )
             _log.info(
                 "credit.write_off.pending_approval",

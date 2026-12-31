@@ -199,6 +199,10 @@ class DisburseIn(BaseModel):
     disbursement_account_id: uuid.UUID | None = None
 
 
+class PayoutRequestedOut(BaseModel):
+    approval_request_id: uuid.UUID
+
+
 # ── Repayment schemas ─────────────────────────────────────────────────────────
 
 

@@ -47,6 +47,32 @@ class _AuditServiceBase:
         self._session.add(row)
 
 
+    async def record_as_current_actor(
+        self,
+        *,
+        table_name: str,
+        record_id: uuid.UUID,
+        operation: str,
+        before_state: dict[str, Any] | None = None,
+        after_state: dict[str, Any] | None = None,
+    ) -> None:
+        """``record`` with whoever is signed in, as ``AuditableMixin`` does it."""
+        from app.core.audit.mixin import _actor_context  # noqa: PLC0415
+
+        ctx = _actor_context()
+        await self.record(
+            table_name=table_name,
+            record_id=record_id,
+            operation=operation,
+            actor_type=ctx["actor_type"],
+            actor_id=ctx["actor_id"],
+            actor_label=ctx["actor_label"],
+            request_id=ctx["request_id"],
+            before_state=before_state,
+            after_state=after_state,
+        )
+
+
 class PlatformAuditService(_AuditServiceBase):
     _model_cls = PlatformAuditLog
 

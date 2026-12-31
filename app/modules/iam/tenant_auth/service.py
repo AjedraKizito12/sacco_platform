@@ -31,6 +31,9 @@ from app.modules.iam.lockout import reset as reset_lockout
 from app.modules.iam.passwords.service import hash_password, needs_rehash, verify_password
 from app.modules.iam.reset_links import consume, publish_reset_notice, require_unused
 from app.modules.iam.reset_tokens import verify_reset_token
+from app.modules.iam.roles import access
+from app.modules.iam.roles.models import StaffRole
+from app.modules.iam.roles.service import RoleService
 from app.modules.iam.sessions.models import TenantSession
 from app.modules.iam.sessions.service import SessionService
 from app.modules.iam.tenant_auth.schemas import TenantTokenResponse
@@ -365,6 +368,12 @@ class TenantAuthService:
         _log.info("tenant_auth.logout", session_id=str(session_id_str), tenant=self._slug)
 
     # ── me ────────────────────────────────────────────────────────────────
+
+    async def roles_and_permissions(
+        self, user: TenantUser
+    ) -> tuple[list[StaffRole], frozenset[str]]:
+        roles = (await RoleService(self._db).roles_by_user([user.id])).get(user.id, [])
+        return roles, await access.permissions_of(self._db, user)
 
     async def me(self, access_token: str) -> TenantUser:
         """Return the authenticated TenantUser for the given access token.

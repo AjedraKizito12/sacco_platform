@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.db import get_platform_session, get_tenant_session
 from app.core.kyc.schemas import KycCompletionOut, KycRequirementsIn, KycRequirementsOut
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, Staff, needs
 from app.modules.iam.keys.service import KeyService
 from app.modules.iam.member_auth.schemas import EnablePortalAccessOut
 from app.modules.iam.member_auth.schemas import MemberOut as MemberSelfOut
@@ -77,7 +77,7 @@ async def member_submit_kyc(
 
 @router.post("", response_model=MemberOut, status_code=201)
 async def register_member(
-    body: MemberIn, session: Session, user: CurrentTenantUser
+    body: MemberIn, session: Session, user: Annotated[Staff, needs("members.register")]
 ) -> MemberOut:
     svc = MemberService(session)
     try:
@@ -104,7 +104,7 @@ async def register_member(
 
 @router.get("", response_model=list[MemberOut])
 async def list_members(
-    session: Session, user: CurrentTenantUser, status: str | None = None
+    session: Session, user: Annotated[Staff, needs("members.view")], status: str | None = None
 ) -> list[MemberOut]:
     svc = MemberService(session)
     members = await svc.list_members(status=status)
@@ -113,7 +113,7 @@ async def list_members(
 
 @router.get("/kyc-requirements", response_model=KycRequirementsOut)
 async def get_member_kyc_requirements(
-    session: Session, _user: CurrentTenantUser
+    session: Session, _user: Annotated[Staff, needs("members.view", "settings.organization")]
 ) -> KycRequirementsOut:
     # NOTE: registered before /{member_id} — a UUID-typed path param would
     # otherwise swallow this literal segment and 422.
@@ -123,7 +123,7 @@ async def get_member_kyc_requirements(
 
 @router.put("/kyc-requirements", response_model=KycRequirementsOut)
 async def put_member_kyc_requirements(
-    body: KycRequirementsIn, session: Session, _user: CurrentTenantAdmin
+    body: KycRequirementsIn, session: Session, _user: Annotated[Staff, needs("settings.organization")]
 ) -> KycRequirementsOut:
     svc = MemberKycRequirementsService(session)
     await svc.replace(body.required)
@@ -133,7 +133,7 @@ async def put_member_kyc_requirements(
 @router.get("/kyc-submissions", response_model=list[KycSubmissionListItemOut])
 async def list_kyc_submissions(
     session: Session,
-    _user: CurrentTenantUser,
+    _user: Annotated[Staff, needs("members.view")],
     status: Literal["pending", "approved", "rejected"] | None = None,
 ) -> list[KycSubmissionListItemOut]:
     # NOTE: registered before /{member_id} — same shadowing rule as
@@ -154,7 +154,7 @@ async def list_kyc_submissions(
 
 @router.get("/kyc-submissions/{submission_id}", response_model=KycSubmissionDetailOut)
 async def get_kyc_submission(
-    submission_id: uuid.UUID, session: Session, _user: CurrentTenantUser
+    submission_id: uuid.UUID, session: Session, _user: Annotated[Staff, needs("members.view")]
 ) -> KycSubmissionDetailOut:
     try:
         submission, member = await KycReviewService(session).get(submission_id)
@@ -170,7 +170,7 @@ async def get_kyc_submission(
 
 @router.post("/kyc-submissions/{submission_id}/approve", response_model=KycSubmissionOut)
 async def approve_kyc_submission(
-    submission_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    submission_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("members.review_kyc")]
 ) -> KycSubmissionOut:
     """Single-reviewer approval (NOT maker-checker, per the 2026-06-29 spec).
     Applies the proposed snapshot to the member row; never touches status."""
@@ -190,7 +190,7 @@ async def reject_kyc_submission(
     submission_id: uuid.UUID,
     body: KycRejectIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("members.review_kyc")],
 ) -> KycSubmissionOut:
     try:
         submission = await KycReviewService(session).reject(
@@ -205,7 +205,7 @@ async def reject_kyc_submission(
 
 @router.get("/{member_id}", response_model=MemberOut)
 async def get_member(
-    member_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    member_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("members.view")]
 ) -> MemberOut:
     svc = MemberService(session)
     try:
@@ -217,7 +217,7 @@ async def get_member(
 
 @router.get("/{member_id}/kyc", response_model=MemberKycOut)
 async def get_member_kyc(
-    member_id: uuid.UUID, session: Session, _user: CurrentTenantUser
+    member_id: uuid.UUID, session: Session, _user: Annotated[Staff, needs("members.view")]
 ) -> MemberKycOut:
     svc = MemberService(session)
     try:
@@ -235,7 +235,7 @@ async def enable_portal_access(
     member_id: uuid.UUID,
     request: Request,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("members.portal_access")],
     platform_db: PlatformSession,
 ) -> EnablePortalAccessOut:
     """Enable member portal login and mint a one-time set-password token.
@@ -270,7 +270,7 @@ async def submit_status_change(
     member_id: uuid.UUID,
     body: StatusChangeIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("members.status_request")],
 ) -> StatusChangeOut:
     svc = MemberService(session)
     try:

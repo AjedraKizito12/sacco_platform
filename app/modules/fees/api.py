@@ -29,7 +29,7 @@ from app.modules.fees.service import (
     ScheduledFeeService,
     resolve_fee_type_code,
 )
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, Staff, needs
 from app.modules.ledger.service import LedgerService
 
 router = APIRouter(prefix="/fees", tags=["fees"])
@@ -52,7 +52,7 @@ async def member_fees(session: Session, member: CurrentMember) -> list[FeeAssess
 @router.get("/types", response_model=list[FeeTypeOut])
 async def list_fee_types(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("fees.view")],
     include_inactive: bool = False,
 ) -> list[FeeTypeOut]:
     q = select(FeeType).order_by(FeeType.name)
@@ -64,7 +64,7 @@ async def list_fee_types(
 
 @router.get("/types/{fee_type_id}", response_model=FeeTypeOut)
 async def get_fee_type(
-    fee_type_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    fee_type_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("fees.view")]
 ) -> FeeTypeOut:
     ft = await session.get(FeeType, fee_type_id)
     if ft is None:
@@ -74,7 +74,7 @@ async def get_fee_type(
 
 @router.post("/types", response_model=FeeTypeOut, status_code=201)
 async def create_fee_type(
-    body: FeeTypeCreateIn, session: Session, user: CurrentTenantAdmin
+    body: FeeTypeCreateIn, session: Session, user: Annotated[Staff, needs("fees.manage_types")]
 ) -> FeeTypeOut:
     ledger_svc = LedgerService(session)
     try:
@@ -110,7 +110,7 @@ async def patch_fee_type(
     fee_type_id: uuid.UUID,
     body: FeeTypePatchIn,
     session: Session,
-    user: CurrentTenantAdmin,
+    user: Annotated[Staff, needs("fees.manage_types")],
 ) -> FeeTypeOut:
     ft = await session.get(FeeType, fee_type_id)
     if ft is None:
@@ -136,7 +136,7 @@ async def patch_fee_type(
 async def preview_fee_charging(
     fee_type_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantAdmin,
+    user: Annotated[Staff, needs("fees.manage_types")],
     starts_on: date | None = None,
 ) -> FeeChargingPreviewOut:
     """What the daily job would charge on its first run. Changes nothing."""
@@ -157,7 +157,7 @@ async def confirm_fee_charging(
     fee_type_id: uuid.UUID,
     body: FeeChargingConfirmIn,
     session: Session,
-    user: CurrentTenantAdmin,
+    user: Annotated[Staff, needs("fees.manage_types")],
 ) -> FeeTypeOut:
     ft = await session.get(FeeType, fee_type_id, with_for_update=True)
     if ft is None:
@@ -177,7 +177,7 @@ async def confirm_fee_charging(
 @router.get("/assessments", response_model=list[FeeAssessmentOut])
 async def list_assessments(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("fees.view")],
     status: str | None = Query(default=None),
     member_id: uuid.UUID | None = Query(default=None),
     fee_type_code: str | None = Query(default=None),
@@ -194,7 +194,7 @@ async def list_assessments(
 
 @router.get("/assessments/{assessment_id}", response_model=FeeAssessmentDetailOut)
 async def get_assessment(
-    assessment_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    assessment_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("fees.view")]
 ) -> FeeAssessmentDetailOut:
     try:
         svc = FeeAssessmentService(session)
@@ -210,7 +210,7 @@ async def get_assessment(
 
 @router.post("/assessments", response_model=FeeAssessmentOut, status_code=201)
 async def create_assessment(
-    body: FeeAssessmentCreateIn, session: Session, user: CurrentTenantUser
+    body: FeeAssessmentCreateIn, session: Session, user: Annotated[Staff, needs("fees.charge")]
 ) -> FeeAssessmentOut:
     ft = await session.get(FeeType, body.fee_type_id)
     if ft is None:
@@ -237,7 +237,7 @@ async def create_assessment(
 
 @router.post("/collections", response_model=FeeCollectionOut, status_code=201)
 async def create_collection(
-    body: FeeCollectionCreateIn, session: Session, user: CurrentTenantUser
+    body: FeeCollectionCreateIn, session: Session, user: Annotated[Staff, needs("fees.collect")]
 ) -> FeeCollectionOut:
     if body.method not in ("cash", "journal_voucher"):
         raise HTTPException(

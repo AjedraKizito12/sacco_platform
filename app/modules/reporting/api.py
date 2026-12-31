@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_tenant_session
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, CurrentPermissions, Staff, needs
 from app.modules.reporting.models import (
     ReportFeeCollectionRow,
     ReportIncomeStatementLine,
@@ -43,6 +43,15 @@ router = APIRouter(prefix="/reporting", tags=["reporting"])
 # Member self-service consolidated statement (on-demand, scoped to the member).
 member_router = APIRouter(prefix="/member/statement", tags=["member-reports"])
 Session = Annotated[AsyncSession, Depends(get_tenant_session)]
+
+# Who sees which report's runs; the same permission opens the report itself.
+_RUN_PERMISSION = {
+    "trial_balance": "reports.financial",
+    "income_statement": "reports.financial",
+    "loan_portfolio": "reports.loans",
+    "savings_statement": "reports.savings",
+    "fee_collection": "reports.savings",
+}
 
 
 async def _latest_run(session: AsyncSession, report_type: str, as_of: date | None) -> ReportRun:
@@ -85,7 +94,7 @@ async def _latest_run(session: AsyncSession, report_type: str, as_of: date | Non
 @router.get("/trial-balance", response_model=None)
 async def get_trial_balance(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("reports.financial")],
     as_of: date | None = Query(default=None),
     format: str = Query(default="json", pattern="^(json|pdf|csv)$"),
 ) -> TrialBalanceOut | Response:
@@ -150,7 +159,7 @@ async def get_trial_balance(
 @router.get("/loan-portfolio", response_model=None)
 async def get_loan_portfolio(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("reports.loans")],
     as_of: date | None = Query(default=None),
     status: str = Query(default="all", pattern="^(all|disbursed|in_arrears|written_off)$"),
     format: str = Query(default="json", pattern="^(json|pdf|csv)$"),
@@ -215,7 +224,7 @@ async def get_loan_portfolio(
 @router.get("/income-statement", response_model=None)
 async def get_income_statement(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("reports.financial")],
     from_date: date = Query(...),
     to_date: date = Query(...),
     format: str = Query(default="json", pattern="^(json|pdf|csv)$"),
@@ -312,7 +321,7 @@ async def get_income_statement(
 @router.get("/savings-statement", response_model=None)
 async def get_savings_statement(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("reports.savings")],
     member_id: uuid.UUID = Query(...),
     from_date: date | None = Query(default=None),
     to_date: date | None = Query(default=None),
@@ -416,7 +425,7 @@ async def get_savings_statement(
 @router.get("/fee-collection", response_model=None)
 async def get_fee_collection(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("reports.savings")],
     from_date: date = Query(...),
     to_date: date = Query(...),
     fee_type_id: uuid.UUID | None = Query(default=None),
@@ -511,12 +520,19 @@ async def get_fee_collection(
 @router.get("/runs", response_model=list[ReportRunOut])
 async def list_report_runs(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("reports.financial", "reports.loans", "reports.savings")],
+    held: CurrentPermissions,
     report_type: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=200),
 ) -> list[ReportRunOut]:
     """List recent report runs. Optionally filter by report_type."""
-    q = select(ReportRun).order_by(ReportRun.started_at.desc()).limit(limit)
+    readable = [kind for kind, permission in _RUN_PERMISSION.items() if permission in held]
+    q = (
+        select(ReportRun)
+        .where(ReportRun.report_type.in_(readable))
+        .order_by(ReportRun.started_at.desc())
+        .limit(limit)
+    )
     if report_type is not None:
         q = q.where(ReportRun.report_type == report_type)
     runs = list((await session.execute(q)).scalars().all())

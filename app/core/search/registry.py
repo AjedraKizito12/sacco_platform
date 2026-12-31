@@ -11,6 +11,8 @@ class SearchEntity:
     table: str       # source table (unqualified for tenant, platform.-qualified for platform)
     timestamp_col: str
     status_entity: str
+    # SACCO staff see hits of this kind only with this permission.
+    view_permission: str = ""
 
 
 SEARCH_ENTITIES: list[SearchEntity] = [
@@ -53,6 +55,7 @@ SEARCH_ENTITIES: list[SearchEntity] = [
         "members",
         "updated_at",
         "member",
+        "members.view",
     ),
     SearchEntity(
         "loan",
@@ -61,6 +64,7 @@ SEARCH_ENTITIES: list[SearchEntity] = [
         "loans",
         "updated_at",
         "loan",
+        "loans.view",
     ),
     SearchEntity(
         "savings_account",
@@ -69,6 +73,7 @@ SEARCH_ENTITIES: list[SearchEntity] = [
         "savings_accounts",
         "updated_at",
         "savings_account",
+        "savings.view",
     ),
     SearchEntity(
         "loan_application",
@@ -77,6 +82,7 @@ SEARCH_ENTITIES: list[SearchEntity] = [
         "loan_applications",
         "updated_at",
         "loan_application",
+        "loans.view",
     ),
 ]
 
@@ -91,8 +97,20 @@ def tenant_indices() -> list[str]:
     return [e.index for e in SEARCH_ENTITIES if e.scope_kind == "tenant"]
 
 
-def resolve_indices(audience: str, types: str | None) -> list[str]:
-    allowed = platform_indices() if audience == "platform" else tenant_indices()
+def resolve_indices(
+    audience: str, types: str | None, *, held: frozenset[str] = frozenset()
+) -> list[str]:
+    """The indices to query. ``held`` is the staff member's permissions; it is what
+    limits the tenant audience, so leaving it out finds nothing there."""
+    allowed = (
+        platform_indices()
+        if audience == "platform"
+        else [
+            e.index
+            for e in SEARCH_ENTITIES
+            if e.scope_kind == "tenant" and e.view_permission in held
+        ]
+    )
     if not types:
         return allowed
     wanted = {t.strip() for t in types.split(",") if t.strip()}

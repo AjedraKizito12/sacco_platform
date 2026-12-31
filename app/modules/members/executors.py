@@ -10,7 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.maker_checker.registry import approval_executor
 
 
-@approval_executor("members.change_status")  # type: ignore[misc]
+@approval_executor(
+    "members.change_status",
+    required_permission="members.status_approve",
+    request_permission="members.status_request",
+)  # type: ignore[misc]
 async def execute_change_status(
     session: AsyncSession, payload: dict[str, Any]
 ) -> dict[str, Any]:

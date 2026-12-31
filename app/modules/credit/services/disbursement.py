@@ -13,11 +13,17 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.idempotency import ensure_same_request
 from app.modules.credit.models import Loan, LoanApplication, LoanInstallment
 from app.modules.credit.services._schedule import compute_schedule
 from app.modules.ledger.models import ChartOfAccount
 
 _log = structlog.get_logger(__name__)
+
+_ACCOUNT_IS_FIXED = (
+    "Application already has a disbursement account; it was approved "
+    "with the application and cannot be changed at disbursement"
+)
 
 
 class LoanDisbursementService:
@@ -69,10 +75,7 @@ class LoanDisbursementService:
         # Operator-supplied payout account (only fills a gap, never overrides).
         if disbursement_account_id is not None:
             if application.disbursement_account_id not in (None, disbursement_account_id):
-                raise ValueError(
-                    "Application already has a disbursement account; it was approved "
-                    "with the application and cannot be changed at disbursement"
-                )
+                raise ValueError(_ACCOUNT_IS_FIXED)
             application.disbursement_account_id = disbursement_account_id
 
         # Fetch product for terms.
@@ -137,30 +140,9 @@ class LoanDisbursementService:
             if loan_loss_acct:
                 loan_loss_id = loan_loss_acct.id
 
-        # Resolve the account credited by the disbursement.
-        # - cash / internal_gl: disbursement_account_id IS the GL account.
-        # - member_savings: disbursement_account_id is the member's savings
-        #   account (or NULL → their only account); the GL credit goes to that
-        #   savings product's liability account and a savings statement row is
-        #   written below, in this same transaction.
-        savings_account_id: uuid.UUID | None = None
-        if application.disbursement_destination == "member_savings":
-            savings_account_id, disbursement_account_id = (
-                await self._resolve_member_savings_account(application)
-            )
-        else:
-            if application.disbursement_account_id is None:
-                raise ValueError(
-                    "disbursement_account_id is required for 'cash' and "
-                    "'internal_gl' destinations"
-                )
-            gl_account = await LedgerService(self._session).require_usable_account(
-                application.disbursement_account_id,
-                "cash_payment"
-                if application.disbursement_destination == "cash"
-                else "loan_payout_internal",
-            )
-            disbursement_account_id = gl_account.id
+        savings_account_id, disbursement_account_id = await self._payout_account(
+            application, application.disbursement_account_id
+        )
 
         # Step 4: Generate loan_reference from sequence.
         seq_val_result = await self._session.execute(
@@ -312,20 +294,113 @@ class LoanDisbursementService:
         )
         return loan
 
+    async def request_payout(
+        self,
+        *,
+        loan_application_id: uuid.UUID,
+        requested_by: uuid.UUID,
+        idempotency_key: str,
+        disbursement_account_id: uuid.UUID | None = None,
+    ) -> uuid.UUID:
+        """Ask for an approved application to be paid out. Returns the request's id.
+
+        Everything the payout will check is checked now too, so a request that can't
+        be paid is refused here and not in front of the approver.
+        """
+        from app.modules.credit.services.guarantor import GuarantorService  # noqa: PLC0415
+        from app.modules.maker_checker.service import ApprovalService  # noqa: PLC0415
+
+        # The lock also makes two people asking at once take turns.
+        application = await self._session.scalar(
+            select(LoanApplication)
+            .where(LoanApplication.id == loan_application_id)
+            .with_for_update()
+        )
+        if application is None:
+            raise ValueError(f"LoanApplication '{loan_application_id}' not found")
+
+        account = str(disbursement_account_id) if disbursement_account_id else None
+        approvals = ApprovalService(self._session)
+        waiting = await approvals.find_pending(
+            "credit.disburse_loan", {"application_id": str(loan_application_id)}
+        )
+        if waiting is not None:
+            if waiting.payload["idempotency_key"] == idempotency_key:
+                ensure_same_request((waiting.payload["disbursement_account_id"], account))
+                return waiting.id
+            raise ValueError("A payout of this loan is already waiting for approval")
+
+        if application.status != "approved" or application.approved_amount is None:
+            raise ValueError(
+                f"Cannot disburse application with status '{application.status}' — "
+                f"must be 'approved'"
+            )
+        if (
+            disbursement_account_id is not None
+            and application.disbursement_account_id not in (None, disbursement_account_id)
+        ):
+            raise ValueError(_ACCOUNT_IS_FIXED)
+        await GuarantorService(self._session).require_ready(
+            application, application.approved_amount
+        )
+        await self._payout_account(
+            application, application.disbursement_account_id or disbursement_account_id
+        )
+
+        request = await approvals.submit(
+            operation_type="credit.disburse_loan",
+            payload={
+                "application_id": str(loan_application_id),
+                "amount": str(application.approved_amount),
+                "disbursement_account_id": account,
+                "requested_by": str(requested_by),
+                "idempotency_key": idempotency_key,
+            },
+            requested_by=requested_by,
+        )
+        return request.id
+
+    async def _payout_account(
+        self, application: LoanApplication, account_id: uuid.UUID | None
+    ) -> tuple[uuid.UUID | None, uuid.UUID]:
+        """Return (savings account, or None; the ledger account to credit).
+
+        - cash / internal_gl: ``account_id`` IS the ledger account.
+        - member_savings: ``account_id`` is the member's savings account (or None →
+          their only one). The credit goes to that savings product's liability
+          account and disburse() writes a savings statement row with it.
+        """
+        from app.modules.ledger.service import LedgerService  # noqa: PLC0415
+
+        if application.disbursement_destination == "member_savings":
+            return await self._resolve_member_savings_account(application, account_id)
+        if account_id is None:
+            raise ValueError(
+                "disbursement_account_id is required for 'cash' and "
+                "'internal_gl' destinations"
+            )
+        gl_account = await LedgerService(self._session).require_usable_account(
+            account_id,
+            "cash_payment"
+            if application.disbursement_destination == "cash"
+            else "loan_payout_internal",
+        )
+        return None, gl_account.id
+
     async def _resolve_member_savings_account(
-        self, application: LoanApplication
+        self, application: LoanApplication, account_id: uuid.UUID | None
     ) -> tuple[uuid.UUID, uuid.UUID]:
         """Return (savings_account_id, savings liability GL account id).
 
-        Uses the application's chosen account when set (it must belong to the
+        Uses ``account_id`` when set (it must belong to the
         borrower); otherwise the borrower's only savings account. Refuses to
         guess when the member has none or several.
         """
         from app.modules.savings.service import SavingsService  # noqa: PLC0415
 
         savings_svc = SavingsService(self._session)
-        if application.disbursement_account_id is not None:
-            account = await savings_svc.get_account(application.disbursement_account_id)
+        if account_id is not None:
+            account = await savings_svc.get_account(account_id)
             if account.member_id != application.member_id:
                 raise ValueError(
                     f"Savings account '{account.id}' does not belong to the borrower"

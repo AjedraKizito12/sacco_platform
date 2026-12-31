@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_tenant_session
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, Staff, needs
 from app.modules.shares.schemas import (
     OpenAccountIn,
     PurchaseSharesIn,
@@ -42,7 +42,7 @@ async def member_shares(session: Session, member: CurrentMember) -> list[ShareAc
 
 @router.post("/products", response_model=ShareProductOut, status_code=201)
 async def create_product(
-    body: ShareProductIn, session: Session, user: CurrentTenantAdmin
+    body: ShareProductIn, session: Session, user: Annotated[Staff, needs("shares.manage_products")]
 ) -> ShareProductOut:
     svc = ShareService(session)
     try:
@@ -60,7 +60,7 @@ async def create_product(
 
 @router.get("/products", response_model=list[ShareProductOut])
 async def list_products(
-    session: Session, user: CurrentTenantUser, include_inactive: bool = False
+    session: Session, user: Annotated[Staff, needs("shares.view")], include_inactive: bool = False
 ) -> list[ShareProductOut]:
     svc = ShareService(session)
     products = await svc.list_products(include_inactive=include_inactive)
@@ -69,7 +69,7 @@ async def list_products(
 
 @router.get("/products/{product_id}", response_model=ShareProductOut)
 async def get_product(
-    product_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    product_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("shares.view")]
 ) -> ShareProductOut:
     svc = ShareService(session)
     try:
@@ -84,7 +84,7 @@ async def get_product(
 
 @router.post("/accounts", response_model=ShareAccountOut, status_code=201)
 async def open_account(
-    body: OpenAccountIn, session: Session, user: CurrentTenantUser
+    body: OpenAccountIn, session: Session, user: Annotated[Staff, needs("shares.open_account")]
 ) -> ShareAccountOut:
     svc = ShareService(session)
     try:
@@ -102,7 +102,7 @@ async def open_account(
 @router.get("/accounts", response_model=list[ShareAccountListItemOut])
 async def list_accounts(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("shares.view")],
     member_id: uuid.UUID | None = None,
 ) -> list[ShareAccountListItemOut]:
     svc = ShareService(session)
@@ -112,7 +112,7 @@ async def list_accounts(
 
 @router.get("/accounts/{account_id}", response_model=ShareAccountWithBalanceOut)
 async def get_account(
-    account_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    account_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("shares.view")]
 ) -> ShareAccountWithBalanceOut:
     svc = ShareService(session)
     try:
@@ -128,7 +128,7 @@ async def get_account(
 
 @router.get("/accounts/{account_id}/transactions", response_model=list[ShareTransactionOut])
 async def list_transactions(
-    account_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    account_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("shares.view")]
 ) -> list[ShareTransactionOut]:
     svc = ShareService(session)
     try:
@@ -143,7 +143,7 @@ async def purchase_shares(
     account_id: uuid.UUID,
     body: PurchaseSharesIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("shares.purchase")],
 ) -> ShareTransactionOut:
     svc = ShareService(session)
     try:
@@ -166,7 +166,7 @@ async def submit_redemption(
     account_id: uuid.UUID,
     body: RedeemSharesIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("shares.redeem_request")],
 ) -> RedemptionOut:
     svc = ShareService(session)
     try:

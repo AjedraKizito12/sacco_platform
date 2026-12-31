@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator
 
 import pytest
 import structlog
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -93,6 +93,36 @@ structlog.configure(
 )
 
 
+@pytest.fixture(autouse=True)
+def _staff_may_do_everything(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Most tests use a staff account (or a made-up actor id) only to get past
+    sign-in, so by default every permission is held. Tests about who may do what
+    carry ``@pytest.mark.real_permissions`` and get the real rules."""
+    if request.node.get_closest_marker("real_permissions"):
+        return
+    from app.modules.iam.permissions import ALL
+    from app.modules.iam.roles import access
+    from app.modules.iam.tenant_users.models import TenantUser
+
+    async def everything(*_args: object) -> frozenset[str]:
+        return ALL
+
+    async def every_active_staff(session: AsyncSession, _permission: str) -> list[TenantUser]:
+        rows = await session.scalars(
+            select(TenantUser).where(
+                TenantUser.is_active.is_(True), TenantUser.impersonation_id.is_(None)
+            )
+        )
+        return list(rows)
+
+    # Callers look these up on the module at call time.
+    monkeypatch.setattr(access, "permissions_of", everything)
+    monkeypatch.setattr(access, "permissions_of_id", everything)
+    monkeypatch.setattr(access, "staff_who_can", every_active_staff)
+
+
 @pytest.fixture(scope="session")
 def anyio_backend() -> str:
     return "asyncio"
@@ -108,6 +138,7 @@ async def test_engine() -> AsyncGenerator[AsyncEngine, None]:
     import app.modules.exports.models  # noqa: F401 — registers MemberExport in Base.metadata
     import app.modules.fees.models  # noqa: F401 — registers fee tables in Base.metadata
     import app.modules.iam.keys.models  # noqa: F401 — registers JwtSigningKey in Base.metadata
+    import app.modules.iam.roles.models  # noqa: F401 — registers staff role tables in Base.metadata
     import app.modules.iam.sessions.models  # noqa: F401 — registers PlatformSession, TenantSession in Base.metadata
     import app.modules.iam.tenant_users.models  # noqa: F401 — registers TenantUser in Base.metadata
     import app.modules.ledger.models  # noqa: F401 — registers ledger tables in Base.metadata

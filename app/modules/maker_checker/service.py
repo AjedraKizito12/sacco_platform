@@ -15,12 +15,23 @@ from app.modules.maker_checker.models.platform import (
     PlatformApprovalAction,
     PlatformApprovalRequest,
 )
-from app.modules.maker_checker.models.tenant import TenantApprovalAction, TenantApprovalRequest
-from app.modules.maker_checker.registry import ExecutionBlocked, approval_registry
+from app.modules.maker_checker.models.tenant import (
+    ApprovalSettings,
+    TenantApprovalAction,
+    TenantApprovalRequest,
+)
+from app.modules.maker_checker.registry import (
+    ApprovalTerms,
+    ExecutionBlocked,
+    approval_registry,
+    approval_terms_registry,
+    operation_type_permissions,
+)
 from app.workers.celery_app import celery_app
 
 if TYPE_CHECKING:
     import uuid
+    from decimal import Decimal
 
     from app.modules.maker_checker.models.mixins import ApprovalRequestMixin
 
@@ -47,6 +58,7 @@ class ApprovalService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._req_cls, self._act_cls = _request_models(session)
+        self._is_platform = bool(session.sync_session.info.get("is_platform"))
 
     async def submit(
         self,
@@ -57,8 +69,18 @@ class ApprovalService:
         required_approvals: int = 1,
         expires_at: datetime | None = None,
     ) -> ApprovalRequestMixin:
+        """Create a pending request.
+
+        ``required_approvals`` is a lower bound. The number is fixed here, for good:
+        it is raised to the operation's own rule, and to two when the amount is above
+        what the SACCO lets one person approve.
+        """
         if operation_type not in approval_registry:
             raise ValueError(f"No executor registered for operation_type '{operation_type}'")
+        if not self._is_platform:
+            required_approvals = await self._required_approvals(
+                operation_type, payload, required_approvals
+            )
 
         request: ApprovalRequestMixin = cast(
             "ApprovalRequestMixin",
@@ -105,6 +127,7 @@ class ApprovalService:
         if actor_user_id == request.requested_by:
             metrics.maker_checker_self_reject.add(1)
             raise ValueError("Self-approval is forbidden")
+        await self._require_may_decide(request, actor_user_id)
 
         action = self._act_cls(
             approval_request_id=request.id,
@@ -147,6 +170,7 @@ class ApprovalService:
         request = await self._get_pending(request_id)
         if actor_user_id == request.requested_by:
             raise ValueError("Self-rejection is forbidden")
+        await self._require_may_decide(request, actor_user_id)
 
         action = self._act_cls(
             approval_request_id=request.id,
@@ -193,9 +217,65 @@ class ApprovalService:
         await self._session.flush()
         return request
 
+    async def _required_approvals(
+        self, operation_type: str, payload: dict[str, Any], asked: int
+    ) -> int:
+        read_terms = approval_terms_registry.get(operation_type)
+        try:
+            terms: ApprovalTerms = (
+                await read_terms(self._session, payload) if read_terms else ApprovalTerms()
+            )
+            two = terms.amount is not None and await self.needs_two_approvers(terms.amount)
+        except (ArithmeticError, LookupError, TypeError) as exc:
+            # Only a hand-made request (POST /approvals) can get here.
+            raise ValueError(f"The details of this '{operation_type}' request are wrong") from exc
+        return max(asked, terms.minimum, 2 if two else 1)
+
+    async def needs_two_approvers(self, amount: Decimal) -> bool:
+        """Is ``amount`` above what this SACCO lets one person approve?"""
+        limit = await self._session.scalar(select(ApprovalSettings.two_approver_amount))
+        return limit is not None and amount > limit
+
+    async def _require_may_decide(
+        self, request: ApprovalRequestMixin, actor_user_id: uuid.UUID
+    ) -> None:
+        """Checked here, not only in the routes: this is the one place every decision
+        passes through, and it reads the person's permissions as they are now."""
+        if self._is_platform:
+            return
+        from app.modules.iam.permissions import PermissionDenied  # noqa: PLC0415
+        from app.modules.iam.roles.access import permissions_of_id  # noqa: PLC0415
+
+        needed = operation_type_permissions.get(request.operation_type)
+        if needed is None:
+            raise PermissionDenied(f"Nobody can approve '{request.operation_type}' requests.")
+        if needed not in await permissions_of_id(self._session, actor_user_id):
+            raise PermissionDenied.missing(needed)
+
+    async def find_pending(
+        self, operation_type: str, payload_match: dict[str, Any]
+    ) -> ApprovalRequestMixin | None:
+        """An open request of this kind whose payload contains ``payload_match``."""
+        row = await self._session.scalar(
+            select(self._req_cls)
+            .where(
+                self._req_cls.operation_type == operation_type,
+                self._req_cls.status == "pending",
+                self._req_cls.payload.contains(payload_match),
+            )
+            .limit(1)
+        )
+        return cast("ApprovalRequestMixin | None", row)
+
     async def _get_pending(self, request_id: uuid.UUID) -> ApprovalRequestMixin:
+        # Locked, so two approvers acting at the same moment are counted one after
+        # the other. Unlocked, each would count only itself and the request would
+        # wait forever for an approval it already has.
         result = await self._session.execute(
-            select(self._req_cls).where(self._req_cls.id == request_id)
+            select(self._req_cls)
+            .where(self._req_cls.id == request_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
         request = result.scalar_one_or_none()
         if request is None:

@@ -9,15 +9,23 @@ import uuid
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from app.modules.maker_checker.registry import approval_executor
+from app.modules.maker_checker.registry import (
+    ApprovalTerms,
+    approval_executor,
+    approval_terms,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
-@approval_executor("credit.approve_application")  # type: ignore[misc]
+@approval_executor(
+    "credit.approve_application",
+    required_permission="loans.approve",
+    request_permission="loans.prepare",
+)  # type: ignore[misc]
 async def execute_approve_application(
     session: AsyncSession, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -72,7 +80,11 @@ async def execute_approve_application(
     }
 
 
-@approval_executor("credit.write_off")  # type: ignore[misc]
+@approval_executor(
+    "credit.write_off",
+    required_permission="loans.write_off_approve",
+    request_permission="loans.write_off_request",
+)  # type: ignore[misc]
 async def execute_write_off(
     session: AsyncSession, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -111,7 +123,11 @@ async def execute_write_off(
     return {"status": "written_off", "loan_id": str(loan_id)}
 
 
-@approval_executor("credit.restructure_schedule")  # type: ignore[misc]
+@approval_executor(
+    "credit.restructure_schedule",
+    required_permission="loans.restructure_approve",
+    request_permission="loans.restructure_request",
+)  # type: ignore[misc]
 async def execute_restructure_schedule(
     session: AsyncSession, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -139,7 +155,11 @@ async def execute_restructure_schedule(
     return {"status": "restructured", "restructuring_id": str(restructuring.id)}
 
 
-@approval_executor("credit.apply_payroll_batch")  # type: ignore[misc]
+@approval_executor(
+    "credit.apply_payroll_batch",
+    required_permission="loans.payroll_approve",
+    request_permission="loans.payroll_request",
+)  # type: ignore[misc]
 async def execute_apply_payroll_batch(
     session: AsyncSession, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -168,3 +188,82 @@ async def execute_apply_payroll_batch(
         clearing_account_id=clearing_account_id,
     )
     return {"status": "applied", "batch_id": str(batch_id)}
+
+
+@approval_executor(
+    "credit.disburse_loan",
+    required_permission="loans.payout_approve",
+    request_permission="loans.payout_request",
+)  # type: ignore[misc]
+async def execute_disburse_loan(session: AsyncSession, payload: dict[str, Any]) -> dict[str, Any]:
+    """Executor: pays out an approved application once the payout is approved.
+
+    payload keys: application_id, disbursement_account_id (or None), requested_by,
+    idempotency_key.
+    """
+    from app.modules.credit.services.disbursement import LoanDisbursementService  # noqa: PLC0415
+
+    account_id = payload.get("disbursement_account_id")
+    loan = await LoanDisbursementService(session).disburse(
+        loan_application_id=uuid.UUID(payload["application_id"]),
+        actor_id=uuid.UUID(payload["requested_by"]),
+        idempotency_key=payload["idempotency_key"],
+        disbursement_account_id=uuid.UUID(account_id) if account_id else None,
+    )
+    return {"status": "disbursed", "loan_id": str(loan.id)}
+
+
+# ── How many people must approve ──────────────────────────────────────────────
+
+
+@approval_terms("credit.approve_application")  # type: ignore[misc]
+async def terms_of_application(session: AsyncSession, payload: dict[str, Any]) -> ApprovalTerms:
+    from app.modules.credit.models import LoanApplication, LoanProduct  # noqa: PLC0415
+
+    minimum = await session.scalar(
+        select(LoanProduct.required_approvals)
+        .join(LoanApplication, LoanApplication.loan_product_id == LoanProduct.id)
+        .where(LoanApplication.id == uuid.UUID(payload["application_id"]))
+    )
+    return ApprovalTerms(amount=Decimal(payload["approved_amount"]), minimum=minimum or 1)
+
+
+@approval_terms("credit.disburse_loan")  # type: ignore[misc]
+async def terms_of_payout(session: AsyncSession, payload: dict[str, Any]) -> ApprovalTerms:
+    from app.modules.credit.models import LoanApplication  # noqa: PLC0415
+
+    application = await session.get(LoanApplication, uuid.UUID(payload["application_id"]))
+    return ApprovalTerms(amount=application.approved_amount if application else None)
+
+
+@approval_terms("credit.write_off")  # type: ignore[misc]
+async def terms_of_write_off(session: AsyncSession, payload: dict[str, Any]) -> ApprovalTerms:
+    from app.modules.credit.models import Loan, LoanProduct  # noqa: PLC0415
+
+    amount = Decimal(payload["amount"])
+    threshold = await session.scalar(
+        select(LoanProduct.write_off_threshold)
+        .join(Loan, Loan.loan_product_id == LoanProduct.id)
+        .where(Loan.id == uuid.UUID(payload["loan_id"]))
+    )
+    small = threshold is not None and amount <= threshold
+    return ApprovalTerms(amount=amount, minimum=1 if small else 2)
+
+
+@approval_terms("credit.restructure_schedule")  # type: ignore[misc]
+async def terms_of_restructuring(session: AsyncSession, payload: dict[str, Any]) -> ApprovalTerms:
+    # Two approvers whatever the size, so the amount changes nothing.
+    return ApprovalTerms(minimum=2)
+
+
+@approval_terms("credit.apply_payroll_batch")  # type: ignore[misc]
+async def terms_of_payroll_batch(session: AsyncSession, payload: dict[str, Any]) -> ApprovalTerms:
+    from app.modules.credit.models import PayrollBatchLine  # noqa: PLC0415
+
+    total = await session.scalar(
+        select(func.sum(PayrollBatchLine.amount)).where(
+            PayrollBatchLine.payroll_batch_id == uuid.UUID(payload["batch_id"]),
+            PayrollBatchLine.status == "matched",
+        )
+    )
+    return ApprovalTerms(amount=total)

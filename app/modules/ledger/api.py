@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_tenant_session
-from app.modules.iam.dependencies import CurrentTenantAdmin, CurrentTenantUser
+from app.modules.iam.dependencies import Staff, needs
+from app.modules.iam.permissions import ACCOUNT_LIST
 from app.modules.ledger.schemas import (
     AccountIn,
     AccountOut,
@@ -28,7 +29,7 @@ Session = Annotated[AsyncSession, Depends(get_tenant_session)]
 
 @router.post("/accounts", response_model=AccountOut, status_code=201)
 async def create_account(
-    body: AccountIn, session: Session, user: CurrentTenantAdmin
+    body: AccountIn, session: Session, user: Annotated[Staff, needs("ledger.manage_accounts")]
 ) -> AccountOut:
     svc = LedgerService(session)
     try:
@@ -50,7 +51,7 @@ async def create_account(
 
 @router.get("/accounts", response_model=list[AccountOut])
 async def list_accounts(
-    session: Session, user: CurrentTenantUser, include_inactive: bool = False
+    session: Session, user: Annotated[Staff, needs(*ACCOUNT_LIST)], include_inactive: bool = False
 ) -> list[AccountOut]:
     svc = LedgerService(session)
     accounts = await svc.list_accounts(include_inactive=include_inactive)
@@ -59,7 +60,7 @@ async def list_accounts(
 
 @router.get("/accounts/{account_id}", response_model=AccountWithBalanceOut)
 async def get_account(
-    account_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    account_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("ledger.view")]
 ) -> AccountWithBalanceOut:
     svc = LedgerService(session)
     try:
@@ -77,7 +78,7 @@ async def get_account(
 
 @router.post("/journal-entries/submit", response_model=ManualGLSubmitOut, status_code=202)
 async def submit_manual_entry(
-    body: ManualGLSubmitIn, session: Session, user: CurrentTenantUser
+    body: ManualGLSubmitIn, session: Session, user: Annotated[Staff, needs("ledger.journal_request")]
 ) -> ManualGLSubmitOut:
     svc = LedgerService(session)
     lines = [
@@ -106,7 +107,7 @@ async def submit_manual_entry(
 
 @router.get("/journal-entries", response_model=list[JournalEntryOut])
 async def list_journal_entries(
-    session: Session, user: CurrentTenantUser
+    session: Session, user: Annotated[Staff, needs("ledger.view")]
 ) -> list[JournalEntryOut]:
     svc = LedgerService(session)
     entries = await svc.list_journal_entries()
@@ -115,7 +116,7 @@ async def list_journal_entries(
 
 @router.get("/journal-entries/{entry_id}", response_model=JournalEntryOut)
 async def get_journal_entry(
-    entry_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    entry_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("ledger.view")]
 ) -> JournalEntryOut:
     svc = LedgerService(session)
     try:

@@ -15,6 +15,8 @@ from datetime import datetime  # noqa: TC003
 
 from pydantic import BaseModel, EmailStr, Field
 
+from app.modules.iam.roles.schemas import RoleRef  # noqa: TC001
+
 
 class TenantLoginRequest(BaseModel):
     email: EmailStr
@@ -43,6 +45,13 @@ class TenantUserOut(BaseModel):
     last_login_at: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+
+class TenantMeOut(TenantUserOut):
+    """The signed-in person, with what they may do right now."""
+
+    roles: list[RoleRef]
+    permissions: list[str]
 
 
 class TenantPasswordResetRequestBody(BaseModel):

@@ -1,14 +1,15 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SubmitApprovalRequest(BaseModel):
     operation_type: str
     payload: dict[str, Any]
-    required_approvals: int = 1
+    required_approvals: int = Field(default=1, ge=1, le=10)
     expires_at: datetime | None = None
 
 
@@ -38,6 +39,8 @@ class ApprovalRequestOut(BaseModel):
     requested_at: datetime
     required_approvals: int
     current_approvals: int = 0
+    # SACCO staff only: may the caller approve or reject this one now?
+    can_decide: bool = False
     status: str
     expires_at: datetime | None
     executed_at: datetime | None
@@ -49,3 +52,14 @@ class ApprovalRequestOut(BaseModel):
 
 class ApprovalRequestDetailOut(ApprovalRequestOut):
     actions: list[ApprovalActionOut] = []
+
+
+class ApprovalSettingsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # None switches the rule off.
+    two_approver_amount: Decimal | None = Field(ge=0, max_digits=19, decimal_places=4)
+
+
+class ApprovalSettingsOut(BaseModel):
+    two_approver_amount: Decimal | None

@@ -47,7 +47,9 @@ from app.modules.fees.api import member_router as fees_member_router
 from app.modules.fees.api import router as fees_router
 from app.modules.iam.keys.api import jwks_router, key_mgmt_router
 from app.modules.iam.member_auth.api import router as member_auth_router
+from app.modules.iam.permissions import PermissionDenied
 from app.modules.iam.platform_auth.api import router as platform_auth_router
+from app.modules.iam.roles.api import router as staff_roles_router
 from app.modules.iam.tenant_auth.api import router as tenant_auth_router
 from app.modules.iam.tenant_users.staff_api import router as staff_router
 from app.modules.ledger import executors as _ledger_executors  # noqa: F401
@@ -233,6 +235,7 @@ app.include_router(notifications_platform_admin_router)
 app.include_router(platform_auth_router)
 app.include_router(tenant_auth_router)
 app.include_router(staff_router)
+app.include_router(staff_roles_router)
 app.include_router(member_auth_router)
 app.include_router(billing_platform_router)
 app.include_router(billing_tenant_router)
@@ -263,6 +266,12 @@ async def idempotency_conflict_handler(
 ) -> JSONResponse:
     # `code` lets the portal tell this apart from other 409s.
     return JSONResponse(status_code=409, content={"detail": str(exc), "code": exc.code})
+
+
+@app.exception_handler(PermissionDenied)
+async def permission_denied_handler(_request: Request, exc: PermissionDenied) -> JSONResponse:
+    # `code` tells the portal this is about the person's roles, not the subscription.
+    return JSONResponse(status_code=403, content={"detail": str(exc), "code": exc.code})
 
 
 @app.exception_handler(Exception)

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_tenant_session
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, Staff, needs
 from app.modules.savings.schemas import (
     DepositIn,
     MemberSavingsAccountOut,
@@ -68,7 +68,7 @@ async def member_savings_transactions(
 
 @router.post("/products", response_model=SavingsProductOut, status_code=201)
 async def create_product(
-    body: SavingsProductIn, session: Session, user: CurrentTenantAdmin
+    body: SavingsProductIn, session: Session, user: Annotated[Staff, needs("savings.manage_products")]
 ) -> SavingsProductOut:
     svc = SavingsService(session)
     try:
@@ -85,7 +85,7 @@ async def create_product(
 
 @router.get("/products", response_model=list[SavingsProductOut])
 async def list_products(
-    session: Session, user: CurrentTenantUser, include_inactive: bool = False
+    session: Session, user: Annotated[Staff, needs("savings.view")], include_inactive: bool = False
 ) -> list[SavingsProductOut]:
     svc = SavingsService(session)
     products = await svc.list_products(include_inactive=include_inactive)
@@ -94,7 +94,7 @@ async def list_products(
 
 @router.get("/products/{product_id}", response_model=SavingsProductOut)
 async def get_product(
-    product_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    product_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("savings.view")]
 ) -> SavingsProductOut:
     svc = SavingsService(session)
     try:
@@ -109,7 +109,7 @@ async def get_product(
 
 @router.post("/accounts", response_model=SavingsAccountOut, status_code=201)
 async def open_account(
-    body: OpenAccountIn, session: Session, user: CurrentTenantUser
+    body: OpenAccountIn, session: Session, user: Annotated[Staff, needs("savings.open_account")]
 ) -> SavingsAccountOut:
     svc = SavingsService(session)
     try:
@@ -127,7 +127,7 @@ async def open_account(
 @router.get("/accounts", response_model=list[SavingsAccountOut])
 async def list_accounts(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("savings.view")],
     member_id: uuid.UUID | None = None,
 ) -> list[SavingsAccountOut]:
     svc = SavingsService(session)
@@ -137,7 +137,7 @@ async def list_accounts(
 
 @router.get("/accounts/{account_id}", response_model=SavingsAccountWithBalanceOut)
 async def get_account(
-    account_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    account_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("savings.view")]
 ) -> SavingsAccountWithBalanceOut:
     svc = SavingsService(session)
     try:
@@ -155,7 +155,7 @@ async def get_account(
     response_model=list[SavingsTransactionOut],
 )
 async def list_transactions(
-    account_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    account_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("savings.view")]
 ) -> list[SavingsTransactionOut]:
     svc = SavingsService(session)
     try:
@@ -174,7 +174,7 @@ async def deposit(
     account_id: uuid.UUID,
     body: DepositIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("savings.deposit")],
 ) -> SavingsTransactionOut:
     svc = SavingsService(session)
     try:
@@ -202,7 +202,7 @@ async def submit_withdrawal(
     account_id: uuid.UUID,
     body: WithdrawIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("savings.withdraw_request")],
 ) -> WithdrawalOut:
     svc = SavingsService(session)
     try:

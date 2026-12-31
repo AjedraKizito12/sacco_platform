@@ -19,7 +19,7 @@ from app.core.config import get_settings
 from app.core.db import get_tenant_session
 from app.modules.dashboard.schemas import TenantDashboardStatsOut
 from app.modules.dashboard.service import TenantDashboardStatsService
-from app.modules.iam.dependencies import CurrentTenantUser
+from app.modules.iam.dependencies import Staff, needs
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -35,7 +35,7 @@ def _cache_key(slug: str) -> str:
 @router.get("/stats", response_model=TenantDashboardStatsOut)
 async def get_dashboard_stats(
     request: Request,
-    _user: CurrentTenantUser,
+    _user: Annotated[Staff, needs("reports.dashboard")],
     session: Session,
 ) -> TenantDashboardStatsOut:
     settings = get_settings()

@@ -8,13 +8,21 @@ import uuid
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from app.modules.maker_checker.registry import approval_executor
+from app.modules.maker_checker.registry import (
+    ApprovalTerms,
+    approval_executor,
+    approval_terms,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
-@approval_executor("savings.withdraw")  # type: ignore[misc]
+@approval_executor(
+    "savings.withdraw",
+    required_permission="savings.withdraw_approve",
+    request_permission="savings.withdraw_request",
+)  # type: ignore[misc]
 async def execute_withdraw(session: AsyncSession, payload: dict[str, Any]) -> dict[str, Any]:
     """Executor: called by ApprovalService.approve() when quorum is met.
 
@@ -112,3 +120,8 @@ async def execute_withdraw(session: AsyncSession, payload: dict[str, Any]) -> di
         "amount": str(amount),
         "journal_entry_id": str(entry.id),
     }
+
+
+@approval_terms("savings.withdraw")  # type: ignore[misc]
+async def terms_of_withdraw(_session: AsyncSession, payload: dict[str, Any]) -> ApprovalTerms:
+    return ApprovalTerms(amount=Decimal(payload["amount"]))

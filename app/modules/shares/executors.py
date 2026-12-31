@@ -10,10 +10,18 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.maker_checker.registry import approval_executor
+from app.modules.maker_checker.registry import (
+    ApprovalTerms,
+    approval_executor,
+    approval_terms,
+)
 
 
-@approval_executor("shares.redeem_shares")  # type: ignore[misc]
+@approval_executor(
+    "shares.redeem_shares",
+    required_permission="shares.redeem_approve",
+    request_permission="shares.redeem_request",
+)  # type: ignore[misc]
 async def execute_redeem_shares(
     session: AsyncSession, payload: dict[str, Any]
 ) -> dict[str, Any]:
@@ -84,3 +92,8 @@ async def execute_redeem_shares(
         "quantity": quantity,
         "journal_entry_id": str(entry.id),
     }
+
+
+@approval_terms("shares.redeem_shares")  # type: ignore[misc]
+async def terms_of_redeem_shares(_session: AsyncSession, payload: dict[str, Any]) -> ApprovalTerms:
+    return ApprovalTerms(amount=Decimal(payload["amount"]))

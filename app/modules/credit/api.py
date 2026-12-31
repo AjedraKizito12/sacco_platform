@@ -39,6 +39,7 @@ from app.modules.credit.schemas import (
     LoanStatementOut,
     MemberLoanApplicationIn,
     MemberLoanProductOut,
+    PayoutRequestedOut,
     PayrollBatchJsonIn,
     PayrollBatchOut,
     RestructureIn,
@@ -53,7 +54,7 @@ from app.modules.credit.services.product import LoanProductService
 from app.modules.credit.services.repayment import LoanRepaymentService
 from app.modules.credit.services.restructuring import LoanRestructuringService
 from app.modules.credit.services.write_off import LoanWriteOffService
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantAdmin, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, Staff, needs
 from app.modules.maker_checker.service import ApprovalService
 
 router = APIRouter(prefix="/credit", tags=["credit"])
@@ -247,7 +248,7 @@ async def member_loan_products(
 
 @router.post("/products", response_model=LoanProductOut, status_code=201)
 async def create_loan_product(
-    body: LoanProductCreateIn, session: Session, user: CurrentTenantAdmin
+    body: LoanProductCreateIn, session: Session, user: Annotated[Staff, needs("loans.manage_products")]
 ) -> LoanProductOut:
     try:
         svc = LoanProductService(session)
@@ -280,7 +281,7 @@ async def create_loan_product(
 @router.get("/products", response_model=list[LoanProductOut])
 async def list_loan_products(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
     include_inactive: bool = Query(default=False),
 ) -> list[LoanProductOut]:
     svc = LoanProductService(session)
@@ -290,7 +291,7 @@ async def list_loan_products(
 
 @router.get("/products/{product_id}", response_model=LoanProductOut)
 async def get_loan_product(
-    product_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    product_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("loans.view")]
 ) -> LoanProductOut:
     try:
         svc = LoanProductService(session)
@@ -305,7 +306,7 @@ async def patch_loan_product(
     product_id: uuid.UUID,
     body: LoanProductPatchIn,
     session: Session,
-    user: CurrentTenantAdmin,
+    user: Annotated[Staff, needs("loans.manage_products")],
 ) -> LoanProductOut:
     try:
         svc = LoanProductService(session)
@@ -329,7 +330,7 @@ async def patch_loan_product(
 
 @router.post("/applications", response_model=LoanApplicationOut, status_code=201)
 async def submit_loan_application(
-    body: LoanApplicationCreateIn, session: Session, user: CurrentTenantUser
+    body: LoanApplicationCreateIn, session: Session, user: Annotated[Staff, needs("loans.prepare")]
 ) -> LoanApplicationOut:
     try:
         svc = LoanApplicationService(session)
@@ -353,7 +354,7 @@ async def submit_loan_application(
 @router.get("/applications", response_model=list[LoanApplicationOut])
 async def list_loan_applications(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
     member_id: Annotated[uuid.UUID | None, Query()] = None,
     status: Annotated[str | None, Query()] = None,
 ) -> list[LoanApplicationOut]:
@@ -364,7 +365,7 @@ async def list_loan_applications(
 
 @router.get("/applications/{application_id}", response_model=LoanApplicationOut)
 async def get_loan_application(
-    application_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    application_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("loans.view")]
 ) -> LoanApplicationOut:
     try:
         svc = LoanApplicationService(session)
@@ -376,7 +377,7 @@ async def get_loan_application(
 
 @router.post("/applications/{application_id}/withdraw", response_model=LoanApplicationOut)
 async def withdraw_loan_application(
-    application_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    application_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("loans.prepare")]
 ) -> LoanApplicationOut:
     try:
         svc = LoanApplicationService(session)
@@ -406,7 +407,7 @@ async def approve_loan_application(
     application_id: uuid.UUID,
     body: LoanApplicationApproveIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.approve")],
 ) -> LoanApplicationOut:
     try:
         svc = LoanApplicationService(session)
@@ -430,7 +431,7 @@ async def reject_loan_application(
     application_id: uuid.UUID,
     body: LoanApplicationRejectIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.approve")],
 ) -> LoanApplicationOut:
     try:
         svc = LoanApplicationService(session)
@@ -450,7 +451,7 @@ async def cancel_loan_application(
     application_id: uuid.UUID,
     body: LoanApplicationCancelIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.prepare", "loans.approve")],
 ) -> LoanApplicationOut:
     """Call off an approved application before its payout."""
     try:
@@ -468,20 +469,21 @@ async def cancel_loan_application(
 
 @router.post(
     "/loans/{application_id}/disburse",
-    response_model=LoanOut,
-    status_code=201,
+    response_model=PayoutRequestedOut,
+    status_code=202,
 )
-async def disburse_loan(
+async def request_loan_payout(
     application_id: uuid.UUID,
     body: DisburseIn,
     session: Session,
-    user: CurrentTenantUser,
-) -> LoanOut:
+    user: Annotated[Staff, needs("loans.payout_request")],
+) -> PayoutRequestedOut:
+    """Ask for the payout. The money moves when someone else approves the request."""
     try:
         svc = LoanDisbursementService(session)
-        loan = await svc.disburse(
+        request_id = await svc.request_payout(
             loan_application_id=application_id,
-            actor_id=user.id,
+            requested_by=user.id,
             idempotency_key=body.idempotency_key,
             disbursement_account_id=body.disbursement_account_id,
         )
@@ -489,13 +491,13 @@ async def disburse_loan(
     except ValueError as exc:
         status_code = 404 if "not found" in str(exc) else 400
         raise HTTPException(status_code=status_code, detail=str(exc)) from exc
-    return LoanOut.model_validate(loan)
+    return PayoutRequestedOut(approval_request_id=request_id)
 
 
 @router.get("/loans", response_model=list[LoanOut])
 async def list_loans(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
     member_id: Annotated[uuid.UUID | None, Query()] = None,
     status: Annotated[str | None, Query()] = None,
 ) -> list[LoanOut]:
@@ -512,7 +514,7 @@ async def list_loans(
 async def get_loan(
     loan_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
 ) -> LoanOut:
     loan = await session.get(Loan, loan_id)
     if loan is None:
@@ -528,7 +530,7 @@ async def post_repayment(
     loan_id: uuid.UUID,
     body: LoanRepaymentCreateIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.repay")],
 ) -> LoanRepaymentOut:
     try:
         svc = LoanRepaymentService(session)
@@ -552,7 +554,7 @@ async def post_repayment(
 async def list_repayments(
     loan_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
 ) -> list[LoanRepaymentOut]:
     svc = LoanRepaymentService(session)
     repayments = await svc.list_repayments(loan_id)
@@ -566,7 +568,7 @@ async def list_repayments(
 async def get_schedule(
     loan_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
 ) -> list[LoanInstallmentOut]:
     installments = list(
         (
@@ -590,7 +592,7 @@ async def write_off_loan(
     loan_id: uuid.UUID,
     body: WriteOffIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.write_off_request")],
 ) -> WriteOffOut:
     try:
         svc = LoanWriteOffService(session)
@@ -614,7 +616,7 @@ async def recover_written_off_loan(
     loan_id: uuid.UUID,
     body: LoanRecoveryIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.repay")],
 ) -> LoanRecoveryOut:
     try:
         svc = LoanWriteOffService(session)
@@ -638,7 +640,7 @@ async def recover_written_off_loan(
 @router.get("/query/loans-eligible-for-fee", response_model=list[dict[str, Any]])
 async def loans_eligible_for_fee(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
     min_days_past_due: int = 0,
 ) -> list[dict[str, Any]]:
     from app.modules.credit.services.query import CreditQueryService
@@ -657,7 +659,7 @@ async def nominate_guarantors(
     application_id: uuid.UUID,
     body: GuarantorNominateIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.prepare")],
 ) -> list[GuarantorOut]:
     try:
         from app.modules.credit.services.guarantor import GuarantorService
@@ -678,7 +680,7 @@ async def nominate_guarantors(
 async def list_guarantors(
     application_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
 ) -> list[GuarantorOut]:
     from app.modules.credit.models import LoanGuarantor
     result = await session.execute(
@@ -691,7 +693,7 @@ async def list_guarantors(
 async def check_guarantors(
     application_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
 ) -> GuarantorCheckOut:
     """Each guarantor, and what still stops the loan. Staff only: it names people
     and their savings."""
@@ -709,7 +711,7 @@ async def accept_guarantor(
     guarantor_id: uuid.UUID,
     body: GuarantorConsentIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.prepare")],
 ) -> GuarantorOut:
     try:
         from app.modules.credit.services.guarantor import GuarantorService
@@ -730,7 +732,7 @@ async def decline_guarantor(
     guarantor_id: uuid.UUID,
     body: GuarantorConsentIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.prepare")],
 ) -> GuarantorOut:
     try:
         from app.modules.credit.services.guarantor import GuarantorService
@@ -754,7 +756,7 @@ async def restructure_loan(
     loan_id: uuid.UUID,
     body: RestructureIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.restructure_request")],
 ) -> dict[str, str]:
     """Submit a loan restructuring for maker-checker approval (quorum=2)."""
     try:
@@ -778,7 +780,7 @@ async def restructure_loan(
 async def list_restructurings(
     loan_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
 ) -> list[RestructuringOut]:
     """List all executed restructurings for a loan."""
     from app.modules.credit.models import LoanRestructuring  # noqa: PLC0415
@@ -797,7 +799,7 @@ async def list_restructurings(
 async def submit_payroll_batch_json(
     body: PayrollBatchJsonIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.payroll_request")],
 ) -> PayrollBatchOut:
     from app.modules.credit.services.payroll import PayrollBatchService  # noqa: PLC0415
     svc = PayrollBatchService(session)
@@ -821,7 +823,7 @@ async def submit_payroll_batch_csv(
     clearing_account_id: uuid.UUID,
     idempotency_key: str,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.payroll_request")],
 ) -> PayrollBatchOut:
     from app.modules.credit.services.payroll import PayrollBatchService  # noqa: PLC0415
     svc = PayrollBatchService(session)
@@ -842,7 +844,7 @@ async def submit_payroll_batch_csv(
 async def get_payroll_batch(
     batch_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
 ) -> PayrollBatchOut:
     from app.modules.credit.models import PayrollBatch  # noqa: PLC0415
     batch = await session.get(PayrollBatch, batch_id)
@@ -855,7 +857,7 @@ async def get_payroll_batch(
 async def reject_payroll_batch(
     batch_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.payroll_approve")],
 ) -> PayrollBatchOut:
     from app.modules.credit.models import PayrollBatch  # noqa: PLC0415
     batch = await session.scalar(
@@ -877,7 +879,7 @@ async def reject_payroll_batch(
 async def get_loan_statement(
     loan_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
     from_date: Annotated[date | None, Query()] = None,
     to_date: Annotated[date | None, Query()] = None,
 ) -> LoanStatementOut:
@@ -910,7 +912,7 @@ async def get_loan_statement(
 async def get_loan_statement_pdf(
     loan_id: uuid.UUID,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("loans.view")],
     from_date: Annotated[date | None, Query()] = None,
     to_date: Annotated[date | None, Query()] = None,
 ) -> Response:

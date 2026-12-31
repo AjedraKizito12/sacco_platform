@@ -25,8 +25,10 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: TC002
 from app.core.config import get_settings
 from app.core.db import get_platform_session, get_tenant_session
 from app.modules.iam.keys.service import KeyService
+from app.modules.iam.roles.schemas import RoleRef
 from app.modules.iam.tenant_auth.schemas import (
     TenantLoginRequest,
+    TenantMeOut,
     TenantPasswordResetConfirmBody,
     TenantPasswordResetRequestBody,
     TenantRefreshRequest,
@@ -108,14 +110,19 @@ async def tenant_logout(
     return Response(status_code=204)
 
 
-@router.get("/me", response_model=TenantUserOut)
+@router.get("/me", response_model=TenantMeOut)
 async def tenant_me(
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
     svc: TenantAuth,
-) -> TenantUserOut:
-    """Return the current tenant user's profile from a valid Bearer access token."""
+) -> TenantMeOut:
+    """The current tenant user, their roles and their permissions."""
     user = await svc.me(credentials.credentials)
-    return TenantUserOut.model_validate(user)
+    roles, permissions = await svc.roles_and_permissions(user)
+    return TenantMeOut(
+        **TenantUserOut.model_validate(user).model_dump(),
+        roles=[RoleRef.model_validate(role) for role in roles],
+        permissions=sorted(permissions),
+    )
 
 
 @router.post("/password-reset/request", status_code=204)

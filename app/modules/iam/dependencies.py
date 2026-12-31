@@ -24,7 +24,7 @@ Test safety:
 from __future__ import annotations
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 import structlog
 from fastapi import Depends, Header, HTTPException, Request
@@ -36,6 +36,8 @@ from app.core.config import get_settings
 from app.core.db import get_platform_session, get_tenant_session
 from app.core.observability import bind_actor_context
 from app.modules.iam.keys.service import KeyService
+from app.modules.iam.permissions import ALL, PermissionDenied
+from app.modules.iam.roles import access
 from app.modules.iam.sessions.models import MemberSession, PlatformSession, TenantSession
 from app.modules.iam.sessions.service import SessionService
 from app.modules.iam.support_access import require_live_view_only_access
@@ -344,19 +346,46 @@ else:
 CurrentTenantUser = Annotated[TenantUser, Depends(get_current_tenant_user)]
 
 
-async def get_current_tenant_admin(user: CurrentTenantUser) -> TenantUser:
-    """The SACCO admin. Account managers (is_admin=False) get a 403.
+# What route handlers call a signed-in staff member, without importing the model.
+Staff = TenantUser
 
-    Admins own staff, products, the chart of accounts and SACCO settings;
-    members and daily transactions are open to both roles
-    (tests/security/test_sacco_roles.py lists every write route).
+
+class RequiresPermission:
+    """Dependency: a signed-in staff member holding any of ``permissions``."""
+
+    def __init__(self, *permissions: str) -> None:
+        unknown = set(permissions) - ALL
+        if unknown or not permissions:
+            raise ValueError(f"Not in the permission catalogue: {sorted(unknown)}")
+        self.permissions = permissions
+
+    async def __call__(
+        self,
+        user: CurrentTenantUser,
+        session: Annotated[AsyncSession, Depends(get_tenant_session)],
+    ) -> TenantUser:
+        if not (await access.permissions_of(session, user)).intersection(self.permissions):
+            raise PermissionDenied.missing(*self.permissions)
+        return user
+
+
+def needs(*permissions: str) -> Any:
+    """``user: Annotated[Staff, needs("savings.deposit")]``. Several mean any of them.
+
+    Every staff route uses this. tests/security/test_sacco_roles.py lists each
+    route with its permission and fails for one that isn't there.
     """
-    if not user.is_admin:
-        raise HTTPException(status_code=403, detail="Only the SACCO admin can do this")
-    return user
+    return Depends(RequiresPermission(*permissions))
 
 
-CurrentTenantAdmin = Annotated[TenantUser, Depends(get_current_tenant_admin)]
+async def get_current_permissions(
+    user: CurrentTenantUser,
+    session: Annotated[AsyncSession, Depends(get_tenant_session)],
+) -> frozenset[str]:
+    return await access.permissions_of(session, user)
+
+
+CurrentPermissions = Annotated[frozenset[str], Depends(get_current_permissions)]
 
 get_current_member = (
     get_current_member_jwt

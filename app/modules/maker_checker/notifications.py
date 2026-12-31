@@ -1,6 +1,6 @@
 """Maker-checker lifecycle notifications (spec: notifications increment 2).
 
-pending -> all eligible checkers except the maker; approved/rejected -> the
+pending -> everyone who may approve it, except the maker; approved/rejected -> the
 maker. A maker that is not a staff row (member-submitted operations) is
 skipped silently — member-facing notices come from the owning module.
 """
@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.notifications.service import NotificationService
+from app.modules.maker_checker.registry import operation_type_permissions
 
 
 async def _staff(session: AsyncSession) -> tuple[str, list[Any]]:
@@ -49,6 +50,11 @@ async def notify_pending(session: AsyncSession, request: Any) -> None:
     maker = next((u for u in staff if u.id == request.requested_by), None)
     label = maker.email if maker is not None else str(request.requested_by)
     svc = NotificationService(session)
+    if kind == "tenant_user":
+        from app.modules.iam.roles.access import staff_who_can  # noqa: PLC0415
+
+        needed = operation_type_permissions.get(request.operation_type)
+        staff = list(await staff_who_can(session, needed)) if needed else []
     for user in staff:
         if user.id == request.requested_by:
             continue

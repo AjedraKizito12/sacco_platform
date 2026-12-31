@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import get_platform_session
-from app.modules.iam.dependencies import CurrentTenantUser, get_current_tenant_user
+from app.modules.iam.dependencies import Staff, needs
 from app.modules.maker_checker.service import ApprovalService
 from app.platform_.auth import (
     CurrentAdmin,
@@ -562,7 +562,7 @@ async def _get_tenant_id_from_slug(
 )
 async def get_my_invoice_pdf(
     invoice_id: uuid.UUID,
-    _user: Annotated[CurrentTenantUser, Depends(get_current_tenant_user)],
+    _user: Annotated[Staff, needs("settings.billing")],
     session: Annotated[AsyncSession, Depends(get_platform_session)],
     tenant_id: Annotated[uuid.UUID, Depends(_get_tenant_id_from_slug)],
 ) -> Response:
@@ -595,7 +595,7 @@ async def get_my_invoice_pdf(
 
 @tenant_router.get("/subscription", response_model=SubscriptionOut)
 async def get_my_subscription(
-    _user: Annotated[CurrentTenantUser, Depends(get_current_tenant_user)],
+    _user: Annotated[Staff, needs("settings.billing")],
     session: Annotated[AsyncSession, Depends(get_platform_session)],
     tenant_id: Annotated[uuid.UUID, Depends(_get_tenant_id_from_slug)],
 ) -> SubscriptionOut:
@@ -607,7 +607,7 @@ async def get_my_subscription(
 
 @tenant_router.get("/invoices", response_model=list[InvoiceOut])
 async def list_my_invoices(
-    _user: Annotated[CurrentTenantUser, Depends(get_current_tenant_user)],
+    _user: Annotated[Staff, needs("settings.billing")],
     session: Annotated[AsyncSession, Depends(get_platform_session)],
     tenant_id: Annotated[uuid.UUID, Depends(_get_tenant_id_from_slug)],
 ) -> list[InvoiceOut]:
@@ -627,7 +627,7 @@ async def list_my_invoices(
 @tenant_router.get("/invoices/{invoice_id}", response_model=InvoiceDetailOut)
 async def get_my_invoice(
     invoice_id: uuid.UUID,
-    _user: Annotated[CurrentTenantUser, Depends(get_current_tenant_user)],
+    _user: Annotated[Staff, needs("settings.billing")],
     session: Annotated[AsyncSession, Depends(get_platform_session)],
     tenant_id: Annotated[uuid.UUID, Depends(_get_tenant_id_from_slug)],
 ) -> InvoiceDetailOut:

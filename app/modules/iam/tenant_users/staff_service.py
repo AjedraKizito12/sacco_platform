@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 
+from app.modules.iam.permissions import PermissionDenied
 from app.modules.iam.reset_links import queue_password_link
 from app.modules.iam.sessions.models import TenantSession
 from app.modules.iam.sessions.service import SessionService
@@ -113,16 +114,20 @@ class StaffService:
         full_name: str | None = None,
         is_active: bool | None = None,
         is_admin: bool | None = None,
+        actor_id: uuid.UUID | None = None,
     ) -> TenantUser:
         """Change a staff account. Deactivating it also signs the person out.
 
         Raises:
             StaffNotFound: unknown account, or one outside the caller's scope.
             LastAdminError: the change would leave no active admin.
+            PermissionDenied: ``actor_id`` is changing their own Admin role.
         """
         user = await self.get_user(user_id)
         if user.is_admin and user.is_active and (is_admin is False or is_active is False):
             await self._require_another_admin(user.id)
+        if is_admin is not None and user.is_admin != is_admin and user.id == actor_id:
+            raise PermissionDenied("You can't change your own roles. Ask another admin.")
         changed = False
         if full_name is not None and user.full_name != full_name:
             user.full_name = full_name

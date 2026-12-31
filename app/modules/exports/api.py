@@ -24,7 +24,7 @@ from app.core.db import get_tenant_session
 from app.modules.exports.models import MemberExport
 from app.modules.exports.schemas import ExportRequestIn, MemberExportOut
 from app.modules.exports.service import ExportStateError, MemberExportService
-from app.modules.iam.dependencies import CurrentMember, CurrentTenantUser
+from app.modules.iam.dependencies import CurrentMember, Staff, needs
 
 router = APIRouter(prefix="/exports", tags=["exports"])
 member_router = APIRouter(prefix="/member/exports", tags=["member-exports"])
@@ -84,7 +84,7 @@ async def operator_request(
     member_id: uuid.UUID,
     payload: ExportRequestIn,
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("reports.export_member")],
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
 ) -> JSONResponse:
     exp = await MemberExportService(session).request(
@@ -103,7 +103,7 @@ async def operator_request(
 @router.get("", response_model=list[MemberExportOut])
 async def operator_list(
     session: Session,
-    user: CurrentTenantUser,
+    user: Annotated[Staff, needs("reports.export_member")],
     member_id: uuid.UUID | None = Query(default=None),
     status: str | None = Query(default=None),
 ) -> list[MemberExportOut]:
@@ -118,7 +118,7 @@ async def operator_list(
 
 @router.get("/{export_id}", response_model=MemberExportOut)
 async def operator_get(
-    export_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    export_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("reports.export_member")]
 ) -> MemberExportOut:
     exp = await MemberExportService(session).get(export_id)
     if exp is None:
@@ -128,7 +128,7 @@ async def operator_get(
 
 @router.get("/{export_id}/download", response_model=None)
 async def operator_download(
-    export_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    export_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("reports.export_member")]
 ) -> Response:
     return await _download(
         session, export_id, actor_type="tenant_user", actor_id=user.id
@@ -137,7 +137,7 @@ async def operator_download(
 
 @router.delete("/{export_id}", status_code=204)
 async def operator_cancel(
-    export_id: uuid.UUID, session: Session, user: CurrentTenantUser
+    export_id: uuid.UUID, session: Session, user: Annotated[Staff, needs("reports.export_member")]
 ) -> Response:
     try:
         await MemberExportService(session).cancel(export_id)

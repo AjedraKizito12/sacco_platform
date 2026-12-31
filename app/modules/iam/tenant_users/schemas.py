@@ -6,11 +6,14 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.modules.iam.roles.schemas import RoleRef
+
 
 class StaffUserCreateIn(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=200)
     is_admin: bool = False
+    role_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
 
 
 class StaffUserPatchIn(BaseModel):
@@ -45,6 +48,8 @@ class StaffUserOut(BaseModel):
     last_login_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Filled by /staff only; the platform sees admins, not a SACCO's roles.
+    roles: list[RoleRef] = []
 
     model_config = {"from_attributes": True}
 

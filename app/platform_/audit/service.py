@@ -22,6 +22,7 @@ class AuditQueryService:
         self,
         *,
         table_name: str | None = None,
+        only_tables: frozenset[str] | None = None,
         record_id: uuid.UUID | None = None,
         actor_id: uuid.UUID | None = None,
         actor_type: str | None = None,
@@ -34,6 +35,8 @@ class AuditQueryService:
         conds = []
         if table_name:
             conds.append(self._m.table_name == table_name)
+        if only_tables is not None:
+            conds.append(self._m.table_name.in_(only_tables))
         if record_id is not None:
             conds.append(self._m.record_id == record_id)
         if actor_id is not None:

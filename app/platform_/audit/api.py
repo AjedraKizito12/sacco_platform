@@ -14,7 +14,8 @@ from app.core.db import (
     get_session_for_tenant_schema,
     get_tenant_session,
 )
-from app.modules.iam.dependencies import CurrentTenantUser
+from app.modules.iam.dependencies import CurrentPermissions, Staff, needs
+from app.modules.iam.permissions import own_audit_tables
 from app.platform_.audit.schemas import AuditEntryOut, AuditLogPage
 from app.platform_.audit.service import AuditQueryService
 from app.platform_.auth import CurrentAdmin
@@ -100,7 +101,8 @@ async def list_tenant_audit(
 @tenant_router.get("/audit-log", response_model=AuditLogPage)
 async def list_operator_audit(
     session: TenantSession,
-    _user: CurrentTenantUser,
+    _user: Annotated[Staff, needs("audit.view", "audit.own_area")],
+    held: CurrentPermissions,
     table_name: str | None = Query(None),
     record_id: uuid.UUID | None = Query(None),
     actor_id: uuid.UUID | None = Query(None),
@@ -113,6 +115,7 @@ async def list_operator_audit(
 ) -> AuditLogPage:
     rows, total = await AuditQueryService(session, TenantAuditLog).query(
         table_name=table_name,
+        only_tables=None if "audit.view" in held else own_audit_tables(held),
         record_id=record_id,
         actor_id=actor_id,
         actor_type=actor_type,

@@ -19,7 +19,7 @@ from app.core.search.client import get_search_client
 from app.core.search.registry import resolve_indices
 from app.core.search.schemas import SearchHitOut, SearchResultsOut
 from app.core.search.service import SearchHit, SearchService
-from app.modules.iam.dependencies import CurrentTenantUser
+from app.modules.iam.dependencies import CurrentPermissions, CurrentTenantUser
 from app.platform_.auth import CurrentSupport
 
 platform_search_router = APIRouter(prefix="/platform/search", tags=["search"])
@@ -73,13 +73,17 @@ async def platform_search(
 async def tenant_search(
     session: TenantSession,
     _user: CurrentTenantUser,
+    held: CurrentPermissions,
     q: str = Query(""),
     types: str | None = Query(None),
     limit: int = Query(20, ge=1, le=50),
 ) -> SearchResultsOut:
     started = time.perf_counter()
     schema = await _caller_schema(session)
-    indices = resolve_indices("tenant", types)
+    # Only the kinds of record this person may open.
+    indices = resolve_indices("tenant", types, held=held)
+    if not indices:
+        return _results([], started)
     es = get_search_client()
     try:
         hits = await SearchService(es).search(

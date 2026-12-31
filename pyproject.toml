@@ -53,6 +53,9 @@ dev = [
 packages = ["app"]
 
 [tool.pytest.ini_options]
+markers = [
+    "real_permissions: judge staff permissions for real (tests/conftest.py grants all by default)",
+]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 testpaths = ["tests"]
