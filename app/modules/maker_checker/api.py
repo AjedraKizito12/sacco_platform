@@ -70,10 +70,16 @@ def _visible_operations(held: frozenset[str]) -> set[str]:
     }
 
 
-def _can_decide(row: TenantApprovalRequest, user_id: uuid.UUID, held: frozenset[str]) -> bool:
+def _can_decide(
+    row: TenantApprovalRequest,
+    user_id: uuid.UUID,
+    held: frozenset[str],
+    decided: set[uuid.UUID],
+) -> bool:
     return (
         row.status == "pending"
         and row.requested_by != user_id
+        and row.id not in decided
         and operation_type_permissions.get(row.operation_type) in held
     )
 
@@ -128,11 +134,12 @@ async def list_approvals(
         q = q.where(TenantApprovalRequest.requested_by == requested_by)
     rows = (await session.execute(q)).scalars().all()
     svc = ApprovalService(session)
+    decided = await svc.decided_by(user.id)
     out: list[ApprovalRequestOut] = []
     for r in rows:
         dto = ApprovalRequestOut.model_validate(r)
         dto.current_approvals = await svc.approval_count(r.id)
-        dto.can_decide = _can_decide(r, user.id, held)
+        dto.can_decide = _can_decide(r, user.id, held, decided)
         out.append(dto)
     return out
 
@@ -156,7 +163,7 @@ async def get_approval(
     svc = ApprovalService(session)
     dto = ApprovalRequestDetailOut.model_validate(row)
     dto.current_approvals = await svc.approval_count(row.id)
-    dto.can_decide = _can_decide(row, user.id, held)
+    dto.can_decide = _can_decide(row, user.id, held, await svc.decided_by(user.id))
     dto.actions = [ApprovalActionOut.model_validate(a) for a in await svc.list_actions(row.id)]
     return dto
 

@@ -10,12 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app.core.db import get_tenant_session
 from app.main import app, lifespan
 from app.modules.maker_checker.api import router as maker_checker_router
-from app.modules.maker_checker.registry import approval_registry
+from app.modules.maker_checker.registry import approval_registry, operation_type_permissions
 
 # Register router (not yet done in main.py — will be wired in T18)
 app.include_router(maker_checker_router)
 
 approval_registry["api.test.op"] = AsyncMock(return_value={"done": True})
+operation_type_permissions["api.test.op"] = "loans.approve"
 
 TEST_TENANT_SCHEMA = "tenant_test"
 

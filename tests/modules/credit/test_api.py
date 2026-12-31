@@ -208,14 +208,22 @@ async def _approve_application(client, application_id: str, checker: str) -> Non
     assert resp.status_code == 200, resp.text
 
 
-async def _disburse_loan(client, application_id: str, checker: str) -> str:
+async def _disburse_loan(client, application_id: str, checker: str, **body: str) -> str:
+    """Request the payout as the usual actor; ``checker`` approves it. Returns the loan id."""
     resp = await client.post(
         f"/credit/loans/{application_id}/disburse",
-        json={"idempotency_key": f"disb-{uuid.uuid4()}"},
+        json={"idempotency_key": f"disb-{uuid.uuid4()}", **body},
+        headers=HEADERS,
+    )
+    assert resp.status_code == 202, resp.text
+    resp = await client.post(
+        f"/approvals/{resp.json()['approval_request_id']}/approve",
+        json={},
         headers={**HEADERS, "X-Tenant-Actor-ID": checker},
     )
-    assert resp.status_code == 201, resp.text
-    return resp.json()["id"]
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "executed", resp.text
+    return resp.json()["execution_result"]["loan_id"]
 
 
 # ── Product endpoints ─────────────────────────────────────────────────────────
@@ -348,25 +356,58 @@ async def test_withdraw_application_200(client):
 
 
 @pytest.mark.asyncio
-async def test_disburse_loan_201(client, checker_id):
-    """POST /credit/loans/{application_id}/disburse → 201, outstanding_principal set."""
+async def test_payout_waits_for_approval(client, checker_id):
+    """The request pays nothing and can't be repeated; the approval creates the loan."""
     ids = await _setup_gl_and_product(client)
     application_id = await _submit_application(client, ids)
     await _approve_application(client, application_id, checker_id)
 
+    url = f"/credit/loans/{application_id}/disburse"
+    body = {"idempotency_key": f"disb-{uuid.uuid4()}"}
+    first = await client.post(url, json=body, headers=HEADERS)
+    assert first.status_code == 202, first.text
+    app_resp = await client.get(f"/credit/applications/{application_id}", headers=HEADERS)
+    assert app_resp.json()["status"] == "approved"
+
+    # The same form sent again answers with the same request; a second one is refused.
+    again = await client.post(url, json=body, headers=HEADERS)
+    assert again.json() == first.json()
+    other = await client.post(
+        url, json={"idempotency_key": f"disb-{uuid.uuid4()}"}, headers=HEADERS
+    )
+    assert other.status_code == 400
+    assert "already waiting for approval" in other.json()["detail"]
+
+    approve = f"/approvals/{first.json()['approval_request_id']}/approve"
+    own = await client.post(approve, json={}, headers=HEADERS)
+    assert own.status_code == 400
+    assert "Self-approval" in own.json()["detail"]
+    done = await client.post(
+        approve, json={}, headers={**HEADERS, "X-Tenant-Actor-ID": checker_id}
+    )
+    assert done.json()["status"] == "executed", done.text
+    loan = await client.get(
+        f"/credit/loans/{done.json()['execution_result']['loan_id']}", headers=HEADERS
+    )
+    assert Decimal(loan.json()["outstanding_principal"]) == Decimal("5000.0000")
+    assert loan.json()["status"] == "disbursed"
+
+
+@pytest.mark.asyncio
+async def test_payout_request_needs_a_payable_application(client, checker_id):
+    ids = await _setup_gl_and_product(client)
+    application_id = await _submit_application(client, ids)
     resp = await client.post(
         f"/credit/loans/{application_id}/disburse",
         json={"idempotency_key": f"disb-{uuid.uuid4()}"},
         headers=HEADERS,
     )
-    assert resp.status_code == 201
-    data = resp.json()
-    assert Decimal(data["outstanding_principal"]) == Decimal("5000.0000")
-    assert data["status"] == "disbursed"
+    assert resp.status_code == 400
+    assert "must be 'approved'" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
-async def test_disburse_with_operator_account_201(client, checker_id):
+async def test_disburse_with_operator_account(client, checker_id):
     """An application submitted without a payout account (as members' are) is
     disbursed once the operator names one in the request body."""
     ids = await _setup_gl_and_product(client)
@@ -386,16 +427,17 @@ async def test_disburse_with_operator_account_201(client, checker_id):
     application_id = resp.json()["id"]
     await _approve_application(client, application_id, checker_id)
 
-    resp = await client.post(
+    without = await client.post(
         f"/credit/loans/{application_id}/disburse",
-        json={
-            "idempotency_key": f"disb-{uuid.uuid4()}",
-            "disbursement_account_id": ids["disbursement_acct_id"],
-        },
+        json={"idempotency_key": f"disb-{uuid.uuid4()}"},
         headers=HEADERS,
     )
-    assert resp.status_code == 201, resp.text
-    assert resp.json()["status"] == "disbursed"
+    assert without.status_code == 400
+    assert "disbursement_account_id is required" in without.json()["detail"]
+
+    await _disburse_loan(
+        client, application_id, checker_id, disbursement_account_id=ids["disbursement_acct_id"]
+    )
     app_resp = await client.get(f"/credit/applications/{application_id}", headers=HEADERS)
     assert app_resp.json()["disbursement_account_id"] == ids["disbursement_acct_id"]
 

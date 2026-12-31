@@ -22,7 +22,7 @@ from app.platform_.models import PlatformUser
 SCHEMA = "tenant_test"
 
 
-@approval_executor("test.notify_noop")
+@approval_executor("test.notify_noop", required_permission="loans.approve")
 async def _noop(session: AsyncSession, payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True}
 

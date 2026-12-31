@@ -236,6 +236,7 @@ async def test_sacco_admin_can_end_access_early(
         await _cleanup_all(factory)
 
 
+@pytest.mark.real_permissions
 async def test_only_the_sacco_admin_decides(
     test_engine: AsyncEngine, client: AsyncClient,
 ) -> None:

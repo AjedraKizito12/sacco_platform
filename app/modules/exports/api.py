@@ -23,7 +23,7 @@ from app.core.audit.service import TenantAuditService
 from app.core.db import get_tenant_session
 from app.modules.exports.models import MemberExport
 from app.modules.exports.schemas import ExportRequestIn, MemberExportOut
-from app.modules.exports.service import ExportStateError, MemberExportService
+from app.modules.exports.service import ExportNotFound, ExportStateError, MemberExportService
 from app.modules.iam.dependencies import CurrentMember, Staff, needs
 
 router = APIRouter(prefix="/exports", tags=["exports"])
@@ -141,6 +141,8 @@ async def operator_cancel(
 ) -> Response:
     try:
         await MemberExportService(session).cancel(export_id)
+    except ExportNotFound as exc:
+        raise HTTPException(status_code=404, detail="not found") from exc
     except ExportStateError as exc:
         raise HTTPException(status_code=409, detail="export is not cancellable") from exc
     return Response(status_code=204)

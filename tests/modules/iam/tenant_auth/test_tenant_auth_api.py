@@ -232,6 +232,7 @@ async def test_tenant_me_returns_200_with_user() -> None:
     import uuid
     from datetime import UTC, datetime
 
+    from app.modules.iam.roles.models import StaffRole
     from app.modules.iam.tenant_auth.api import get_tenant_auth_service
     from app.modules.iam.tenant_users.models import TenantUser
 
@@ -246,6 +247,9 @@ async def test_tenant_me_returns_200_with_user() -> None:
     )
     mock_svc = AsyncMock()
     mock_svc.me = AsyncMock(return_value=fake_user)
+    mock_svc.roles_and_permissions = AsyncMock(
+        return_value=([StaffRole(id=uuid.uuid4(), name="Cashier")], frozenset({"savings.view"}))
+    )
 
     app.dependency_overrides[get_tenant_auth_service] = lambda: mock_svc
     try:

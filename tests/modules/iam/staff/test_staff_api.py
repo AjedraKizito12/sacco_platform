@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -122,6 +123,7 @@ async def test_duplicate_email_is_a_conflict(test_engine: AsyncEngine) -> None:
         assert r.status_code == 409, r.text
 
 
+@pytest.mark.real_permissions
 async def test_account_manager_cannot_use_any_staff_route(test_engine: AsyncEngine) -> None:
     async with _ctx(test_engine) as x:
         for method, path, body in (

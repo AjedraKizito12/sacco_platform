@@ -14,7 +14,7 @@ from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.modules.maker_checker.models.tenant import TenantApprovalAction, TenantApprovalRequest
-from app.modules.maker_checker.registry import approval_registry
+from app.modules.maker_checker.registry import approval_registry, operation_type_permissions
 from app.modules.maker_checker.service import ApprovalService
 
 TEST_TENANT_SCHEMA = "tenant_test"
@@ -29,6 +29,7 @@ async def _test_executor(session, payload):
 
 
 approval_registry["test.op"] = _test_executor
+operation_type_permissions["test.op"] = "loans.approve"
 
 
 def _factory(engine: AsyncEngine):
@@ -269,6 +270,7 @@ async def test_executor_failure_marks_execution_failed(test_engine):
         raise RuntimeError("boom")
 
     approval_registry["test.failing"] = _failing_executor
+    operation_type_permissions["test.failing"] = "loans.approve"
     try:
         req = await _submit(test_engine, operation_type="test.failing", required_approvals=1)
 

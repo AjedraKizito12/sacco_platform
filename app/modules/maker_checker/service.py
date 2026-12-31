@@ -128,6 +128,7 @@ class ApprovalService:
             metrics.maker_checker_self_reject.add(1)
             raise ValueError("Self-approval is forbidden")
         await self._require_may_decide(request, actor_user_id)
+        await self._require_not_decided_yet(request, actor_user_id)
 
         action = self._act_cls(
             approval_request_id=request.id,
@@ -171,6 +172,7 @@ class ApprovalService:
         if actor_user_id == request.requested_by:
             raise ValueError("Self-rejection is forbidden")
         await self._require_may_decide(request, actor_user_id)
+        await self._require_not_decided_yet(request, actor_user_id)
 
         action = self._act_cls(
             approval_request_id=request.id,
@@ -251,6 +253,25 @@ class ApprovalService:
             raise PermissionDenied(f"Nobody can approve '{request.operation_type}' requests.")
         if needed not in await permissions_of_id(self._session, actor_user_id):
             raise PermissionDenied.missing(needed)
+
+    async def decided_by(self, actor_user_id: uuid.UUID) -> set[uuid.UUID]:
+        """Pending requests this person has already approved."""
+        return set(
+            await self._session.scalars(
+                select(self._act_cls.approval_request_id)
+                .join(self._req_cls, self._req_cls.id == self._act_cls.approval_request_id)
+                .where(
+                    self._act_cls.actor_user_id == actor_user_id,
+                    self._req_cls.status == "pending",
+                )
+            )
+        )
+
+    async def _require_not_decided_yet(
+        self, request: ApprovalRequestMixin, actor_user_id: uuid.UUID
+    ) -> None:
+        if request.id in await self.decided_by(actor_user_id):
+            raise ValueError("You have already approved this request. Someone else must decide.")
 
     async def find_pending(
         self, operation_type: str, payload_match: dict[str, Any]
