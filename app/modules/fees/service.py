@@ -23,6 +23,9 @@ _log = structlog.get_logger(__name__)
 
 _SYSTEM_ACTOR = uuid.UUID("00000000-0000-0000-0000-000000000000")
 
+# The approval operation of FeeWaiverService (app/modules/fees/waivers.py).
+WAIVE_OPERATION = "fees.waive"
+
 
 async def resolve_fee_type_code(session: AsyncSession, *, code: str | None, name: str) -> str:
     """The given code if it is free; without one, a code made from the name.
@@ -340,7 +343,7 @@ class FeeCollectionService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def _lock_assessment(self, assessment_id: uuid.UUID) -> FeeAssessment | None:
+    async def lock_assessment(self, assessment_id: uuid.UUID) -> FeeAssessment | None:
         row: FeeAssessment | None = await self._session.scalar(
             select(FeeAssessment)
             .where(FeeAssessment.id == assessment_id)
@@ -357,6 +360,20 @@ class FeeCollectionService:
             )
         )
         return total or Decimal("0")
+
+    async def owed(self, assessment: FeeAssessment) -> Decimal:
+        """Still to pay. Nothing once the fee is waived or cancelled."""
+        if assessment.status not in ("assessed", "partially_paid"):
+            return Decimal("0")
+        return assessment.amount - await self._collected(assessment.id)
+
+    async def _waiver_waiting(self, assessment_id: uuid.UUID) -> bool:
+        from app.modules.maker_checker.service import ApprovalService
+
+        waiting = await ApprovalService(self._session).find_pending(
+            WAIVE_OPERATION, {"assessment_id": str(assessment_id)}
+        )
+        return waiting is not None
 
     async def auto_collect(
         self,
@@ -384,7 +401,7 @@ class FeeCollectionService:
             return None
 
         # Locked: somebody may be collecting or reversing the same fee right now.
-        await self._lock_assessment(assessment.id)
+        await self.lock_assessment(assessment.id)
         if assessment.status not in ("assessed", "partially_paid"):
             return None
         # Staff took a payment back, so staff decide how the fee is paid now. The daily
@@ -394,6 +411,9 @@ class FeeCollectionService:
             .where(FeeCollection.fee_assessment_id == assessment.id, FeeCollection.amount < 0)
             .limit(1)
         ):
+            return None
+        # Somebody asked to waive it: don't take the money while that is being decided.
+        if await self._waiver_waiting(assessment.id):
             return None
 
         # A retry collects only what earlier collections left owing.
@@ -477,7 +497,7 @@ class FeeCollectionService:
             return existing
 
         # Locked, so two people collecting at once cannot both take the balance.
-        assessment = await self._lock_assessment(assessment_id)
+        assessment = await self.lock_assessment(assessment_id)
         if assessment is None:
             raise ValueError(f"FeeAssessment '{assessment_id}' not found")
 
@@ -561,7 +581,7 @@ class FeeCollectionService:
         collection = await self._session.get(FeeCollection, transaction_id)
         if collection is None:
             raise NothingToReverse
-        assessment = await self._lock_assessment(collection.fee_assessment_id)
+        assessment = await self.lock_assessment(collection.fee_assessment_id)
         assert assessment is not None  # noqa: S101 — foreign key
         await LedgerService(self._session).require_not_reversed(collection.journal_entry_id)
         if assessment.status not in ("partially_paid", "paid"):

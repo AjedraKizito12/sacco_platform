@@ -858,6 +858,15 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
   The preview and the job share `members_due`; keep it that way. Periods follow the yearly
   date, not the start date: a member is due when nothing covers them past the period's start,
   so at most one charge per period, on the scheduled day.
+- **Waivers.** A fee or a loan penalty is forgiven only by the `fees.waive` operation:
+  `FeeWaiverService.request` (`POST /fees/assessments/{id}/waive`, `fees.waive_request`) and
+  its executor (`fees.waive_approve`). It waives exactly what is owed at approval, and is
+  refused when that is more than the request said; what was paid stays paid. The ledger entry
+  uses the accounts of the original charge (debit income, credit receivable), and a penalty's
+  lines carry the loan. `waived_amount` is what was forgiven, never `amount`: reports and
+  statements must use it. `lock_assessment` comes first, as for payments and reversals. A
+  waiver is final, and payments of a waived fee can't be reversed. `auto_collect` leaves a fee
+  alone while its waiver waits. Members see the amount and the date, never the reason.
 - Partial collection is a first-class outcome, not an error. Callers must handle shortfall_amount > 0 explicitly.
 - System-initiated debit/credit: maker-checker is on the originating operation (e.g., assessment), not the financial movement.
 
@@ -894,8 +903,9 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
 - `SavingsService.record_external_credit` and `record_external_debit` are the only permitted
   paths for the credit module to create savings transaction rows. Never call savings
   `system_debit`/`system_credit` from the credit module.
-- `CreditQueryService.find_loans_eligible_for_fee` is the only cross-module interface
-  the fees engine may call into the credit module. No other direct calls between modules.
+- The fees module may call only three things in the credit module:
+  `CreditQueryService.find_loans_eligible_for_fee`, `CreditQueryService.borrower_of` and
+  `LoanSnapshotService.waive_penalty`. No other direct calls between modules.
 - Disbursement payout account: `member_savings` credits the savings product's
   liability GL and writes an `EXTERNAL_CREDIT` savings row in the same
   transaction; `disbursement_account_id` is the borrower's savings account

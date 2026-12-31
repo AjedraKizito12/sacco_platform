@@ -42,5 +42,21 @@ describe("MemberFeesTable", () => {
       </TenantCurrencyProvider>,
     );
     expect(screen.getByText("Assessed")).toBeInTheDocument();
+    expect(screen.queryByText(/waived/i)).toBeNull();
+  });
+
+  it("says how much of a part-paid fee was waived, and when", () => {
+    render(
+      <TenantCurrencyProvider currency="UGX" timeZone="Africa/Kampala">
+        <MemberFeesTable
+          rows={[{
+            id: "f1", amount: "10000.0000", status: "waived",
+            waived_amount: "6000.0000", waived_at: "2026-06-25T09:00:00Z",
+          }]}
+        />
+      </TenantCurrencyProvider>,
+    );
+    const status = screen.getByText(/waived on/).closest("td");
+    expect(status).toHaveTextContent(/6,000.*waived on 25 Jun 2026/);
   });
 });

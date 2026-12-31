@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.credit.models import Loan
-from app.modules.fees.models import FeeAssessment
+from app.modules.fees.models import FeeAssessment, FeeCollection
 from app.modules.ledger.models import JournalEntry, JournalLine
 
 _log = structlog.get_logger(__name__)
@@ -121,6 +121,38 @@ class LoanStatementService:
                     description=f"Fee assessed: {fa.amount}",
                     debit=fa.amount,
                     credit=Decimal("0"),
+                ),
+            ))
+
+            if fa.waived_amount is not None and fa.waived_at is not None:
+                raw_lines.append((
+                    fa.waived_at,
+                    StatementLine(
+                        date=fa.waived_at.date(),
+                        line_type="penalty_waived",
+                        description=f"Fee waived: {fa.waived_amount}",
+                        debit=Decimal("0"),
+                        credit=fa.waived_amount,
+                    ),
+                ))
+
+        # Payments of those fees (negative when a payment was reversed). Without them a
+        # paid or waived fee would stay in the balance for good.
+        payments = await self._session.scalars(
+            select(FeeCollection).where(
+                FeeCollection.fee_assessment_id.in_([fa.id for fa in fee_rows])
+            )
+        )
+        for paid in payments:
+            back = paid.amount < 0
+            raw_lines.append((
+                paid.collected_at,
+                StatementLine(
+                    date=paid.collected_at.date(),
+                    line_type="penalty_payment_reversal" if back else "penalty_payment",
+                    description=f"Fee payment{' reversed' if back else ''}: {abs(paid.amount)}",
+                    debit=-paid.amount if back else Decimal("0"),
+                    credit=Decimal("0") if back else paid.amount,
                 ),
             ))
 

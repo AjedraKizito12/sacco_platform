@@ -30,7 +30,8 @@ class FeeCollectionService:
         assessed_total  = SUM(assessment.amount) for assessments in period
         collected_total = SUM(collection.amount) for collections in period (via FK)
         outstanding_total = assessed_total - collected_total - waived_total
-        waived_total    = SUM(assessment.amount) WHERE status = 'waived'
+        waived_total    = SUM(assessment.waived_amount): what was still owed when it was
+                          waived. The part paid before that is in collected_total.
         as_of_date = period_end.
         """
         run = ReportRun(
@@ -73,7 +74,7 @@ class FeeCollectionService:
                 .subquery()
             )
 
-            # Single query: assessed_total + waived_total via FILTER, collected_total via LEFT JOIN.
+            # Single query: assessed_total + waived_total, collected_total via LEFT JOIN.
             result_rows = (
                 await self._session.execute(
                     select(
@@ -84,10 +85,7 @@ class FeeCollectionService:
                             func.sum(FeeAssessment.amount), Decimal("0"),
                         ).label("assessed_total"),
                         func.coalesce(
-                            func.sum(FeeAssessment.amount).filter(
-                                FeeAssessment.status == "waived",
-                            ),
-                            Decimal("0"),
+                            func.sum(FeeAssessment.waived_amount), Decimal("0"),
                         ).label("waived_total"),
                         func.coalesce(
                             collections_subq.c.collected_total, Decimal("0"),

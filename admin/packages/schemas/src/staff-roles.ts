@@ -40,6 +40,8 @@ export const STAFF_PERMISSIONS = [
   "fees.view",
   "fees.charge",
   "fees.collect",
+  "fees.waive_request",
+  "fees.waive_approve",
   "fees.manage_types",
   "reversals.request",
   "reversals.approve",

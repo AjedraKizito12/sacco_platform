@@ -88,6 +88,12 @@ class FeeAssessment(AuditableMixin, Base):
     paid_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     waived_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     waiver_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What was still owed when the waiver was approved, and the entry that cleared it.
+    waived_amount: Mapped[Decimal | None] = mapped_column(Numeric(19, 4), nullable=True)
+    waived_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    waiver_journal_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("journal_entries.id", name="fk_fa_waiver_journal"), nullable=True
+    )
     journal_entry_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("journal_entries.id", name="fk_fa_journal"), nullable=False
     )
@@ -107,6 +113,12 @@ class FeeAssessment(AuditableMixin, Base):
             name="ck_fee_assessments_status",
         ),
         CheckConstraint("amount > 0", name="ck_fee_assessments_amount"),
+        CheckConstraint(
+            "num_nonnulls(waived_amount, waived_at, waiver_journal_entry_id) IN (0, 3)"
+            " AND (waived_amount IS NULL OR (status = 'waived' AND waived_amount > 0"
+            " AND waived_amount <= amount AND waived_by IS NOT NULL AND waiver_reason IS NOT NULL))",
+            name="ck_fa_waiver",
+        ),
         Index("ix_fa_status", "status"),
         Index("ix_fa_target", "target_type", "target_id"),
         Index("ix_fa_fee_type_status", "fee_type_id", "status"),

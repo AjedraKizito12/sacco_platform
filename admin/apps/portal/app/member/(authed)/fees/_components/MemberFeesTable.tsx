@@ -14,6 +14,8 @@ export interface MemberFeeRow {
   id: string;
   amount: string;
   status: string;
+  waived_amount?: string | null;
+  waived_at?: string | null;
   assessed_at?: string;
   period_start?: string;
 }
@@ -30,7 +32,20 @@ const columns: DataTableProps<MemberFeeRow>["columns"] = [
     accessorKey: "status",
     header: "Status",
     cell: ({ row }) => (
-      <StatusBadge entity="fee_assessment" status={row.original.status} />
+      <div className="flex flex-col items-start gap-1 py-2">
+        <StatusBadge entity="fee_assessment" status={row.original.status} />
+        {row.original.waived_amount ? (
+          <span className="text-[13px] text-[var(--text-secondary)]">
+            <Money amount={row.original.waived_amount} /> waived
+            {row.original.waived_at ? (
+              <>
+                {" on "}
+                <FormattedDate value={row.original.waived_at} />
+              </>
+            ) : null}
+          </span>
+        ) : null}
+      </div>
     ),
   },
   {

@@ -51,6 +51,7 @@ export const TENANT_OPERATION_LABELS: Record<string, string> = {
   "credit.write_off": "Write off loan",
   "credit.restructure_schedule": "Restructure loan schedule",
   "credit.apply_payroll_batch": "Apply payroll batch",
+  "fees.waive": "Waive a fee",
   "ledger.post_journal_entry": "Post manual GL entry",
   "transactions.reverse": "Reverse a payment",
 };

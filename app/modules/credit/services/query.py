@@ -2,6 +2,7 @@
 """Read-only queries used by external callers (fees engine, reporting)."""
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -66,6 +67,15 @@ class CreditQueryService:
             loans_by_status=loans_by_status,
             members_in_arrears=int(members_in_arrears or 0),
         )
+
+    async def borrower_of(self, loan_id: uuid.UUID) -> tuple[uuid.UUID, str] | None:
+        """(member, loan reference). For the fees module, to say whose penalty it is."""
+        row = (
+            await self._session.execute(
+                select(Loan.member_id, Loan.loan_reference).where(Loan.id == loan_id)
+            )
+        ).one_or_none()
+        return (row.member_id, row.loan_reference) if row is not None else None
 
     async def count_applications_awaiting_decision(self) -> int:
         """Count loan applications in an operator's review queue.

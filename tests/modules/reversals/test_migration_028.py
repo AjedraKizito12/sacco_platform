@@ -67,7 +67,9 @@ async def test_starting_roles_match_the_code(test_engine: AsyncEngine, schema: s
     command.upgrade(_config(schema), "028")
     rows = await _rows(test_engine, schema, ROLES)
     for role in STARTING_ROLES:
-        assert {p for name, _, p in rows if name == role.name} == role.permissions
+        # Later migrations add their own; test_migration_029 compares the whole list.
+        found = {p for name, _, p in rows if name == role.name}
+        assert found == {p for p in role.permissions if not p.startswith("fees.waive_")}
 
 
 async def test_only_roles_that_can_see_the_pages_are_given_it(

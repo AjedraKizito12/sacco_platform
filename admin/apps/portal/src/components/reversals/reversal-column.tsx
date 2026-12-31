@@ -50,7 +50,7 @@ function ReversalCell({
   const other = rows.find((r) => r.id === note.other_id);
   const otherDate = other ? recordedAt(other) : undefined;
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className="flex flex-col items-start gap-1 py-2">
       <StatusBadge entity="reversal" status={note.status} />
       {note.status !== "pending" && otherDate ? (
         <span className="text-[13px] text-[var(--text-secondary)]">

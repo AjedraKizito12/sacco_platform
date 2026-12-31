@@ -117,7 +117,8 @@
         <td>{{ f.assessment.assessed_at.strftime('%Y-%m-%d') }}</td>
         <td>{{ f.fee_name }}</td>
         <td class="num">{{ "{:,.4f}".format(f.assessment.amount) }}</td>
-        <td>{{ f.assessment.status }}</td>
+        <td>{{ f.assessment.status | replace("_", " ") | capitalize }}{% if f.assessment.waived_amount %}:
+          {{ "{:,.4f}".format(f.assessment.waived_amount) }} on {{ f.assessment.waived_at.strftime('%Y-%m-%d') }}{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>

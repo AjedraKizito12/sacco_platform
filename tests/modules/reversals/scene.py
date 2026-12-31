@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 import app.modules.credit.executors  # noqa: F401
+import app.modules.fees.executors  # noqa: F401
 import app.modules.reversals.executors  # noqa: F401
 import app.modules.shares.executors  # noqa: F401
 from app.modules.credit.models import (
@@ -305,7 +306,8 @@ class Books(Scene):
                 "savings_liability_id": sum(savings, ZERO),
                 "share_capital_id": sum(shares, ZERO),
                 "fee_receivable_id": await total(select(func.sum(FeeAssessment.amount)))
-                - await total(select(func.sum(FeeCollection.amount))),
+                - await total(select(func.sum(FeeCollection.amount)))
+                - await total(select(func.sum(FeeAssessment.waived_amount))),
                 "principal_recv_id": await total(select(func.sum(Loan.outstanding_principal))),
                 "interest_recv_id": await total(select(func.sum(Loan.accrued_interest))),
             }

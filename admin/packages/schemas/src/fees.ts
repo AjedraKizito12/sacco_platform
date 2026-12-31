@@ -1,7 +1,7 @@
 // admin/packages/schemas/src/fees.ts
 import { z } from "zod";
 import { currencyCode, idempotencyKey, isoDate, moneyString, uuid } from "./common";
-import type { ReversalFields } from "./reversals";
+import { reversalSchema, type ReversalFields, type ReversalInput } from "./reversals";
 
 export const feeApplicableToSchema = z.enum([
   "member",
@@ -63,6 +63,9 @@ export const feeCollectionSchema = z.object({
   contra_account_id: uuid,
   idempotency_key: idempotencyKey,
 });
+
+export const feeWaiverSchema = reversalSchema;
+export type FeeWaiverInput = ReversalInput;
 
 /** The day a SACCO admin confirms scheduled charging from. */
 export const feeChargingConfirmSchema = z.object({ starts_on: isoDate });
@@ -138,9 +141,17 @@ export interface FeeAssessmentOut {
   paid_at: string | null;
   waived_by: string | null;
   waiver_reason: string | null;
+  /** What was forgiven; less than `amount` when part had been paid. */
+  waived_amount: string | null;
+  waived_at: string | null;
+  waiver_journal_entry_id: string | null;
   journal_entry_id: string;
 }
 
 export interface FeeAssessmentDetailOut extends FeeAssessmentOut {
   collections: FeeCollectionOut[];
+  owed: string;
+  /** A waiver waiting for approval. */
+  waiver_request_id: string | null;
+  can_waive: boolean;
 }

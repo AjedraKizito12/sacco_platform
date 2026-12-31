@@ -35,6 +35,11 @@ export function fees(api: FetchClient) {
       api.GET("/fees/assessments/{assessment_id}" as never, {
         params: { path: { assessment_id: id } },
       } as never),
+    requestWaiver: (id: string, body: Record<string, unknown>) =>
+      api.POST("/fees/assessments/{assessment_id}/waive" as never, {
+        params: { path: { assessment_id: id } },
+        body,
+      } as never),
     recordCollection: (body: Record<string, unknown>) =>
       api.POST("/fees/collections" as never, { body } as never),
   } as const;

@@ -3,9 +3,9 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
 
 from app.modules.reversals.schemas import ReversalFields
 
@@ -111,6 +111,10 @@ class FeeAssessmentOut(BaseModel):
     paid_at: datetime | None
     waived_by: uuid.UUID | None
     waiver_reason: str | None
+    # What was forgiven; less than ``amount`` when part had been paid.
+    waived_amount: Decimal | None
+    waived_at: datetime | None
+    waiver_journal_entry_id: uuid.UUID | None
     journal_entry_id: uuid.UUID
 
 
@@ -145,3 +149,17 @@ class FeeCollectionCreateIn(BaseModel):
 
 class FeeAssessmentDetailOut(FeeAssessmentOut):
     collections: list[FeeCollectionOut] = []
+    owed: Decimal = Decimal("0")
+    # A waiver waiting for approval. While there is one, no other can be asked for.
+    waiver_request_id: uuid.UUID | None = None
+    can_waive: bool = False
+
+
+class FeeWaiverIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=500)]
+    idempotency_key: str = Field(..., min_length=1, max_length=200)
+
+
+class FeeWaiverRequestOut(BaseModel):
+    approval_request_id: uuid.UUID
+    status: str

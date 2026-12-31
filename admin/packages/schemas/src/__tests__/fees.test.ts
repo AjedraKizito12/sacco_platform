@@ -78,8 +78,14 @@ describe("fees schemas (corrected to backend)", () => {
       paid_at: null,
       waived_by: null,
       waiver_reason: null,
+      waived_amount: null,
+      waived_at: null,
+      waiver_journal_entry_id: null,
       journal_entry_id: "j1",
       collections: [],
+      owed: "20000.0000",
+      waiver_request_id: null,
+      can_waive: true,
     };
     expect(t.code).toBe("annual");
     expect(a.collections.length).toBe(0);

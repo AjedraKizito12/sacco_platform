@@ -76,6 +76,7 @@ def _context() -> dict[str, object]:
                 assessed_at=datetime(2026, 1, 3, tzinfo=UTC),
                 amount=Decimal("25.0000"),
                 status="assessed",
+                waived_amount=None,
             ),
             "fee_name": "Annual membership",
         }

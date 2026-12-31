@@ -8,6 +8,7 @@ describe("AUDIT_OPERATION_OPTIONS", () => {
       "update",
       "delete",
       "reverse",
+      "waive",
     ]);
     expect(AUDIT_OPERATION_OPTIONS.every((o) => o.label.length > 0)).toBe(true);
   });

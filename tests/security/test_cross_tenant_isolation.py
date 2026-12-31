@@ -668,18 +668,22 @@ async def test_roles_of_another_sacco_are_out_of_reach(test_engine: AsyncEngine)
             await conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
 
 
-# ── Reversals: one SACCO's payments can't be reversed from another ───────────
+# ── Reversals: and waivers: never from another SACCO ───────────
 
 
-async def test_payments_of_another_sacco_cannot_be_reversed(
-    test_engine: AsyncEngine, books: Books  # noqa: F811
+@pytest.mark.parametrize("what", ["reversal", "waiver"])
+async def test_payments_and_fees_of_another_sacco_cannot_be_reversed_or_waived(
+    test_engine: AsyncEngine, books: Books, what: str  # noqa: F811
 ) -> None:
     schema = f"tenant_r{uuid.uuid4().hex[:8]}"
-    payment = await books.paid_in(await books.member("Ann"), "500")
-    body = {
-        "kind": "savings_transaction", "transaction_id": str(payment), "reason": "Entered twice",
-        "idempotency_key": "isolation-1",
-    }
+    ann = await books.member("Ann")
+    body = {"reason": "Entered twice", "idempotency_key": "isolation-1"}
+    if what == "reversal":
+        payment = await books.paid_in(ann, "500")
+        url = "/reversals"
+        body |= {"kind": "savings_transaction", "transaction_id": str(payment)}
+    else:
+        url = f"/fees/assessments/{await books.fee(ann, '500')}/waive"
     seeded = Seeded()
     async with test_engine.begin() as conn:
         await conn.execute(text(f"CREATE SCHEMA {schema}"))
@@ -689,17 +693,19 @@ async def test_payments_of_another_sacco_cannot_be_reversed(
         here = await _seed_tenant_user(test_engine, TEST_TENANT_SCHEMA, seeded=seeded)
         async with _client() as c:
             async with tenant_db_override(test_engine, schema):
-                r = await c.post("/reversals", json=body, headers=operator_headers(there))
+                r = await c.post(url, json=body, headers=operator_headers(there))
                 assert r.status_code == 404, r.text
             async with tenant_db_override(test_engine, TEST_TENANT_SCHEMA):
-                r = await c.post("/reversals", json=body, headers=operator_headers(here))
+                r = await c.post(url, json=body, headers=operator_headers(here))
                 assert r.status_code == 202, f"positive control: {r.text}"
             approve = f"/approvals/{r.json()['approval_request_id']}/approve"
             async with tenant_db_override(test_engine, schema):
                 r = await c.post(approve, json={}, headers=operator_headers(there))
                 assert r.status_code in (400, 404), r.text
         assert await books.all(
-            select(JournalEntry.id).where(JournalEntry.reversal_of_id.is_not(None))) == []
+            select(JournalEntry.id).where(
+                JournalEntry.reversal_of_id.is_not(None)
+                | JournalEntry.reference.startswith("FEE-WAIVE-"))) == []
     finally:
         await seeded.cleanup(test_engine)
         async with test_engine.begin() as conn:

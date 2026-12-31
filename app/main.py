@@ -45,6 +45,7 @@ from app.modules.credit.api import router as credit_router
 from app.modules.dashboard.api import router as dashboard_router
 from app.modules.exports.api import member_router as exports_member_router
 from app.modules.exports.api import router as exports_router
+from app.modules.fees import executors as _fees_executors  # noqa: F401
 from app.modules.fees.api import member_router as fees_member_router
 from app.modules.fees.api import router as fees_router
 from app.modules.iam.keys.api import jwks_router, key_mgmt_router

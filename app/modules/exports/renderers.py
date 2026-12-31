@@ -122,10 +122,11 @@ def _loans_table(items: list[dict[str, Any]]) -> tuple[list[str], list[list[Any]
 
 
 def _fees_table(items: list[dict[str, Any]]) -> tuple[list[str], list[list[Any]]]:
-    headers = ["Assessed", "Fee", "Amount", "Status"]
+    headers = ["Assessed", "Fee", "Amount", "Status", "Waived"]
     rows: list[list[Any]] = [
         [_date(f["assessment"].assessed_at), f["fee_name"],
-         _money(f["assessment"].amount), f["assessment"].status]
+         _money(f["assessment"].amount), f["assessment"].status,
+         _money(f["assessment"].waived_amount or Decimal("0"))]
         for f in items
     ]
     return headers, rows

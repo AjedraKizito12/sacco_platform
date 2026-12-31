@@ -20,6 +20,8 @@ from app.modules.fees.schemas import (
     FeeTypeCreateIn,
     FeeTypeOut,
     FeeTypePatchIn,
+    FeeWaiverIn,
+    FeeWaiverRequestOut,
 )
 from app.modules.fees.service import (
     FeeAssessmentService,
@@ -28,6 +30,7 @@ from app.modules.fees.service import (
     ScheduledFeeService,
     resolve_fee_type_code,
 )
+from app.modules.fees.waivers import CannotWaive, FeeWaiverService, NothingToWaive
 from app.modules.iam.dependencies import CurrentMember, Staff, needs
 from app.modules.ledger.service import LedgerService
 from app.modules.reversals.service import ReversalService
@@ -43,7 +46,9 @@ async def member_fees(session: Session, member: CurrentMember) -> list[FeeAssess
     """List the current member's own fee assessments (target_type='member')."""
     svc = FeeAssessmentService(session)
     assessments = await svc.list_assessments(target_type="member", target_id=member.id)
-    return [FeeAssessmentOut.model_validate(a) for a in assessments]
+    # Members see that a fee was waived and how much, not who asked or why.
+    hidden = {"waived_by": None, "waiver_reason": None, "waiver_journal_entry_id": None}
+    return [FeeAssessmentOut.model_validate(a).model_copy(update=hidden) for a in assessments]
 
 
 # ── Fee Types ─────────────────────────────────────────────────────────────────
@@ -209,6 +214,9 @@ async def get_assessment(
     for c in out:
         c.reversal = notes.get(c.id)
         c.can_reverse = c.reversal is None and assessment.status in ("partially_paid", "paid")
+    data["owed"] = await FeeCollectionService(session).owed(assessment)
+    data["waiver_request_id"] = waiting = await FeeWaiverService(session).waiting_request(assessment_id)
+    data["can_waive"] = data["owed"] > 0 and waiting is None
     return FeeAssessmentDetailOut.model_validate(data)
 
 
@@ -234,6 +242,30 @@ async def create_assessment(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return FeeAssessmentOut.model_validate(assessment)
+
+
+@router.post(
+    "/assessments/{assessment_id}/waive", response_model=FeeWaiverRequestOut, status_code=202
+)
+async def request_waiver(
+    assessment_id: uuid.UUID,
+    body: FeeWaiverIn,
+    session: Session,
+    user: Annotated[Staff, needs("fees.waive_request")],
+) -> FeeWaiverRequestOut:
+    """Ask for what is still owed to be waived. Somebody else approves it under /approvals."""
+    try:
+        request = await FeeWaiverService(session).request(
+            assessment_id=assessment_id,
+            reason=body.reason,
+            requested_by=user.id,
+            idempotency_key=body.idempotency_key,
+        )
+    except NothingToWaive as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except CannotWaive as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return FeeWaiverRequestOut(approval_request_id=request.id, status=request.status)
 
 
 # ── Fee Collections ───────────────────────────────────────────────────────────

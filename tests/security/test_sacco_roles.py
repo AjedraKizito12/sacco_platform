@@ -128,6 +128,7 @@ ROUTES: dict[tuple[str, str], set[str]] = {
     ("GET", "/fees/assessments"): {"fees.view"},
     ("GET", "/fees/assessments/{assessment_id}"): {"fees.view"},
     ("POST", "/fees/assessments"): {"fees.charge"},
+    ("POST", "/fees/assessments/{assessment_id}/waive"): {"fees.waive_request"},
     ("POST", "/fees/collections"): {"fees.collect"},
     ("GET", "/reporting/trial-balance"): {"reports.financial"},
     ("GET", "/reporting/loan-portfolio"): {"reports.loans"},
@@ -262,10 +263,10 @@ def test_every_sacco_operation_names_who_requests_and_approves_it() -> None:
     sacco = {
         op for op in approval_registry
         if op.split(".")[0] in {
-            "credit", "ledger", "members", "savings", "shares", "transactions"
+            "credit", "fees", "ledger", "members", "savings", "shares", "transactions"
         }
     }
-    assert len(sacco) == 10
+    assert len(sacco) == 11
     for op in sacco:
         assert BY_KEY[operation_type_permissions[op]].kind == "approve"
         assert BY_KEY[request_permissions[op]].kind == "work"
