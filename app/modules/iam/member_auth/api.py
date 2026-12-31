@@ -18,6 +18,7 @@ from app.modules.iam.member_auth.schemas import (
     MemberTokenResponse,
 )
 from app.modules.iam.member_auth.service import MemberAuthService
+from app.modules.iam.refusals import visitor_ip
 
 router = APIRouter(prefix="/member/auth", tags=["member-auth"])
 _bearer = HTTPBearer()
@@ -53,7 +54,7 @@ async def member_login(
 ) -> MemberTokenResponse:
     """Exchange email + password for an access token and refresh token."""
     user_agent = request.headers.get("user-agent")
-    ip_address = request.client.host if request.client else None
+    ip_address = visitor_ip(request)
     return await svc.login(
         email=str(body.email),
         password=body.password,
@@ -97,8 +98,10 @@ async def member_reset_request(
 
 @router.post("/password-reset/confirm", status_code=204)
 async def member_reset_confirm(
-    body: MemberPasswordResetConfirmBody, svc: MemberAuth
+    body: MemberPasswordResetConfirmBody, request: Request, svc: MemberAuth
 ) -> Response:
     """Confirm a member password reset using the one-time token."""
-    await svc.reset_confirm(token=body.token, new_password=body.new_password)
+    await svc.reset_confirm(
+        token=body.token, new_password=body.new_password, ip_address=visitor_ip(request)
+    )
     return Response(status_code=204)

@@ -29,6 +29,8 @@ async def test_write_platform_auth_event_writes_row(test_engine: AsyncEngine) ->
 
     async with factory() as session:
         await session.execute(text("SET search_path TO platform"))
+        # Refused sign-ins in other tests are really saved: start from an empty log.
+        await session.execute(delete(PlatformAuditLog))
         await write_platform_auth_event(
             db=session,
             operation="login_success",
@@ -63,6 +65,8 @@ async def test_write_platform_auth_event_anonymous_uses_nil_uuid(test_engine: As
 
     async with factory() as session:
         await session.execute(text("SET search_path TO platform"))
+        # Refused sign-ins in other tests are really saved: start from an empty log.
+        await session.execute(delete(PlatformAuditLog))
         await write_platform_auth_event(
             db=session,
             operation="login_failed",

@@ -54,9 +54,10 @@ disclosure · **D**enial of service · **E**levation of privilege.
 | | Threat | Mitigation |
 |---|---|---|
 | S | Credential stuffing / brute force | argon2id hashing; lockout after 5 failures in 15 min, 30 min lock (`auth_lockout_*`); login rate-limit policy. |
-| S | Account enumeration | Generic 401 on login; `reset_request()` always returns `None` / 204. |
+| S | Account enumeration | Generic 401 on login, with the same lockout and password work whether or not the account exists; `reset_request()` always returns `None` / 204. |
 | T | Forged or replayed reset tokens | HMAC tokens (`APP_SECRET_KEY`), single-use JTI consumed in Redis, 15 min TTL (24 h when an admin adds or resets staff, or staff enable a member's access). |
-| R | Untracked auth events | `write_platform_auth_event` / `write_tenant_auth_event` / `write_member_auth_event` on every auth operation. |
+| R | Untracked auth events | `write_platform_auth_event` / `write_tenant_auth_event` / `write_member_auth_event` on every auth operation. Refused sign-ins and codes are saved on their own (`save_refusal`), with the IP and reason. |
+| D | Filling the audit log with failed sign-ins | Bounded by the anonymous rate limits per IP: 10 sign-ins a minute, 3 password codes per 15 minutes. **Residual:** many addresses multiply this, and the limiter allows everything while Redis is down. |
 | I | Signing keys at rest | Private keys AES-GCM-encrypted under `JWT_KEK`; only public keys served via JWKS. |
 | D | Lockout used to lock victims out | Accepted: lockout is time-boxed (30 min) and applies only at the login endpoint. |
 | E | Staff member gives themselves more access | Nobody can change their own roles, widen a role they hold, or give out a permission they lack; only an admin can make an admin. Permissions are read on every request (`app/modules/iam/roles/`, `tests/security/test_staff_permissions.py`). |

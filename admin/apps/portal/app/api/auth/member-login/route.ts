@@ -8,6 +8,7 @@ import {
   setRefreshCookie,
   setTenantSlugCookie,
 } from "@/auth/cookies";
+import { visitorAddress } from "@/auth/reset-proxy";
 
 // Server-to-server: prefer the in-network host (Docker: http://api:8000),
 // fall back to the public URL for local non-docker dev.
@@ -43,6 +44,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     headers: {
       "Content-Type": "application/json",
       "X-Tenant-Slug": tenantSlug,
+      ...visitorAddress(request),
     },
     body: JSON.stringify(parsed.data),
   });

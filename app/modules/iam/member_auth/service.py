@@ -24,7 +24,8 @@ from app.modules.iam.auth_audit import write_member_auth_event
 from app.modules.iam.lockout import is_locked, record_attempt
 from app.modules.iam.lockout import reset as reset_lockout
 from app.modules.iam.member_auth.schemas import MemberTokenResponse
-from app.modules.iam.passwords.service import hash_password, needs_rehash, verify_password
+from app.modules.iam.passwords.service import check_password, hash_password, needs_rehash
+from app.modules.iam.refusals import CodeRefused, mask_email, save_refusal
 from app.modules.iam.reset_links import (
     consume,
     publish_reset_notice,
@@ -32,7 +33,7 @@ from app.modules.iam.reset_links import (
     remember_code,
     require_unused,
 )
-from app.modules.iam.reset_tokens import make_reset_token, verify_reset_token
+from app.modules.iam.reset_tokens import ResetTokenExpired, make_reset_token, verify_reset_token
 from app.modules.iam.sessions.models import MemberSession
 from app.modules.iam.sessions.service import SessionService
 from app.modules.iam.tokens.service import (
@@ -116,6 +117,26 @@ class MemberAuthService:
         except ValueError as exc:
             raise HTTPException(status_code=401, detail=detail) from exc
 
+    # ── refusals ──────────────────────────────────────────────────────────
+
+    async def _record_refusal(
+        self,
+        operation: str,
+        user_id: uuid.UUID | None,
+        label: str | None,
+        ip_address: str | None,
+        **details: Any,
+    ) -> None:
+        await save_refusal(
+            self._db,
+            write_member_auth_event,
+            operation=operation,
+            actor_id=user_id,
+            actor_label=label,
+            tenant_slug=self._slug,
+            after_state={**details, "ip_address": ip_address},
+        )
+
     # ── login ─────────────────────────────────────────────────────────────
 
     async def login(
@@ -134,31 +155,16 @@ class MemberAuthService:
         settings = get_settings()
         member = await self._get_member_by_email(email)
 
-        # Generic 401 for unknown or ineligible — prevents enumeration.
-        if member is None or not self._is_eligible(member):
-            await record_attempt(email, self._redis)
-            await write_member_auth_event(
-                db=self._db,
-                operation="login_failed",
-                actor_id=None,
-                actor_label=email,
-                tenant_slug=self._slug,
-                after_state={"reason": "not_found_or_ineligible"},
-            )
-            metrics.auth_login_attempts.add(
-                1, {"outcome": "invalid_credentials", "actor_type": "member"}
-            )
-            raise HTTPException(status_code=401, detail="Invalid credentials")
+        # From here to the refusals, treat an unknown or closed account exactly like a
+        # real one: same lockout, same password work, same answer. Only the audit
+        # entry says which it was.
+        who = member.id if member else None
+        label = member.email if member else mask_email(email)
 
         locked, retry_after = await is_locked(email, self._redis)
         if locked:
-            await write_member_auth_event(
-                db=self._db,
-                operation="login_locked",
-                actor_id=member.id,
-                actor_label=member.email,
-                tenant_slug=self._slug,
-                after_state={"retry_after": retry_after},
+            await self._record_refusal(
+                "login_locked", who, label, ip_address, reason="locked", retry_after=retry_after
             )
             metrics.auth_login_attempts.add(
                 1, {"outcome": "locked", "actor_type": "member"}
@@ -169,17 +175,27 @@ class MemberAuthService:
                 headers={"Retry-After": str(retry_after)},
             )
 
-        # _is_eligible already guarantees a non-null hash; the explicit check
-        # also narrows the type for verify_password.
-        if not member.hashed_password or not verify_password(password, member.hashed_password):
-            await record_attempt(email, self._redis)
-            await write_member_auth_event(
-                db=self._db,
-                operation="login_failed",
-                actor_id=member.id,
-                actor_label=member.email,
-                tenant_slug=self._slug,
-                after_state={"reason": "bad_password"},
+        # Always checked, even when the answer is already no: see check_password.
+        password_ok = check_password(password, member.hashed_password if member else None)
+        if (
+            member is None
+            or not member.hashed_password
+            or not self._is_eligible(member)
+            or not password_ok
+        ):
+            if member is None:
+                reason = "unknown_account"
+            elif not self._is_eligible(member):
+                reason = "account_not_active"
+            else:
+                reason = "bad_password"
+            extra = (
+                {"locked_for_minutes": settings.auth_lockout_duration_minutes}
+                if await record_attempt(email, self._redis)
+                else {}
+            )
+            await self._record_refusal(
+                "login_failed", who, label, ip_address, reason=reason, **extra
             )
             metrics.auth_login_attempts.add(
                 1, {"outcome": "invalid_credentials", "actor_type": "member"}
@@ -425,7 +441,33 @@ class MemberAuthService:
 
     # ── reset_confirm ───────────────────────────────────────────────────────
 
-    async def reset_confirm(self, token: str, new_password: str) -> None:
+    async def reset_confirm(
+        self, token: str, new_password: str, ip_address: str | None = None
+    ) -> None:
+        """Set a new password with a code or emailed link. A refused code is recorded."""
+        try:
+            await self._reset_confirm(token, new_password)
+        except CodeRefused as exc:
+            reason, user_id = exc.reason, exc.user_id
+
+            async def write(db: AsyncSession, operation: str) -> None:
+                # A code can name an account this log knows nothing of (another SACCO's).
+                email = None
+                if user_id is not None:
+                    email = await db.scalar(select(Member.email).where(Member.id == user_id))
+                await write_member_auth_event(
+                    db=db,
+                    operation=operation,
+                    actor_id=user_id if email is not None else None,
+                    actor_label=email,
+                    tenant_slug=self._slug,
+                    after_state={"reason": reason, "ip_address": ip_address},
+                )
+
+            await save_refusal(self._db, write, operation="password_reset_failed")
+            raise
+
+    async def _reset_confirm(self, token: str, new_password: str) -> None:
         """Confirm a member password reset.
 
         Raises:
@@ -436,8 +478,11 @@ class MemberAuthService:
         try:
             payload = verify_reset_token(token, settings.app_secret_key)
         except ValueError as exc:
-            raise HTTPException(
-                status_code=400, detail=f"Invalid reset token: {exc}"
+            expired = isinstance(exc, ResetTokenExpired)
+            raise CodeRefused(
+                f"Invalid reset token: {exc}",
+                reason="expired_code" if expired else "invalid_code",
+                user_id=exc.sub if isinstance(exc, ResetTokenExpired) else None,
             ) from exc
 
         member_id_str = str(payload["sub"])
@@ -447,11 +492,11 @@ class MemberAuthService:
         try:
             member_id = uuid.UUID(member_id_str)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail="Malformed token payload") from exc
+            raise CodeRefused("Malformed token payload", reason="invalid_code") from exc
 
         member = await self._get_member_by_id(member_id)
         if member is None:
-            raise HTTPException(status_code=400, detail="Invalid reset token")
+            raise CodeRefused("Invalid reset token", reason="unknown_account")
 
         try:
             member.hashed_password = hash_password(new_password)

@@ -387,7 +387,16 @@ X. Long forms (loan applications, member onboarding) wire
 - `verify_boot_keys()` is called at startup when either auth mode is `jwt`. Do not remove or bypass this call.
 - RSA signing keys are rotated by the Celery beat job (`rotate_signing_keys_if_due`). Do not create or delete signing key rows directly — use `KeyService`.
 - Session revocation is immediate: `SessionService.is_jti_valid` checks Redis on every token decode. Do not skip this check in auth dependencies.
-- Lockout is enforced only at the login endpoint (`PlatformAuthService.login`, `TenantAuthService.login`). Do not add lockout checks to the JWT dependency or to token refresh/logout.
+- **Refused sign-ins and password codes are recorded** (`login_failed`, `login_locked`,
+  `password_reset_failed`) through `save_refusal` (`app/modules/iam/refusals.py`), which rolls
+  back, saves the entry on its own and never changes the reply. An audit row merely added before
+  raising is lost with the rollback. Entries hold a reason and the visitor's IP
+  (`visitor_ip`), never the password or code; an unknown email is masked (`mask_email`).
+  Unknown and closed accounts must get the same lockout, password work (`check_password`) and
+  answer as real ones. The rate limits on sign-in and reset-confirm are what bound the log:
+  loosening them lets one address write more. Portal routes that sign in pass on
+  `visitorAddress(request)`.
+- Lockout is enforced only at the login endpoints (`login` of the platform, tenant and member auth services), for every email, known or not. Do not add lockout checks to the JWT dependency or to token refresh/logout.
 - `reset_request()` must always return `None` regardless of whether the email exists. Never reveal user existence via this endpoint (anti-enumeration).
 - Password reset tokens are single-use (15-minute TTL). `reset_confirm()` checks and atomically consumes them through `app/modules/iam/reset_links.py` (`require_unused` / `consume`); do not bypass it. Emailed-link tokens are kept only as a SHA-256 hash, one per person (a newer link invalidates earlier ones), and are refused outright when Redis is unavailable. Operator-issued tokens keep the per-JTI Redis key. `reset_request()` never creates or logs a token, and is capped at 5 requests per account per hour.
 - All auth operations write to `audit_log` via `write_platform_auth_event` / `write_tenant_auth_event`. Do not remove these calls. For failed login attempts, actor_id may be `None` (unknown user) — the nil UUID is used as record_id in that case.

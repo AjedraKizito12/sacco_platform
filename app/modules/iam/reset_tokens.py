@@ -68,6 +68,14 @@ def make_reset_token(
     return f"{payload_b64}.{sig}", jti
 
 
+class ResetTokenExpired(ValueError):
+    """A genuine token whose time has passed. ``sub`` is whose it was."""
+
+    def __init__(self, sub: str) -> None:
+        super().__init__("token has expired")
+        self.sub = sub
+
+
 def verify_reset_token(token: str, secret: str) -> dict[str, str | int]:
     """Verify a signed reset token and return its payload.
 
@@ -110,6 +118,6 @@ def verify_reset_token(token: str, secret: str) -> dict[str, str | int]:
         raise ValueError("wrong token type")
 
     if int(payload["exp"]) < int(time.time()):
-        raise ValueError("token has expired")
+        raise ResetTokenExpired(str(payload["sub"]))
 
     return payload

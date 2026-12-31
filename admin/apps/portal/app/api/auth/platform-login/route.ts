@@ -6,6 +6,7 @@ import {
   PLATFORM_REFRESH_MAX_AGE,
   setRefreshCookie,
 } from "@/auth/cookies";
+import { visitorAddress } from "@/auth/reset-proxy";
 
 // Server-to-server: prefer the in-network host (Docker: http://api:8000),
 // fall back to the public URL for local non-docker dev.
@@ -26,7 +27,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const r = await fetch(`${API_BASE}/platform/auth/token`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...visitorAddress(request) },
     body: JSON.stringify(parsed.data),
   });
   if (!r.ok) {

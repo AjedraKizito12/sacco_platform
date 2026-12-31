@@ -1,7 +1,7 @@
-"""Redis-backed login lockout for platform and tenant auth.
+"""Redis-backed login lockout for platform, tenant and member auth.
 
-Three functions — record_attempt, is_locked, reset — are called from
-PlatformAuthService.login() and TenantAuthService.login() after this plan.
+Three functions — record_attempt, is_locked, reset — are called from the
+three login() methods, for every email whether or not it has an account.
 
 Redis key namespaces:
     iam:lockout:attempts:{email}  — INCR counter with sliding TTL
@@ -26,7 +26,7 @@ _ATTEMPTS_PREFIX = "iam:lockout:attempts:"
 _LOCKED_PREFIX = "iam:lockout:locked:"
 
 
-async def record_attempt(email: str, redis: Any | None) -> None:
+async def record_attempt(email: str, redis: Any | None) -> bool:
     """Record a failed login attempt for the given email.
 
     Increments the attempt counter. On the first increment within a window,
@@ -37,10 +37,10 @@ async def record_attempt(email: str, redis: Any | None) -> None:
     Safe to call for emails that do not exist in the database — this is by
     design to prevent timing-based user enumeration.
 
-    No-op when redis is None.
+    Returns True when this attempt locks the account. No-op (False) when redis is None.
     """
     if redis is None:
-        return
+        return False
 
     settings = get_settings()
     attempts_key = f"{_ATTEMPTS_PREFIX}{email}"
@@ -52,6 +52,8 @@ async def record_attempt(email: str, redis: Any | None) -> None:
     if count >= settings.auth_lockout_threshold:
         locked_key = f"{_LOCKED_PREFIX}{email}"
         await redis.set(locked_key, "1", ex=settings.auth_lockout_duration_minutes * 60)
+        return True
+    return False
 
 
 async def is_locked(email: str, redis: Any | None) -> tuple[bool, int]:

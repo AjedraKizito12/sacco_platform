@@ -53,7 +53,7 @@ def _tenant_slug_from_aud(aud: str) -> str | None:
     return None
 
 
-def _client_ip(request: object, *, trusted_proxy: bool) -> str:
+def client_ip(request: object, *, trusted_proxy: bool) -> str:
     """Derive the client IP, honoring ``X-Forwarded-For`` only when the
     deployment's reverse proxy is trusted to set/overwrite that header.
 
@@ -68,7 +68,7 @@ def _client_ip(request: object, *, trusted_proxy: bool) -> str:
             return xff.split(",")[0].strip()
     # ``Request.client`` is ``Address | None`` and is legitimately ``None`` in
     # real deployments (unix sockets, some proxy/ASGI setups). Guard here so
-    # ``_client_ip`` — and therefore ``derive_identity`` — can never raise into
+    # ``client_ip`` — and therefore ``derive_identity`` — can never raise into
     # the request path.
     client = request.client  # type: ignore[attr-defined]
     if client is None:
@@ -128,7 +128,7 @@ async def derive_identity(
     scheme, _, token = auth_header.partition(" ")
     if scheme.lower() != "bearer" or not token:
         return RateLimitIdentity(
-            key=f"ip:{_client_ip(request, trusted_proxy=trusted_proxy)}",
+            key=f"ip:{client_ip(request, trusted_proxy=trusted_proxy)}",
             audience="anonymous",
         )
 
@@ -151,7 +151,7 @@ async def derive_identity(
         # never reach this branch with a spoofed identity because it can't
         # pass signature verification above.
         return RateLimitIdentity(
-            key=f"ip:{_client_ip(request, trusted_proxy=trusted_proxy)}",
+            key=f"ip:{client_ip(request, trusted_proxy=trusted_proxy)}",
             audience="anonymous",
         )
 

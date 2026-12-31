@@ -31,6 +31,7 @@ from app.core.config import get_settings
 from app.core.notifications import send_time
 from app.core.notifications.models import PlatformNotificationEvent, TenantNotificationEvent
 from app.core.notifications.send_time import SendTimeContextError
+from app.modules.iam.refusals import CodeRefused
 from app.modules.iam.reset_tokens import LINK_TOKEN_TYPE, make_reset_token
 from app.modules.iam.tenant_users.models import TenantUser
 from app.modules.members.models import Member
@@ -250,9 +251,9 @@ async def require_unused(
         if isinstance(stored, bytes):
             stored = stored.decode()
         if not isinstance(stored, str) or not hmac.compare_digest(stored, _digest(token)):
-            raise HTTPException(status_code=400, detail=_USED)
+            raise CodeRefused(_USED, reason="used_code", user_id=payload["sub"])
     elif redis is not None and not await redis.exists(f"iam:pwreset:{payload['jti']}"):
-        raise HTTPException(status_code=400, detail=_USED)
+        raise CodeRefused(_USED, reason="used_code", user_id=payload["sub"])
 
 
 async def consume(
@@ -268,6 +269,6 @@ async def consume(
         burned = await redis.delete(f"iam:pwreset:{payload['jti']}")
         await redis.delete(key)  # the password changed: drop any emailed link too
     if not burned:
-        raise HTTPException(status_code=400, detail=_USED)
+        raise CodeRefused(_USED, reason="used_code", user_id=payload["sub"])
     # The person has their password: a code staff saw must not change it.
     await _drop_code(redis, kind=kind, user_id=payload["sub"])

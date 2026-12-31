@@ -21,6 +21,9 @@ updating the ``@validator`` in Settings if the minimum-length rule changes.
 """
 from __future__ import annotations
 
+import functools
+import secrets
+
 import bcrypt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -75,6 +78,23 @@ def verify_password(plain: str, hashed: str) -> bool:
     except (VerificationError, InvalidHashError, ValueError):
         return False
     return False
+
+
+@functools.cache
+def _nobodys_hash() -> str:
+    return _hasher.hash(secrets.token_urlsafe(32))
+
+
+def check_password(plain: str, hashed: str | None) -> bool:
+    """``verify_password`` for a sign-in, where there may be no account or no password.
+
+    It then does the same work against a hash nobody has, so the time a sign-in takes
+    doesn't show whether the account exists.
+    """
+    if not hashed:
+        verify_password(plain, _nobodys_hash())
+        return False
+    return verify_password(plain, hashed)
 
 
 def needs_rehash(hashed: str) -> bool:
