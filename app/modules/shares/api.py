@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.core.db import TenantDB
 from app.modules.iam.dependencies import CurrentMember, Staff, needs
+from app.modules.reversals.service import ReversalService
 from app.modules.shares.schemas import (
     OpenAccountIn,
     PurchaseSharesIn,
@@ -134,7 +135,12 @@ async def list_transactions(
         txns = await svc.list_transactions(account_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return [ShareTransactionOut.model_validate(t) for t in txns]
+    notes = await ReversalService(session).notes("share_transaction", txns, for_staff=True)
+    out = [ShareTransactionOut.model_validate(t) for t in txns]
+    for t in out:
+        t.reversal = notes.get(t.id)
+        t.can_reverse = t.reversal is None and t.transaction_type == "purchase"
+    return out
 
 
 @router.post("/accounts/{account_id}/purchase", response_model=ShareTransactionOut, status_code=201)

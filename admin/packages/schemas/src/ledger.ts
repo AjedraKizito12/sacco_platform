@@ -145,6 +145,11 @@ export interface JournalEntryOut {
   posted_by: string;
   posted_at: string;
   idempotency_key: string;
+  /** The entry this one takes back, and why. */
+  reversal_of_id?: string | null;
+  reversal_reason?: string | null;
+  /** The entry that took this one back. */
+  reversed_by_id?: string | null;
   lines: JournalLineOut[];
 }
 

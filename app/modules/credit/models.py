@@ -254,7 +254,8 @@ class LoanInstallment(Base):
 
 
 class LoanRepayment(Base):
-    """One row per repayment capture. Append-only."""
+    """One row per repayment, or per repayment taken back (negative amounts).
+    Append-only."""
 
     __tablename__ = "loan_repayments"
 
@@ -278,11 +279,12 @@ class LoanRepayment(Base):
 
     __table_args__ = (
         UniqueConstraint("idempotency_key", name="uq_lr_idempotency_key"),
-        CheckConstraint("amount > 0", name="ck_lr_amount"),
-        CheckConstraint("principal_applied >= 0", name="ck_lr_principal_applied"),
-        CheckConstraint("interest_applied >= 0", name="ck_lr_interest_applied"),
-        CheckConstraint("penalties_applied >= 0", name="ck_lr_penalties_applied"),
-        CheckConstraint("overpayment >= 0", name="ck_lr_overpayment"),
+        # All negative on a row that reverses another one.
+        CheckConstraint("amount <> 0", name="ck_lr_amount"),
+        CheckConstraint("principal_applied * sign(amount) >= 0", name="ck_lr_principal_applied"),
+        CheckConstraint("interest_applied * sign(amount) >= 0", name="ck_lr_interest_applied"),
+        CheckConstraint("penalties_applied * sign(amount) >= 0", name="ck_lr_penalties_applied"),
+        CheckConstraint("overpayment * sign(amount) >= 0", name="ck_lr_overpayment"),
         Index("ix_lr_loan_id", "loan_id"),
     )
 

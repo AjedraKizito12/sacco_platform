@@ -41,6 +41,8 @@ export const STAFF_PERMISSIONS = [
   "fees.charge",
   "fees.collect",
   "fees.manage_types",
+  "reversals.request",
+  "reversals.approve",
   "ledger.view",
   "ledger.journal_request",
   "ledger.journal_approve",

@@ -33,6 +33,7 @@ AREAS: dict[str, str] = {
     "shares": "Shares",
     "loans": "Loans",
     "fees": "Fees",
+    "reversals": "Reversals",
     "ledger": "Ledger",
     "reports": "Reports",
     "audit": "Audit log",
@@ -44,6 +45,7 @@ _SAVINGS = ("savings.view", "members.view")
 _SHARES = ("shares.view", "members.view")
 _LOANS = ("loans.view", "members.view")
 _FEES = ("fees.view", "members.view")
+_EVERY_PAYMENT = ("savings.view", "shares.view", "loans.view", "fees.view", "members.view")
 
 CATALOGUE: tuple[Permission, ...] = (
     Permission("members.view", "view", "See members and their KYC"),
@@ -84,6 +86,8 @@ CATALOGUE: tuple[Permission, ...] = (
     Permission("fees.charge", "work", "Charge fees", _FEES),
     Permission("fees.collect", "work", "Take fee payments", _FEES),
     Permission("fees.manage_types", "manage", "Manage fee types and scheduled fees", ("fees.view",)),
+    Permission("reversals.request", "work", "Ask to reverse a payment", _EVERY_PAYMENT),
+    Permission("reversals.approve", "approve", "Approve reversals", _EVERY_PAYMENT),
     Permission("ledger.view", "view", "See ledger accounts and entries"),
     Permission("ledger.journal_request", "work", "Request manual ledger entries", ("ledger.view",)),
     Permission(
@@ -135,8 +139,8 @@ class StartingRole:
     permissions: frozenset[str]
 
 
-# Every SACCO starts with these and may change them. Tenant migration 027 holds a
-# frozen copy; a test keeps the two equal.
+# Every SACCO starts with these and may change them. Tenant migrations 027
+# and 028 hold a frozen copy; a test keeps the two equal.
 STARTING_ROLES: tuple[StartingRole, ...] = (
     StartingRole(
         "Manager",
@@ -149,6 +153,7 @@ STARTING_ROLES: tuple[StartingRole, ...] = (
             "loans.view", "loans.approve", "loans.payout_approve", "loans.payroll_approve",
             "loans.write_off_approve", "loans.restructure_approve",
             "fees.view",
+            "reversals.approve",
             "ledger.view", "ledger.journal_request",
             "reports.dashboard", "reports.loans", "reports.savings", "reports.financial",
             "reports.export_member",
@@ -179,6 +184,7 @@ STARTING_ROLES: tuple[StartingRole, ...] = (
             "shares.view", "shares.purchase", "shares.redeem_request",
             "loans.view", "loans.repay", "loans.payout_request", "loans.payroll_request",
             "fees.view", "fees.charge", "fees.collect",
+            "reversals.request",
             "reports.dashboard", "reports.savings",
             "audit.own_area",
         }),

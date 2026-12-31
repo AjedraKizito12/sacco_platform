@@ -68,7 +68,7 @@ def _savings_table(items: list[dict[str, Any]]) -> tuple[list[str], list[list[An
         for ln in lines:
             txn = ln["txn"]
             rows.append([
-                *base, _date(txn.posted_at), txn.transaction_type,
+                *base, _date(txn.posted_at), ln["type"],
                 txn.narration or "", _money(txn.amount), _money(ln["running"]),
             ])
     return headers, rows
@@ -88,7 +88,8 @@ def _shares_table(items: list[dict[str, Any]]) -> tuple[list[str], list[list[Any
             continue
         for txn in txns:
             rows.append([
-                *base, _date(txn.posted_at), txn.transaction_type,
+                *base, _date(txn.posted_at),
+                "REVERSAL_DEBIT" if txn.id in sh["reversals"] else txn.transaction_type,
                 txn.quantity, _money(txn.amount),
             ])
     return headers, rows

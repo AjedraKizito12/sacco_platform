@@ -52,6 +52,7 @@ export const TENANT_OPERATION_LABELS: Record<string, string> = {
   "credit.restructure_schedule": "Restructure loan schedule",
   "credit.apply_payroll_batch": "Apply payroll batch",
   "ledger.post_journal_entry": "Post manual GL entry",
+  "transactions.reverse": "Reverse a payment",
 };
 
 /**

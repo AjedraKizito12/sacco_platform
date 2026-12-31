@@ -3,10 +3,10 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
-from sqlalchemy import func, select, text
+from sqlalchemy import ARRAY, UUID, any_, cast, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.ledger.account_rules import (
@@ -17,6 +17,10 @@ from app.modules.ledger.account_rules import (
 )
 from app.modules.ledger.models import ChartOfAccount, JournalEntry, JournalLine
 from app.modules.ledger.numbering import next_account_code
+from app.modules.ledger.reversible import CannotReverse
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 _VALID_ACCOUNT_TYPES = frozenset({"asset", "liability", "equity", "income", "expense"})
 _DEBIT_NORMAL = frozenset({"asset", "expense"})
@@ -165,8 +169,12 @@ class LedgerService:
         posted_by: uuid.UUID,
         idempotency_key: str,
         lines: list[dict[str, Any]],
+        reversal_of_id: uuid.UUID | None = None,
+        reversal_reason: str | None = None,
     ) -> JournalEntry:
         """Post a balanced double-entry journal.
+
+        ``reversal_*`` are for ``reverse_journal_entry`` only.
 
         lines: list of dicts with keys:
             account_id: uuid.UUID
@@ -200,6 +208,8 @@ class LedgerService:
             description=description,
             posted_by=posted_by,
             idempotency_key=idempotency_key,
+            reversal_of_id=reversal_of_id,
+            reversal_reason=reversal_reason,
         )
         self._session.add(entry)
         await self._session.flush()  # populate entry.id
@@ -227,6 +237,57 @@ class LedgerService:
             total=str(total_debit),
         )
         return entry
+
+    # ── Reversal ──────────────────────────────────────────────────────────────
+
+    async def reversal_links(self, entry_ids: Iterable[uuid.UUID]) -> list[JournalEntry]:
+        """The reversing entries that touch ``entry_ids``, from either side."""
+        # One array, not IN: the ledger list may hold more ids than a query takes.
+        ids = any_(cast(list(entry_ids), ARRAY(UUID(as_uuid=True))))
+        rows = await self._session.scalars(
+            select(JournalEntry).where(
+                JournalEntry.reversal_of_id.is_not(None),
+                (JournalEntry.id == ids) | (JournalEntry.reversal_of_id == ids),
+            )
+        )
+        return list(rows.all())
+
+    async def require_not_reversed(self, entry_id: uuid.UUID) -> None:
+        for link in await self.reversal_links([entry_id]):
+            if link.id == entry_id:
+                raise CannotReverse("This entry is itself a reversal and can't be reversed.")
+            raise CannotReverse("This has already been reversed.")
+
+    async def reverse_journal_entry(
+        self, entry_id: uuid.UUID, *, reason: str, posted_by: uuid.UUID
+    ) -> JournalEntry:
+        """Post the exact opposite of an entry, dated today and linked to it.
+
+        Not callable from API routes: the module that owns the transaction calls it
+        from its approved reversal, after locking the account, fee or loan. Without
+        that lock two reversals would meet at ``uq_je_reversal_of``.
+        """
+        await self.require_not_reversed(entry_id)
+        original = await self.get_journal_entry(entry_id)
+        return await self.post_journal_entry(
+            reference=f"REV-{original.reference}",
+            description=f"Reversal: {original.description}",
+            posted_by=posted_by,
+            idempotency_key=f"reversal-{original.id}",
+            lines=[
+                {
+                    "account_id": line.account_id,
+                    "debit_amount": line.credit_amount,
+                    "credit_amount": line.debit_amount,
+                    "description": line.description,
+                    "sub_ledger_type": line.sub_ledger_type,
+                    "sub_ledger_id": line.sub_ledger_id,
+                }
+                for line in original.lines
+            ],
+            reversal_of_id=original.id,
+            reversal_reason=reason,
+        )
 
     async def list_journal_entries(self) -> list[JournalEntry]:
         result = await self._session.execute(

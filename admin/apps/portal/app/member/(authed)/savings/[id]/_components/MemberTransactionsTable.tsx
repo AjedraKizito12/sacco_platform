@@ -8,9 +8,11 @@ import {
   Money,
   useTableUrlState,
 } from "@sacco/ui";
+import type { ReversalFields } from "@sacco/schemas";
+import { reversalColumn } from "@/components/reversals/reversal-column";
 import { transactionLabel } from "@/lib/transaction-labels";
 
-export interface MemberTransactionRow {
+export interface MemberTransactionRow extends ReversalFields {
   id: string;
   transaction_type: string;
   posted_at: string;
@@ -56,10 +58,12 @@ export function MemberTransactionsTable({
     return rows.slice(start, start + urlState.pageSize);
   }, [rows, urlState.page, urlState.pageSize]);
 
+  const withReversals = useMemo(() => [...columns, reversalColumn(rows)], [rows]);
+
   return (
     <DataTable<MemberTransactionRow>
       id="member-savings-transactions"
-      columns={columns}
+      columns={withReversals}
       data={pageRows}
       urlState={urlState}
       state={{

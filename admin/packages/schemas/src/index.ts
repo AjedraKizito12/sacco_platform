@@ -15,6 +15,7 @@ export * from "./audit";
 export * from "./tenant-users";
 export * from "./staff-roles";
 export * from "./support-access";
+export * from "./reversals";
 export * from "./dashboard";
 export * from "./kyc";
 export * from "./notifications";

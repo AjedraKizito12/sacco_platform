@@ -816,6 +816,34 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
 - A write-off with no account named uses the loan's own loan-loss account, else
   the only `loan_loss_expense` account. Never default to a hard-coded code.
 
+## Reversal contracts (do not violate)
+
+- A payment (savings deposit or withdrawal, share purchase, fee payment, loan
+  repayment) is taken back only by the `transactions.reverse` operation:
+  `ReversalService.request` (`POST /reversals`, `reversals.request`) and its
+  executor (`reversals.approve`). Its amount for the two-approver rule is the
+  recorded one, never the payload's. Manual journals are corrected with another
+  journal.
+- `journal_entries.reversal_of_id` is the ONLY record that something was reversed;
+  its unique constraint is what makes "once only" hold. The original row never
+  changes. Lists work out `reversal` / `can_reverse` from it.
+- Each owning module has `check_reversal` and `reverse`. Both lock the row that owns
+  the payment first (savings account, share account, fee assessment, loan), because
+  the app role can't lock append-only rows. "Can't be done" raises `CannotReverse`
+  (an `ExecutionBlocked`): nothing is saved and the request stays pending.
+- Savings and shares are reversed by a row of the opposite type; fee collections and
+  loan repayments by a row with negative amounts, so sums stay right. Never filter
+  on `amount > 0` or count these rows without thinking of reversals.
+- `SavingsService.record_reversal` is the one path by which fees and credit put
+  savings back after a reversal.
+- Only a loan's latest standing repayment can be reversed. It restores the balance,
+  the schedule, the status and the guarantors' holds; a write-off, recovery or new
+  schedule since then, or a guarantor who can't cover the hold any more, refuses it.
+- `auto_collect` never takes a fee again once one of its payments was reversed: staff
+  collect it by hand.
+- Entries are dated the day they are approved; the ledger has no closed periods.
+- Members see both entries, never the reason or a waiting request.
+
 ## Fees module contracts (do not violate)
 - Fees module never writes to journal tables directly. Always via LedgerService.
 - Fees module never mutates savings balances directly. Always via SavingsService.system_debit/system_credit.

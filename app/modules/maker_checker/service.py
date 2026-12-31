@@ -141,6 +141,7 @@ class ApprovalService:
         await self._session.flush()
 
         count = await self.approval_count(request.id)
+        await self._record_decision(request, "approved", approvals=count)
         await EventPublisher.publish(
             self._session,
             aggregate_type="approval_request",
@@ -186,6 +187,7 @@ class ApprovalService:
         request.rejection_reason = reason
         metrics.maker_checker_decisions.add(1, {"outcome": "rejected"})
         await self._session.flush()
+        await self._record_decision(request, "rejected", reason=reason)
 
         await EventPublisher.publish(
             self._session,
@@ -218,6 +220,23 @@ class ApprovalService:
         request.status = "cancelled"
         await self._session.flush()
         return request
+
+    async def _record_decision(
+        self, request: ApprovalRequestMixin, decision: str, **details: Any
+    ) -> None:
+        """Who decided what, in the audit log."""
+        await _audit_svc(self._session).record_as_current_actor(
+            table_name="approval_requests",
+            record_id=request.id,
+            operation="update",
+            before_state={"status": "pending"},
+            after_state={
+                "decision": decision,
+                "operation_type": request.operation_type,
+                "required_approvals": request.required_approvals,
+                **details,
+            },
+        )
 
     async def _required_approvals(
         self, operation_type: str, payload: dict[str, Any], asked: int

@@ -4,9 +4,12 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import TenantDB
 from app.modules.iam.dependencies import CurrentMember, Staff, needs
+from app.modules.reversals.service import ReversalService
+from app.modules.savings.models import SavingsTransaction
 from app.modules.savings.schemas import (
     DepositIn,
     MemberSavingsAccountOut,
@@ -19,13 +22,26 @@ from app.modules.savings.schemas import (
     WithdrawalOut,
     WithdrawIn,
 )
-from app.modules.savings.service import SavingsService
+from app.modules.savings.service import REVERSIBLE_TYPES, SavingsService
 
 router = APIRouter(prefix="/savings", tags=["savings"])
 # Member self-service savings (read-only; scoped to the current member).
 member_router = APIRouter(prefix="/member/savings", tags=["member-savings"])
 
 Session = TenantDB
+
+
+async def _transactions_out(
+    session: AsyncSession, txns: list[SavingsTransaction], *, staff: bool
+) -> list[SavingsTransactionOut]:
+    notes = await ReversalService(session).notes("savings_transaction", txns, for_staff=staff)
+    out = [SavingsTransactionOut.model_validate(t) for t in txns]
+    for t in out:
+        t.reversal = notes.get(t.id)
+        t.can_reverse = (
+            staff and t.reversal is None and t.transaction_type in REVERSIBLE_TYPES
+        )
+    return out
 
 
 @member_router.get("", response_model=list[MemberSavingsAccountOut])
@@ -58,8 +74,7 @@ async def member_savings_transactions(
         raise HTTPException(status_code=404, detail="Savings account not found") from exc
     if account.member_id != member.id:
         raise HTTPException(status_code=404, detail="Savings account not found")
-    txns = await svc.list_transactions(account_id)
-    return [SavingsTransactionOut.model_validate(t) for t in txns]
+    return await _transactions_out(session, await svc.list_transactions(account_id), staff=False)
 
 
 # ── Savings Products ──────────────────────────────────────────────────────────
@@ -161,7 +176,7 @@ async def list_transactions(
         txns = await svc.list_transactions(account_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return [SavingsTransactionOut.model_validate(t) for t in txns]
+    return await _transactions_out(session, txns, staff=True)
 
 
 @router.post(

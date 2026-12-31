@@ -10,6 +10,7 @@ import {
   useTableUrlState,
 } from "@sacco/ui";
 import { transactionLabel } from "@/lib/transaction-labels";
+import { reversalColumn } from "@/components/reversals/reversal-column";
 import type { SavingsTransactionOut } from "@sacco/schemas";
 
 const columns: DataTableProps<SavingsTransactionOut>["columns"] = [
@@ -46,10 +47,15 @@ export function TransactionsTable({ rows }: { rows: SavingsTransactionOut[] }) {
     return rows.slice(start, start + urlState.pageSize);
   }, [rows, urlState.page, urlState.pageSize]);
 
+  const withReversals = useMemo(
+    () => [...columns, reversalColumn<SavingsTransactionOut>(rows, "savings_transaction")],
+    [rows],
+  );
+
   return (
     <DataTable<SavingsTransactionOut>
       id="savings-transactions"
-      columns={columns}
+      columns={withReversals}
       data={pageRows}
       urlState={urlState}
       state={{ totalRows: rows.length, isError: false, isPermissionDenied: false }}

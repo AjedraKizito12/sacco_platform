@@ -1,6 +1,7 @@
 // admin/packages/schemas/src/credit.ts
 import { z } from "zod";
 import { idempotencyKey, intString, moneyString, percentageString, uuid } from "./common";
+import type { ReversalFields } from "./reversals";
 
 export const disbursementDestinationSchema = z.enum([
   "member_savings",
@@ -254,7 +255,7 @@ export interface LoanInstallmentOut {
   paid_at: string | null;
 }
 
-export interface LoanRepaymentOut {
+export interface LoanRepaymentOut extends ReversalFields {
   id: string;
   loan_id: string;
   amount: string;

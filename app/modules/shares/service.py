@@ -10,6 +10,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.idempotency import ensure_same_request
+from app.modules.ledger.reversible import CannotReverse, NothingToReverse, Reversal, Reversible
 from app.modules.shares.models import MemberShareAccount, ShareProduct, ShareTransaction
 
 _log = structlog.get_logger(__name__)
@@ -315,6 +316,69 @@ class ShareService:
             amount=str(amount),
         )
         return txn
+
+    # ── Reversal ──────────────────────────────────────────────────────────────
+
+    async def check_reversal(self, transaction_id: uuid.UUID) -> Reversible:
+        """Lock the account, then return the purchase if its shares are still held."""
+        txn = await self._session.get(ShareTransaction, transaction_id)
+        if txn is None:
+            raise NothingToReverse
+        await self._session.execute(
+            select(MemberShareAccount.id)
+            .where(MemberShareAccount.id == txn.share_account_id)
+            .with_for_update()
+        )
+
+        from app.modules.ledger.service import LedgerService
+
+        await LedgerService(self._session).require_not_reversed(txn.journal_entry_id)
+        if txn.transaction_type != "purchase":
+            raise CannotReverse("Only share purchases can be reversed, not redemptions.")
+        held, _ = await self.get_balance(txn.share_account_id)
+        if held < txn.quantity:
+            raise CannotReverse(
+                f"This purchase of {txn.quantity} shares can't be reversed: the member now "
+                f"holds only {held}. The others have been redeemed."
+            )
+        account = await self.get_account(txn.share_account_id)
+        return Reversible(
+            transaction_id=txn.id,
+            journal_entry_id=txn.journal_entry_id,
+            member_id=account.member_id,
+            amount=txn.amount,
+            label=f"Share purchase ({txn.quantity} shares)",
+            posted_at=txn.posted_at,
+        )
+
+    async def reverse(
+        self, transaction_id: uuid.UUID, *, reason: str, posted_by: uuid.UUID
+    ) -> Reversal:
+        """Take back a share purchase. Only from an approved reversal."""
+        subject = await self.check_reversal(transaction_id)
+        original = await self._session.get_one(ShareTransaction, transaction_id)
+
+        from app.modules.ledger.service import LedgerService
+
+        entry = await LedgerService(self._session).reverse_journal_entry(
+            subject.journal_entry_id, reason=reason, posted_by=posted_by
+        )
+        # At the price paid, which the product may have changed since.
+        row = ShareTransaction(
+            share_account_id=original.share_account_id,
+            transaction_type="redemption",
+            quantity=original.quantity,
+            amount=original.amount,
+            journal_entry_id=entry.id,
+            posted_by=posted_by,
+            idempotency_key=f"reversal-{original.id}",
+        )
+        self._session.add(row)
+        await self._session.flush()
+        _log.info(
+            "shares.reversed", transaction_id=str(original.id), quantity=original.quantity
+        )
+        return Reversal(transaction_id=row.id, journal_entry_id=entry.id)
 
     # ── Share Redemption (Maker-Checker) ──────────────────────────────────────
 

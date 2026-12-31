@@ -12,6 +12,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.reversals.schemas import ReversalFields
+
 # ── Loan Products ─────────────────────────────────────────────────────────────
 
 
@@ -216,7 +218,7 @@ class LoanRepaymentCreateIn(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class LoanRepaymentOut(BaseModel):
+class LoanRepaymentOut(ReversalFields):
     id: uuid.UUID
     loan_id: uuid.UUID
     amount: Decimal

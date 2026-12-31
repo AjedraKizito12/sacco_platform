@@ -9,6 +9,7 @@ import {
   Money,
   useTableUrlState,
 } from "@sacco/ui";
+import { reversalColumn } from "@/components/reversals/reversal-column";
 import type { LoanRepaymentOut } from "@sacco/schemas";
 
 const columns: DataTableProps<LoanRepaymentOut>["columns"] = [
@@ -51,10 +52,15 @@ export function RepaymentsTable({ rows }: { rows: LoanRepaymentOut[] }) {
     return rows.slice(start, start + urlState.pageSize);
   }, [rows, urlState.page, urlState.pageSize]);
 
+  const withReversals = useMemo(
+    () => [...columns, reversalColumn<LoanRepaymentOut>(rows, "loan_repayment")],
+    [rows],
+  );
+
   return (
     <DataTable<LoanRepaymentOut>
       id="loan-repayments"
-      columns={columns}
+      columns={withReversals}
       data={pageRows}
       urlState={urlState}
       state={{ totalRows: rows.length, isError: false, isPermissionDenied: false }}

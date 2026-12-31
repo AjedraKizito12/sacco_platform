@@ -1,6 +1,7 @@
 // admin/packages/schemas/src/fees.ts
 import { z } from "zod";
 import { currencyCode, idempotencyKey, isoDate, moneyString, uuid } from "./common";
+import type { ReversalFields } from "./reversals";
 
 export const feeApplicableToSchema = z.enum([
   "member",
@@ -111,7 +112,7 @@ export interface FeeChargingPreviewOut {
   currency: string;
 }
 
-export interface FeeCollectionOut {
+export interface FeeCollectionOut extends ReversalFields {
   id: string;
   fee_assessment_id: string;
   amount: string;

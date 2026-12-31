@@ -1,6 +1,7 @@
 // admin/packages/schemas/src/savings.ts
 import { z } from "zod";
 import { idempotencyKey, moneyString, uuid } from "./common";
+import type { ReversalFields } from "./reversals";
 
 export const openAccountSchema = z.object({
   member_id: uuid,
@@ -53,7 +54,7 @@ export interface SavingsAccountWithBalanceOut extends SavingsAccountOut {
   balance: string;
 }
 
-export interface SavingsTransactionOut {
+export interface SavingsTransactionOut extends ReversalFields {
   id: string;
   savings_account_id: string;
   transaction_type: string;

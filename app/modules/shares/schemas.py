@@ -6,6 +6,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
+from app.modules.reversals.schemas import ReversalFields
+
 # ── Request schemas ───────────────────────────────────────────────────────────
 
 class ShareProductIn(BaseModel):
@@ -77,7 +79,7 @@ class ShareAccountListItemOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class ShareTransactionOut(BaseModel):
+class ShareTransactionOut(ReversalFields):
     id: uuid.UUID
     share_account_id: uuid.UUID
     transaction_type: str

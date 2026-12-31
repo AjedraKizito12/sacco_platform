@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
+from app.modules.reversals.schemas import ReversalFields
+
 ChargingStatus = Literal["not_confirmed", "starts_later", "charging", "off"]
 
 
@@ -120,7 +122,7 @@ class FeeAssessmentCreateIn(BaseModel):
     period_end: date | None = None
 
 
-class FeeCollectionOut(BaseModel):
+class FeeCollectionOut(ReversalFields):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

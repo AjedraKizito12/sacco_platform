@@ -17,9 +17,22 @@ from __future__ import annotations
 import csv
 import io
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Iterable
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.modules.savings.models import SavingsTransaction
+    from app.modules.shares.models import ShareTransaction
 
 _TEMPLATE_DIR = Path(__file__).parent / "templates"
+
+# Statements call a reversal by its name, not by the ordinary opposite type its row has.
+REVERSAL_IN = "REVERSAL_CREDIT"
+REVERSAL_OUT = "REVERSAL_DEBIT"
 
 # Plain words for transaction codes on printed statements. The portal has the same
 # list in src/lib/transaction-labels.ts. CSV and XLSX exports keep the codes.
@@ -32,7 +45,19 @@ _TRANSACTION_LABELS = {
     "EXTERNAL_DEBIT": "Loan repayment",
     "purchase": "Purchase",
     "redemption": "Redemption",
+    REVERSAL_IN: "Reversal",
+    REVERSAL_OUT: "Reversal",
 }
+
+
+async def reversal_entry_ids(
+    session: AsyncSession, rows: Iterable[SavingsTransaction | ShareTransaction]
+) -> set[uuid.UUID]:
+    """The journal entries among ``rows`` that take another entry back."""
+    from app.modules.ledger.service import LedgerService  # noqa: PLC0415
+
+    links = await LedgerService(session).reversal_links(r.journal_entry_id for r in rows)
+    return {link.id for link in links}
 
 
 def transaction_label(code: str) -> str:

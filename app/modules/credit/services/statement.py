@@ -27,6 +27,7 @@ _LINE_TYPE_MAP: dict[str, str] = {
     "LOAN-RPY": "repayment",
     "LOAN-WO": "write_off",
     "LOAN-REC": "recovery",
+    "REV-LOAN-RPY": "repayment_reversal",
 }
 
 

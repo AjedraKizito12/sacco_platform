@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 from app.core.idempotency import ensure_same_request
 from app.modules.fees.models import FeeAssessment, FeeCollection, FeeType
+from app.modules.ledger.reversible import CannotReverse, NothingToReverse, Reversal, Reversible
 
 _log = structlog.get_logger(__name__)
 
@@ -339,6 +340,24 @@ class FeeCollectionService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    async def _lock_assessment(self, assessment_id: uuid.UUID) -> FeeAssessment | None:
+        row: FeeAssessment | None = await self._session.scalar(
+            select(FeeAssessment)
+            .where(FeeAssessment.id == assessment_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return row
+
+    async def _collected(self, assessment_id: uuid.UUID) -> Decimal:
+        """Paid so far. Reversed payments count for nothing: their rows cancel out."""
+        total = await self._session.scalar(
+            select(func.coalesce(func.sum(FeeCollection.amount), Decimal("0"))).where(
+                FeeCollection.fee_assessment_id == assessment_id
+            )
+        )
+        return total or Decimal("0")
+
     async def auto_collect(
         self,
         *,
@@ -364,12 +383,21 @@ class FeeCollectionService:
             )
             return None
 
+        # Locked: somebody may be collecting or reversing the same fee right now.
+        await self._lock_assessment(assessment.id)
+        if assessment.status not in ("assessed", "partially_paid"):
+            return None
+        # Staff took a payment back, so staff decide how the fee is paid now. The daily
+        # retry would otherwise take the same money again the next morning.
+        if await self._session.scalar(
+            select(FeeCollection.id)
+            .where(FeeCollection.fee_assessment_id == assessment.id, FeeCollection.amount < 0)
+            .limit(1)
+        ):
+            return None
+
         # A retry collects only what earlier collections left owing.
-        collected = await self._session.scalar(
-            select(func.coalesce(func.sum(FeeCollection.amount), Decimal("0"))).where(
-                FeeCollection.fee_assessment_id == assessment.id
-            )
-        ) or Decimal("0")
+        collected = await self._collected(assessment.id)
         outstanding = assessment.amount - collected
         if outstanding <= Decimal("0"):
             return None
@@ -449,9 +477,7 @@ class FeeCollectionService:
             return existing
 
         # Locked, so two people collecting at once cannot both take the balance.
-        assessment = await self._session.scalar(
-            select(FeeAssessment).where(FeeAssessment.id == assessment_id).with_for_update()
-        )
+        assessment = await self._lock_assessment(assessment_id)
         if assessment is None:
             raise ValueError(f"FeeAssessment '{assessment_id}' not found")
 
@@ -460,11 +486,7 @@ class FeeCollectionService:
                 f"Assessment '{assessment_id}' has status '{assessment.status}' and cannot be collected"
             )
 
-        already_collected = await self._session.scalar(
-            select(func.coalesce(func.sum(FeeCollection.amount), Decimal("0"))).where(
-                FeeCollection.fee_assessment_id == assessment_id
-            )
-        ) or Decimal("0")
+        already_collected = await self._collected(assessment_id)
         owed = assessment.amount - already_collected
         if amount > owed:
             raise ValueError(
@@ -529,6 +551,74 @@ class FeeCollectionService:
 
         await self._session.flush()
         return collection
+
+    # ── Reversal ──────────────────────────────────────────────────────────────
+
+    async def check_reversal(self, transaction_id: uuid.UUID) -> Reversible:
+        """Lock the fee, then return the payment if it can be reversed."""
+        from app.modules.ledger.service import LedgerService
+
+        collection = await self._session.get(FeeCollection, transaction_id)
+        if collection is None:
+            raise NothingToReverse
+        assessment = await self._lock_assessment(collection.fee_assessment_id)
+        assert assessment is not None  # noqa: S101 — foreign key
+        await LedgerService(self._session).require_not_reversed(collection.journal_entry_id)
+        if assessment.status not in ("partially_paid", "paid"):
+            raise CannotReverse(
+                f"This fee is {assessment.status}, so its payments can't be reversed."
+            )
+        return Reversible(
+            transaction_id=collection.id,
+            journal_entry_id=collection.journal_entry_id,
+            member_id=assessment.target_id if assessment.target_type == "member" else None,
+            amount=collection.amount,
+            label="Fee payment",
+            posted_at=collection.collected_at,
+        )
+
+    async def reverse(
+        self, transaction_id: uuid.UUID, *, reason: str, posted_by: uuid.UUID
+    ) -> Reversal:
+        """Take back a fee payment; the fee is owed again. Only from an approved reversal.
+
+        A payment that came out of the member's savings goes back there.
+        """
+        from app.modules.ledger.service import LedgerService
+        from app.modules.savings.service import SavingsService
+
+        subject = await self.check_reversal(transaction_id)
+        original = await self._session.get_one(FeeCollection, transaction_id)
+        entry = await LedgerService(self._session).reverse_journal_entry(
+            original.journal_entry_id, reason=reason, posted_by=posted_by
+        )
+        if original.method == "savings_deduction":
+            await SavingsService(self._session).record_reversal(
+                original_entry_id=subject.journal_entry_id,
+                reversal_entry_id=entry.id,
+                posted_by=posted_by,
+            )
+        row = FeeCollection(
+            fee_assessment_id=original.fee_assessment_id,
+            amount=-original.amount,
+            method=original.method,
+            collected_by=posted_by,
+            journal_entry_id=entry.id,
+            idempotency_key=f"reversal-{original.id}",
+            source_module=original.source_module,
+            source_id=original.source_id,
+        )
+        self._session.add(row)
+        await self._session.flush()
+
+        assessment = await self._session.get_one(FeeAssessment, original.fee_assessment_id)
+        assessment.status = (
+            "partially_paid" if await self._collected(assessment.id) > 0 else "assessed"
+        )
+        assessment.paid_at = None
+        await self._session.flush()
+        _log.info("fees.collection_reversed", collection_id=str(original.id))
+        return Reversal(transaction_id=row.id, journal_entry_id=entry.id)
 
     async def list_collections(self, assessment_id: uuid.UUID) -> list[FeeCollection]:
         result = await self._session.execute(

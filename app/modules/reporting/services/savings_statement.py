@@ -14,6 +14,7 @@ from sqlalchemy import delete, select
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.reporting._base import REVERSAL_IN, REVERSAL_OUT, reversal_entry_ids
 from app.modules.reporting.models import ReportRun, ReportSavingsStatementLine
 from app.modules.savings.models import SavingsAccount, SavingsTransaction
 
@@ -71,16 +72,17 @@ class SavingsStatementService:
                 )
             ).all()
 
+            reversals = await reversal_entry_ids(self._session, (txn for txn, _ in txn_rows))
             lines = []
             running_balances: dict[uuid.UUID, Decimal] = {}
             for txn, member_id in txn_rows:
                 acct_id = txn.savings_account_id
                 balance = running_balances.get(acct_id, Decimal("0"))
-                balance = (
-                    balance + txn.amount
-                    if txn.transaction_type in _CREDIT_TYPES
-                    else balance - txn.amount
-                )
+                money_in = txn.transaction_type in _CREDIT_TYPES
+                balance = balance + txn.amount if money_in else balance - txn.amount
+                shown_type = txn.transaction_type
+                if txn.journal_entry_id in reversals:
+                    shown_type = REVERSAL_IN if money_in else REVERSAL_OUT
                 running_balances[acct_id] = balance
 
                 lines.append(
@@ -91,7 +93,7 @@ class SavingsStatementService:
                         savings_account_id=acct_id,
                         member_id=member_id,
                         posted_at=txn.posted_at,
-                        transaction_type=txn.transaction_type,
+                        transaction_type=shown_type,
                         narration=txn.narration,
                         amount=txn.amount,
                         running_balance=balance,

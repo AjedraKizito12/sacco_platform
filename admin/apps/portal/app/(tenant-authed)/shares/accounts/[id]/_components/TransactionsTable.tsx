@@ -11,6 +11,7 @@ import {
   useTableUrlState,
 } from "@sacco/ui";
 import { transactionLabel } from "@/lib/transaction-labels";
+import { reversalColumn } from "@/components/reversals/reversal-column";
 import type { ShareTransactionOut } from "@sacco/schemas";
 
 const columns: DataTableProps<ShareTransactionOut>["columns"] = [
@@ -47,10 +48,15 @@ export function TransactionsTable({ rows }: { rows: ShareTransactionOut[] }) {
     return rows.slice(start, start + urlState.pageSize);
   }, [rows, urlState.page, urlState.pageSize]);
 
+  const withReversals = useMemo(
+    () => [...columns, reversalColumn<ShareTransactionOut>(rows, "share_transaction")],
+    [rows],
+  );
+
   return (
     <DataTable<ShareTransactionOut>
       id="share-transactions"
-      columns={columns}
+      columns={withReversals}
       data={pageRows}
       urlState={urlState}
       state={{ totalRows: rows.length, isError: false, isPermissionDenied: false }}

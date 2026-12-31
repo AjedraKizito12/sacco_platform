@@ -6,6 +6,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.modules.reversals.schemas import ReversalFields
+
 
 class SavingsProductIn(BaseModel):
     name: str
@@ -73,7 +75,7 @@ class WithdrawIn(BaseModel):
     narration: str | None = None
 
 
-class SavingsTransactionOut(BaseModel):
+class SavingsTransactionOut(ReversalFields):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

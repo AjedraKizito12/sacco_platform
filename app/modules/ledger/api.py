@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from app.core.db import TenantDB
 from app.modules.iam.dependencies import Staff, needs
 from app.modules.iam.permissions import ACCOUNT_LIST
+from app.modules.ledger.models import JournalEntry
 from app.modules.ledger.schemas import (
     AccountIn,
     AccountOut,
@@ -104,13 +105,22 @@ async def submit_manual_entry(
     )
 
 
+async def _entries_out(svc: LedgerService, entries: list[JournalEntry]) -> list[JournalEntryOut]:
+    reversed_by = {
+        link.reversal_of_id: link.id for link in await svc.reversal_links(e.id for e in entries)
+    }
+    out = [JournalEntryOut.model_validate(e) for e in entries]
+    for entry in out:
+        entry.reversed_by_id = reversed_by.get(entry.id)
+    return out
+
+
 @router.get("/journal-entries", response_model=list[JournalEntryOut])
 async def list_journal_entries(
     session: Session, user: Annotated[Staff, needs("ledger.view")]
 ) -> list[JournalEntryOut]:
     svc = LedgerService(session)
-    entries = await svc.list_journal_entries()
-    return [JournalEntryOut.model_validate(e) for e in entries]
+    return await _entries_out(svc, await svc.list_journal_entries())
 
 
 @router.get("/journal-entries/{entry_id}", response_model=JournalEntryOut)
@@ -122,4 +132,4 @@ async def get_journal_entry(
         entry = await svc.get_journal_entry(entry_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return JournalEntryOut.model_validate(entry)
+    return (await _entries_out(svc, [entry]))[0]

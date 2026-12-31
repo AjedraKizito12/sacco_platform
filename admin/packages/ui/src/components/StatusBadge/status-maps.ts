@@ -27,6 +27,7 @@ export type StatusEntity =
   | "notification_event"
   | "backup_run"
   | "backup_verification"
+  | "reversal"
   | "member_export"
   | "security_incident"
   | "support_access_request";
@@ -245,6 +246,13 @@ export const FEE_CHARGING_STATUS: StatusMap = {
   off: { variant: "neutral", label: "Off" },
 };
 
+/** A payment that was, or is about to be, taken back. */
+export const REVERSAL_STATUS: StatusMap = {
+  pending: { variant: "warning", label: "Reversal requested" },
+  reversed: { variant: "danger", label: "Reversed" },
+  reversal: { variant: "neutral", label: "Reversal" },
+};
+
 const ENTITY_MAPS: Record<StatusEntity, StatusMap> = {
   loan: LOAN_STATUS,
   member: MEMBER_STATUS,
@@ -269,6 +277,7 @@ const ENTITY_MAPS: Record<StatusEntity, StatusMap> = {
   notification_event: NOTIFICATION_EVENT_STATUS,
   backup_run: BACKUP_RUN_STATUS,
   backup_verification: BACKUP_VERIFICATION_STATUS,
+  reversal: REVERSAL_STATUS,
   member_export: MEMBER_EXPORT_STATUS,
   security_incident: SECURITY_INCIDENT_STATUS,
   support_access_request: SUPPORT_ACCESS_REQUEST_STATUS,

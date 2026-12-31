@@ -53,9 +53,11 @@ from app.modules.credit.services.disbursement import LoanDisbursementService
 from app.modules.credit.services.product import LoanProductService
 from app.modules.credit.services.repayment import LoanRepaymentService
 from app.modules.credit.services.restructuring import LoanRestructuringService
+from app.modules.credit.services.reversal import LoanRepaymentReversalService
 from app.modules.credit.services.write_off import LoanWriteOffService
 from app.modules.iam.dependencies import CurrentMember, Staff, needs
 from app.modules.maker_checker.service import ApprovalService
+from app.modules.reversals.service import ReversalService
 
 router = APIRouter(prefix="/credit", tags=["credit"])
 # Member self-service loans (read-only; scoped to the current member).
@@ -558,7 +560,14 @@ async def list_repayments(
 ) -> list[LoanRepaymentOut]:
     svc = LoanRepaymentService(session)
     repayments = await svc.list_repayments(loan_id)
-    return [LoanRepaymentOut.model_validate(r) for r in repayments]
+    notes = await ReversalService(session).notes("loan_repayment", repayments, for_staff=True)
+    standing = await LoanRepaymentReversalService(session).standing_repayments(loan_id)
+    out = [LoanRepaymentOut.model_validate(r) for r in repayments]
+    for r in out:
+        r.reversal = notes.get(r.id)
+        # Only the latest one that still counts.
+        r.can_reverse = r.reversal is None and r.id == standing[-1].id
+    return out
 
 
 # ── Schedule endpoint ─────────────────────────────────────────────────────────

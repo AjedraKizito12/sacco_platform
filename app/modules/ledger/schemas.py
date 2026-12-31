@@ -83,6 +83,10 @@ class JournalEntryOut(BaseModel):
     posted_by: uuid.UUID
     posted_at: datetime
     idempotency_key: str
+    reversal_of_id: uuid.UUID | None = None
+    reversal_reason: str | None = None
+    # The entry that took this one back, if any.
+    reversed_by_id: uuid.UUID | None = None
     lines: list[JournalLineOut] = []
 
     model_config = {"from_attributes": True}

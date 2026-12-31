@@ -1,6 +1,7 @@
 // admin/packages/schemas/src/shares.ts
 import { z } from "zod";
 import { idempotencyKey, intString, moneyString, uuid } from "./common";
+import type { ReversalFields } from "./reversals";
 
 export const openShareAccountSchema = z.object({
   member_id: uuid,
@@ -55,7 +56,7 @@ export interface ShareAccountWithBalanceOut extends ShareAccountOut {
   total_value: string;
 }
 
-export interface ShareTransactionOut {
+export interface ShareTransactionOut extends ReversalFields {
   id: string;
   share_account_id: string;
   transaction_type: string;

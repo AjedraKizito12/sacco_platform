@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 from app.modules.credit.models import Loan, LoanInstallment
 from app.modules.fees.models import FeeAssessment, FeeType
+from app.modules.reporting._base import REVERSAL_IN, REVERSAL_OUT, reversal_entry_ids
 from app.modules.savings.models import SavingsAccount, SavingsTransaction
 from app.modules.shares.models import (
     MemberShareAccount,
@@ -92,6 +93,7 @@ class MemberStatementService:
                     )
                 ).scalars()
             )
+            reversals = await reversal_entry_ids(self._session, txns)
             opening = Decimal("0")
             lines: list[dict[str, Any]] = []
             running = Decimal("0")
@@ -104,7 +106,12 @@ class MemberStatementService:
                 if to_date is not None and txn.posted_at >= _day_end_exclusive(to_date):
                     continue
                 running += signed
-                lines.append({"txn": txn, "signed": signed, "running": running})
+                shown_type = txn.transaction_type
+                if txn.journal_entry_id in reversals:
+                    shown_type = REVERSAL_IN if signed > 0 else REVERSAL_OUT
+                lines.append(
+                    {"txn": txn, "type": shown_type, "signed": signed, "running": running}
+                )
             closing = lines[-1]["running"] if lines else opening
             out.append(
                 {
@@ -141,6 +148,7 @@ class MemberStatementService:
                     )
                 ).scalars()
             )
+            reversals = await reversal_entry_ids(self._session, txns)
             total_quantity = 0
             total_value = Decimal("0")
             in_range: list[ShareTransaction] = []
@@ -160,6 +168,8 @@ class MemberStatementService:
                     "total_quantity": total_quantity,
                     "total_value": total_value,
                     "txns": in_range,
+                    # Which of them take a purchase back.
+                    "reversals": {t.id for t in in_range if t.journal_entry_id in reversals},
                 }
             )
         return out

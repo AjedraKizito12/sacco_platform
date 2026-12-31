@@ -49,7 +49,7 @@ class ChartOfAccount(AuditableMixin, Base):
     )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True), server_default="now()", nullable=False
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
@@ -100,9 +100,17 @@ class JournalEntry(Base):
     # FK omitted intentionally — actor may be a platform_user (cross-schema) or tenant_user.
     posted_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     posted_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP(timezone=True), server_default="now()", nullable=False
+        TIMESTAMP(timezone=True), server_default=func.now(), nullable=False
     )
     idempotency_key: Mapped[str] = mapped_column(Text, nullable=False)
+    # Set on an entry that takes another one back. The only record that an entry was
+    # reversed: written by LedgerService.reverse_journal_entry, never on the original.
+    reversal_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("journal_entries.id", name="fk_je_reversal_of"),
+        nullable=True,
+    )
+    reversal_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     lines: Mapped[list[JournalLine]] = relationship(
         "JournalLine", back_populates="entry", lazy="selectin"
@@ -110,6 +118,13 @@ class JournalEntry(Base):
 
     __table_args__ = (
         UniqueConstraint("idempotency_key", name="uq_je_idempotency_key"),
+        # Once only, whatever the app does.
+        UniqueConstraint("reversal_of_id", name="uq_je_reversal_of"),
+        CheckConstraint(
+            "(reversal_of_id IS NULL) = (reversal_reason IS NULL)"
+            " AND reversal_of_id IS DISTINCT FROM id AND btrim(reversal_reason) <> ''",
+            name="ck_je_reversal",
+        ),
         Index("ix_je_reference", "reference"),
         Index("ix_je_posted_at", "posted_at"),
     )

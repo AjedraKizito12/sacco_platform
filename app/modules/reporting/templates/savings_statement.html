@@ -40,7 +40,7 @@
         <td>{{ ln.posted_at.strftime('%Y-%m-%d') }}</td>
         <td>{{ ln.transaction_type | transaction_label }}</td>
         <td>{{ ln.narration or '—' }}</td>
-        <td class="num {% if ln.transaction_type in ('deposit', 'SYSTEM_CREDIT', 'EXTERNAL_CREDIT') %}cr{% else %}dr{% endif %}">
+        <td class="num {% if ln.transaction_type in ('deposit', 'SYSTEM_CREDIT', 'EXTERNAL_CREDIT', 'REVERSAL_CREDIT') %}cr{% else %}dr{% endif %}">
           {{ "{:,.4f}".format(ln.amount) }}
         </td>
         <td class="num">{{ "{:,.4f}".format(ln.running_balance) }}</td>

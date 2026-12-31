@@ -7,6 +7,8 @@ const LABELS: Record<string, string> = {
   SYSTEM_CREDIT: "Credit",
   EXTERNAL_CREDIT: "Loan payout",
   EXTERNAL_DEBIT: "Loan repayment",
+  REVERSAL_CREDIT: "Reversal",
+  REVERSAL_DEBIT: "Reversal",
   // Shares
   purchase: "Purchase",
   redemption: "Redemption",
@@ -15,6 +17,7 @@ const LABELS: Record<string, string> = {
   interest_booked: "Interest charged",
   interest_accrual: "Interest charged",
   repayment: "Repayment",
+  repayment_reversal: "Repayment reversed",
   penalty_assessed: "Penalty",
   write_off: "Write-off",
   recovery: "Write-off recovered",

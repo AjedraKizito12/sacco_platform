@@ -9,6 +9,7 @@ import {
   Money,
   useTableUrlState,
 } from "@sacco/ui";
+import { reversalColumn } from "@/components/reversals/reversal-column";
 import type { FeeCollectionOut } from "@sacco/schemas";
 
 const columns: DataTableProps<FeeCollectionOut>["columns"] = [
@@ -34,10 +35,15 @@ export function CollectionsTable({ rows }: { rows: FeeCollectionOut[] }) {
     return rows.slice(start, start + urlState.pageSize);
   }, [rows, urlState.page, urlState.pageSize]);
 
+  const withReversals = useMemo(
+    () => [...columns, reversalColumn<FeeCollectionOut>(rows, "fee_collection")],
+    [rows],
+  );
+
   return (
     <DataTable<FeeCollectionOut>
       id="fee-collections"
-      columns={columns}
+      columns={withReversals}
       data={pageRows}
       urlState={urlState}
       state={{ totalRows: rows.length, isError: false, isPermissionDenied: false }}

@@ -67,6 +67,7 @@ ROUTES: dict[tuple[str, str], set[str]] = {
     ("POST", "/members/{member_id}/status-change"): {"members.status_request"},
     ("GET", "/organization/kyc"): {"settings.view"},
     ("PUT", "/organization/kyc"): {"settings.organization"},
+    ("POST", "/reversals"): {"reversals.request"},
     ("POST", "/shares/products"): {"shares.manage_products"},
     ("GET", "/shares/products"): {"shares.view"},
     ("GET", "/shares/products/{product_id}"): {"shares.view"},
@@ -260,9 +261,11 @@ def test_starting_roles_are_usable_and_follow_the_duties() -> None:
 def test_every_sacco_operation_names_who_requests_and_approves_it() -> None:
     sacco = {
         op for op in approval_registry
-        if op.split(".")[0] in {"credit", "ledger", "members", "savings", "shares"}
+        if op.split(".")[0] in {
+            "credit", "ledger", "members", "savings", "shares", "transactions"
+        }
     }
-    assert len(sacco) == 9
+    assert len(sacco) == 10
     for op in sacco:
         assert BY_KEY[operation_type_permissions[op]].kind == "approve"
         assert BY_KEY[request_permissions[op]].kind == "work"

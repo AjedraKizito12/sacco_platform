@@ -114,7 +114,8 @@ class FeeAssessment(AuditableMixin, Base):
 
 
 class FeeCollection(AuditableMixin, Base):
-    """One row per payment toward an assessment. Append-only."""
+    """One row per payment toward an assessment, or per payment taken back
+    (negative amount). Append-only."""
 
     __tablename__ = "fee_collections"
 
@@ -136,7 +137,8 @@ class FeeCollection(AuditableMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("idempotency_key", name="uq_fc_idempotency_key"),
-        CheckConstraint("amount > 0", name="ck_fc_amount"),
+        # Negative only on a row that reverses another one.
+        CheckConstraint("amount <> 0", name="ck_fc_amount"),
         CheckConstraint(
             "method IN ('savings_deduction', 'cash', 'journal_voucher')",
             name="ck_fc_method",

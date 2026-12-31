@@ -27,6 +27,7 @@ import { exports } from "./exports";
 import { security } from "./security";
 import { staff } from "./staff";
 import { supportAccess } from "./supportAccess";
+import { reversals } from "./reversals";
 
 export function buildResources(api: FetchClient) {
   return {
@@ -58,6 +59,7 @@ export function buildResources(api: FetchClient) {
     security: security(api),
     staff: staff(api),
     supportAccess: supportAccess(api),
+    reversals: reversals(api),
   } as const;
 }
 

@@ -30,6 +30,7 @@ from app.modules.fees.service import (
 )
 from app.modules.iam.dependencies import CurrentMember, Staff, needs
 from app.modules.ledger.service import LedgerService
+from app.modules.reversals.service import ReversalService
 
 router = APIRouter(prefix="/fees", tags=["fees"])
 # Member self-service fees (read-only; scoped to the current member).
@@ -203,7 +204,11 @@ async def get_assessment(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     data = FeeAssessmentOut.model_validate(assessment).model_dump()
-    data["collections"] = [FeeCollectionOut.model_validate(c) for c in collections]
+    notes = await ReversalService(session).notes("fee_collection", collections, for_staff=True)
+    data["collections"] = out = [FeeCollectionOut.model_validate(c) for c in collections]
+    for c in out:
+        c.reversal = notes.get(c.id)
+        c.can_reverse = c.reversal is None and assessment.status in ("partially_paid", "paid")
     return FeeAssessmentDetailOut.model_validate(data)
 
 

@@ -31,10 +31,11 @@ def _context() -> dict[str, object]:
             "account": SimpleNamespace(product_name="Ordinary Savings"),
             "opening_balance": Decimal("0.0000"),
             "closing_balance": Decimal("1500.0000"),
-            "lines": [{"txn": savings_txn, "signed": Decimal("1500"), "running": Decimal("1500.0000")}],
+            "lines": [{"txn": savings_txn, "type": "deposit", "signed": Decimal("1500"), "running": Decimal("1500.0000")}],
         }
     ]
     share_txn = SimpleNamespace(
+        id="st-1",
         posted_at=datetime(2026, 1, 1, 10, tzinfo=UTC),
         transaction_type="purchase",
         quantity=10,
@@ -47,6 +48,7 @@ def _context() -> dict[str, object]:
             "total_quantity": 10,
             "total_value": Decimal("500.0000"),
             "txns": [share_txn],
+            "reversals": set(),
         }
     ]
     installment = SimpleNamespace(

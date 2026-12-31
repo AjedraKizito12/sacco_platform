@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 
 from app.core.idempotency import ensure_same_request
 from app.core.outbox.publisher import EventPublisher
+from app.modules.ledger.reversible import CannotReverse, NothingToReverse, Reversal, Reversible
 from app.modules.savings.models import SavingsAccount, SavingsProduct, SavingsTransaction
 
 if TYPE_CHECKING:
@@ -38,6 +39,20 @@ _log = structlog.get_logger(__name__)
 # sets, matching the reporting statements' definition.
 _CREDIT_TYPES: tuple[str, ...] = ("deposit", "SYSTEM_CREDIT", "EXTERNAL_CREDIT")
 _DEBIT_TYPES: tuple[str, ...] = ("withdrawal", "SYSTEM_DEBIT", "EXTERNAL_DEBIT")
+
+# What a row becomes when it is taken back.
+_OPPOSITE = {
+    **dict(zip(_CREDIT_TYPES, _DEBIT_TYPES, strict=True)),
+    **dict(zip(_DEBIT_TYPES, _CREDIT_TYPES, strict=True)),
+}
+# The rest are half of a fee payment, loan payout or repayment.
+REVERSIBLE_TYPES = ("deposit", "withdrawal")
+_PLAIN_NAMES = {"SYSTEM_DEBIT": "fee payment", "EXTERNAL_DEBIT": "loan repayment"}
+
+
+def reversal_narration(transaction_type: str, posted_at: datetime) -> str:
+    name = _PLAIN_NAMES.get(transaction_type, transaction_type)
+    return f"Reversal of {name} of {posted_at:%d %b %Y}"
 
 
 class SavingsService:
@@ -496,6 +511,108 @@ class SavingsService:
             approval_id=str(request.id),
         )
         return request.id
+
+    # ── Reversal ──────────────────────────────────────────────────────────────
+
+    async def check_reversal(self, transaction_id: uuid.UUID) -> Reversible:
+        """Lock the account, then return the deposit or withdrawal if it can be reversed.
+
+        A deposit is taken back only from money that is still there and not pledged as
+        a guarantee. The product's minimum balance doesn't apply: it limits what a
+        member takes out, and this money should never have been in.
+        """
+        txn = await self._session.get(SavingsTransaction, transaction_id)
+        if txn is None:
+            raise NothingToReverse
+        await self.lock_accounts([txn.savings_account_id])
+
+        from app.modules.ledger.service import LedgerService
+
+        await LedgerService(self._session).require_not_reversed(txn.journal_entry_id)
+        if txn.transaction_type not in REVERSIBLE_TYPES:
+            raise CannotReverse(
+                "This movement belongs to a fee or a loan. Reverse the fee payment or the "
+                "loan repayment instead."
+            )
+        account = await self.get_account(txn.savings_account_id)
+        if txn.transaction_type == "deposit":
+            available = await self.get_available_balance(account.id)
+            if available < txn.amount:
+                raise CannotReverse(
+                    f"This deposit of {txn.amount:,.2f} can't be reversed: only "
+                    f"{max(available, Decimal('0')):,.2f} is still free in the account. The "
+                    "rest has been spent or is held as a loan guarantee."
+                )
+        return Reversible(
+            transaction_id=txn.id,
+            journal_entry_id=txn.journal_entry_id,
+            member_id=account.member_id,
+            amount=txn.amount,
+            label=f"Savings {txn.transaction_type}",
+            posted_at=txn.posted_at,
+        )
+
+    async def reverse(
+        self, transaction_id: uuid.UUID, *, reason: str, posted_by: uuid.UUID
+    ) -> Reversal:
+        """Take back a deposit or withdrawal. Only from an approved reversal."""
+        subject = await self.check_reversal(transaction_id)
+
+        from app.modules.ledger.service import LedgerService
+
+        entry = await LedgerService(self._session).reverse_journal_entry(
+            subject.journal_entry_id, reason=reason, posted_by=posted_by
+        )
+        row = await self.record_reversal(
+            original_entry_id=subject.journal_entry_id,
+            reversal_entry_id=entry.id,
+            posted_by=posted_by,
+        )
+        return Reversal(transaction_id=row.id, journal_entry_id=entry.id)
+
+    async def record_reversal(
+        self,
+        *,
+        original_entry_id: uuid.UUID,
+        reversal_entry_id: uuid.UUID,
+        posted_by: uuid.UUID,
+    ) -> SavingsTransaction:
+        """Write the opposite of the savings row a journal entry belongs to.
+
+        The ledger entry has ALREADY been posted. Also used when a fee or a loan
+        repayment that was taken from savings is reversed. The balance queries need no
+        special case: the row is of the ordinary opposite type.
+        NOT callable from API routes.
+        """
+        original = (
+            await self._session.scalars(
+                select(SavingsTransaction).where(
+                    SavingsTransaction.journal_entry_id == original_entry_id
+                )
+            )
+        ).one()
+        row = SavingsTransaction(
+            savings_account_id=original.savings_account_id,
+            transaction_type=_OPPOSITE[original.transaction_type],
+            amount=original.amount,
+            # Members see this. The reason is for staff and stays on the ledger entry.
+            narration=reversal_narration(original.transaction_type, original.posted_at),
+            journal_entry_id=reversal_entry_id,
+            posted_by=posted_by,
+            idempotency_key=f"reversal-{original.id}",
+            source_module=original.source_module,
+            source_id=original.source_id,
+            reason="REFUND" if original.reason is not None else None,
+        )
+        self._session.add(row)
+        await self._session.flush()
+        _log.info(
+            "savings.reversed",
+            savings_account_id=str(original.savings_account_id),
+            transaction_id=str(original.id),
+            amount=str(original.amount),
+        )
+        return row
 
     # ── System-initiated debits/credits ───────────────────────────────────────
 

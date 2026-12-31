@@ -28,4 +28,5 @@ export const AUDIT_OPERATION_OPTIONS = [
   { value: "insert", label: "Insert" },
   { value: "update", label: "Update" },
   { value: "delete", label: "Delete" },
+  { value: "reverse", label: "Reverse" },
 ] as const;
