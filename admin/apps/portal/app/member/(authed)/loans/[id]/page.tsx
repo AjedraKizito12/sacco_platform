@@ -18,6 +18,8 @@ interface MemberLoan {
   principal_amount: string;
   outstanding_principal: string;
   accrued_interest: string;
+  accrued_penalties: string;
+  total_owed: string;
   annual_interest_rate: string;
 }
 
@@ -78,6 +80,16 @@ export default async function MemberLoanDetailPage({
         <div className="flex justify-between gap-4">
           <span className="text-[var(--text-secondary)]">Interest owed</span>
           <Money amount={loan.accrued_interest} />
+        </div>
+        <div className="flex justify-between gap-4">
+          <span className="text-[var(--text-secondary)]">Penalties owed</span>
+          <Money amount={loan.accrued_penalties} />
+        </div>
+        <div className="flex justify-between gap-4">
+          <span className="text-[var(--text-secondary)]">Total owed</span>
+          <span className="font-semibold">
+            <Money amount={loan.total_owed} />
+          </span>
         </div>
         <div className="flex justify-between gap-4">
           <span className="text-[var(--text-secondary)]">Interest rate</span>

@@ -24,6 +24,8 @@ from app.modules.credit.models import (
     LoanRepayment,
     LoanRestructuring,
 )
+from app.modules.credit.services.snapshot import LoanSnapshotService
+from app.modules.fees.penalties import LoanPenaltyService
 from app.modules.ledger.models import JournalEntry
 from app.modules.ledger.reversible import CannotReverse, NothingToReverse, Reversal, Reversible
 from app.modules.ledger.service import LedgerService
@@ -104,6 +106,8 @@ class LoanRepaymentReversalService:
                 "This repayment took in more than was owed, and the extra was never posted "
                 "to the ledger. Correct it with a manual journal entry."
             )
+
+        await LoanPenaltyService(self._session).check_take_back(repayment.id)
 
         # A write-off, recovery or new schedule worked from the balance this repayment left.
         write_offs = list(
@@ -208,10 +212,8 @@ class LoanRepaymentReversalService:
 
         loan.accrued_interest += repayment.interest_applied
         loan.outstanding_principal += repayment.principal_applied
-        loan.accrued_penalties += repayment.penalties_applied
         loan.total_paid_interest -= repayment.interest_applied
         loan.total_paid_principal -= repayment.principal_applied
-        loan.total_paid_penalties -= repayment.penalties_applied
         previous = plan.remaining[-1] if plan.remaining else None
         loan.last_repayment_at = previous.created_at if previous else None
         loan.last_repayment_amount = previous.amount if previous else None
@@ -242,6 +244,10 @@ class LoanRepaymentReversalService:
         )
         self._session.add(row)
         await self._session.flush()
+        await LoanPenaltyService(self._session).take_back(
+            repayment.id, journal_entry_id=entry.id, posted_by=posted_by
+        )
+        await LoanSnapshotService(self._session).refresh_penalties(loan.id)
 
         # Taken from the member's savings: it goes back there.
         if await self._session.scalar(

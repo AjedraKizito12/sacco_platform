@@ -890,9 +890,20 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
   new installments and never add interest. For both methods the interest receivable of
   a loan equals its `accrued_interest`; `scripts/check_loan_interest.py` (read only)
   lists loans where it doesn't.
-- Loan penalties are fees. The authoritative penalty record is `fee_assessments` with
-  `target_type='loan'`. The credit module snapshots `accrued_penalties`; it does not store
-  penalty history. There is no `loan_penalty_charges` table.
+- Loan penalties are fees. The only penalty record is `fee_assessments` with
+  `target_type='loan'` and its `fee_collections`. `accrued_penalties` and
+  `total_paid_penalties` are worked out from them (`LoanSnapshotService.refresh_penalties`)
+  in the transaction that charges, collects, waives or takes back a penalty. Never add to or
+  subtract from them, and never update them from an event: that is what left them at zero.
+  - Lock the loan first, then the penalty (`lock_assessment` does), then savings.
+  - A repayment pays interest, then principal, then penalties, oldest first. It credits each
+    penalty's own receivable account and writes a `loan_repayment` collection against its one
+    journal entry (`LoanPenaltyService`). Such a collection is reversed only with the repayment.
+  - Only a `disbursed` or `in_arrears` loan can be charged. A loan closes through
+    `close_if_settled` only, so never with a penalty unpaid; taking back a penalty payment
+    reopens it. A write-off, a recovery and new terms leave penalties alone.
+  - Nothing charges penalties by itself: staff do, under Fees. A penalty's receivable account
+    may not be the loan's principal or interest account.
 - Loan write-off is the only operation that decreases `outstanding_principal` without a
   member payment. It requires maker-checker with quorum=2 above the product's
   `write_off_threshold`. At or below it, someone who may approve write-offs
@@ -903,9 +914,10 @@ the original design. Its platform-side approval was replaced on 2026-12-28.
 - `SavingsService.record_external_credit` and `record_external_debit` are the only permitted
   paths for the credit module to create savings transaction rows. Never call savings
   `system_debit`/`system_credit` from the credit module.
-- The fees module may call only three things in the credit module:
-  `CreditQueryService.find_loans_eligible_for_fee`, `CreditQueryService.borrower_of` and
-  `LoanSnapshotService.waive_penalty`. No other direct calls between modules.
+- The fees module may call only these in the credit module: `CreditQueryService`'s
+  `find_loans_eligible_for_fee`, `borrower_of` and `loan_references`, and
+  `LoanSnapshotService`'s `lock` and `refresh_penalties`. The credit module settles penalties
+  only through `LoanPenaltyService` (`app/modules/fees/penalties.py`).
 - Disbursement payout account: `member_savings` credits the savings product's
   liability GL and writes an `EXTERNAL_CREDIT` savings row in the same
   transaction; `disbursement_account_id` is the borrower's savings account

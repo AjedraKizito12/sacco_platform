@@ -56,6 +56,7 @@ class LoanPortfolioRowOut(BaseModel):
     status: str
     outstanding_principal: Decimal
     accrued_interest: Decimal
+    accrued_penalties: Decimal
     total_written_off: Decimal
     days_in_arrears: int
     aging_bucket: str

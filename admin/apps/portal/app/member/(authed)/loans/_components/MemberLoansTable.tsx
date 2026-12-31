@@ -15,6 +15,8 @@ export interface MemberLoanRow {
   loan_reference: string;
   status: string;
   outstanding_principal: string;
+  /** Principal, interest and penalties. */
+  total_owed: string;
 }
 
 const columns: DataTableProps<MemberLoanRow>["columns"] = [
@@ -34,8 +36,14 @@ const columns: DataTableProps<MemberLoanRow>["columns"] = [
   {
     id: "outstanding_principal",
     accessorKey: "outstanding_principal",
-    header: "Outstanding",
+    header: "Principal left",
     cell: ({ row }) => <Money amount={row.original.outstanding_principal} />,
+  },
+  {
+    id: "total_owed",
+    accessorKey: "total_owed",
+    header: "Total owed",
+    cell: ({ row }) => <Money amount={row.original.total_owed} />,
   },
   {
     id: "status",

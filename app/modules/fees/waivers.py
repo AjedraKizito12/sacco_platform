@@ -19,7 +19,7 @@ from app.core.audit.service import TenantAuditService
 from app.core.idempotency import ensure_same_request
 from app.core.outbox.publisher import EventPublisher
 from app.modules.fees.models import FeeAssessment, FeeType
-from app.modules.fees.service import WAIVE_OPERATION, FeeCollectionService
+from app.modules.fees.service import WAIVE_OPERATION, FeeCollectionService, loan_sub_ledger
 from app.modules.ledger.service import LedgerService
 from app.modules.maker_checker.models.tenant import TenantApprovalRequest
 from app.modules.maker_checker.registry import ExecutionBlocked
@@ -183,8 +183,8 @@ class FeeWaiverService:
         if assessment.target_type == "loan":
             from app.modules.credit.services.snapshot import LoanSnapshotService
 
-            await LoanSnapshotService(self._session).waive_penalty(
-                loan_id=assessment.target_id, amount=owed
+            await LoanSnapshotService(self._session).refresh_penalties(
+                assessment.target_id
             )
 
         await self._audit(
@@ -222,11 +222,7 @@ class FeeWaiverService:
         charged = await ledger.get_journal_entry(assessment.journal_entry_id)
         receivable = next(line for line in charged.lines if line.debit_amount > 0)
         income = next(line for line in charged.lines if line.credit_amount > 0)
-        sub_ledger = (
-            {"sub_ledger_type": "loan", "sub_ledger_id": assessment.target_id}
-            if assessment.target_type == "loan"
-            else {}
-        )
+        sub_ledger = loan_sub_ledger(assessment.target_type, assessment.target_id)
         entry = await ledger.post_journal_entry(
             reference=f"FEE-WAIVE-{assessment.id}",
             description=f"Fee waived: {subject.fee_name} ({reason})",

@@ -85,7 +85,9 @@
   {% for l in loans %}
   <h3>{{ l.loan.loan_reference }} — {{ l.loan.status }},
       principal {{ "{:,.4f}".format(l.loan.principal_amount) }},
-      outstanding {{ "{:,.4f}".format(l.loan.outstanding_principal) }}</h3>
+      outstanding {{ "{:,.4f}".format(l.loan.outstanding_principal) }},
+      interest owed {{ "{:,.4f}".format(l.loan.accrued_interest) }},
+      penalties owed {{ "{:,.4f}".format(l.loan.accrued_penalties) }}</h3>
   {% if not l.installments %}<p class="empty">No schedule.</p>{% else %}
   <table>
     <thead><tr><th>#</th><th>Due Date</th><th class="num">Principal</th><th class="num">Interest</th><th class="num">Total Due</th><th>Status</th></tr></thead>

@@ -155,6 +155,15 @@ class FeeAssessmentDetailOut(FeeAssessmentOut):
     can_waive: bool = False
 
 
+class MemberFeeOut(FeeAssessmentOut):
+    """A member's own fee, or a penalty on one of their loans."""
+
+    fee_name: str
+    # Set for a penalty.
+    loan_reference: str | None = None
+    owed: Decimal
+
+
 class FeeWaiverIn(BaseModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=5, max_length=500)]
     idempotency_key: str = Field(..., min_length=1, max_length=200)

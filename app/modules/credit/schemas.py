@@ -10,7 +10,7 @@ import uuid  # noqa: TC003
 from datetime import date, datetime  # noqa: TC003
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.modules.reversals.schemas import ReversalFields
 
@@ -191,6 +191,12 @@ class LoanOut(BaseModel):
     maturity_date: date | None
     disbursed_at: datetime | None
     created_at: datetime
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def total_owed(self) -> Decimal:
+        """What settles the loan today: principal, interest and penalties."""
+        return self.outstanding_principal + self.accrued_interest + self.accrued_penalties
 
 
 class DisburseIn(BaseModel):

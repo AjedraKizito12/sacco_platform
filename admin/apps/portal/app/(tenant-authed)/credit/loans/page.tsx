@@ -23,6 +23,7 @@ export default async function LoansPage() {
       member_label: m ? `${m.full_name} (${m.member_number})` : l.member_id,
       principal_amount: l.principal_amount,
       outstanding_principal: l.outstanding_principal,
+    total_owed: l.total_owed,
       status: l.status,
     };
   });

@@ -16,7 +16,7 @@ from decimal import Decimal
 
 import structlog
 from sqlalchemy import func, select, text
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
 from app.workers.celery_app import celery_app
@@ -331,9 +331,42 @@ async def _reconcile_for_tenant(schema_name: str, engine: AsyncEngine) -> int:
                         error=str(audit_exc),
                     )
 
+        drift_count += await _penalty_drift(session, schema_name)
         await session.commit()
 
     return drift_count
+
+
+async def _penalty_drift(session: AsyncSession, schema_name: str) -> int:
+    """Loans whose penalties differ from their fee records. Reported, never corrected."""
+    from app.core.audit.service import TenantAuditService
+    from app.modules.credit.models import Loan
+    from app.modules.fees.penalties import LoanPenaltyService
+
+    drifted = 0
+    for loan in await session.scalars(select(Loan).where(Loan.status != "disbursing")):
+        owed, paid = await LoanPenaltyService(session).totals(loan.id)
+        if (loan.accrued_penalties, loan.total_paid_penalties) == (owed, paid):
+            continue
+        drifted += 1
+        _log.error(
+            "loan_penalty_drift",
+            schema=schema_name,
+            loan_id=str(loan.id),
+            loan_reference=loan.loan_reference,
+            snapshot_penalties=str(loan.accrued_penalties),
+            penalties_owed=str(owed),
+        )
+        await TenantAuditService(session).record(
+            table_name="loans",
+            record_id=loan.id,
+            operation="loan_snapshot_drift_detected",
+            actor_type="system",
+            actor_id=_SYSTEM_ACTOR,
+            before_state={"accrued_penalties": str(loan.accrued_penalties)},
+            after_state={"penalties_owed": str(owed)},
+        )
+    return drifted
 
 
 async def _run_reconcile_snapshots() -> dict[str, int]:

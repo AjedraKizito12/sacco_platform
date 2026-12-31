@@ -38,7 +38,7 @@ const row: LoanRow = {
   loan_reference: "LN-202606-000001",
   member_label: "Ada Loan (M-0001)",
   principal_amount: "1000000.00",
-  outstanding_principal: "900000.00",
+  outstanding_principal: "900000.00", total_owed: "912000.00",
   status: "disbursed",
 };
 

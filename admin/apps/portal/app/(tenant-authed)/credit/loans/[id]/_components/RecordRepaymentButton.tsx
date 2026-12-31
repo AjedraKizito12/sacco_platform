@@ -9,6 +9,7 @@ import {
   Button,
   FormDialog,
   FormField,
+  Money,
   MoneyInput,
   Textarea,
   toast,
@@ -26,9 +27,11 @@ import { toastPostError, useIdempotencyKey } from "@/lib/idempotency";
 
 export function RecordRepaymentButton({
   loanId,
+  owed,
   glAccounts,
 }: {
   loanId: string;
+  owed: string;
   glAccounts: GlAccountOption[];
 }) {
   const router = useRouter();
@@ -82,7 +85,7 @@ export function RecordRepaymentButton({
       {open ? (
         <FormDialog
           title="Record repayment"
-          description="Post a repayment against this loan."
+          description="It pays interest first, then principal, then penalties. To clear a penalty sooner, take its payment under Fees."
           onDismiss={() => setOpen(false)}
           onSubmit={form.handleSubmit((values) => mutation.mutate(values))}
           footer={
@@ -92,6 +95,9 @@ export function RecordRepaymentButton({
             </>
           }
         >
+          <p className="text-[13px] text-[var(--text-secondary)]">
+            Total owed today: <Money amount={owed} />
+          </p>
           <FormField control={form.control} name="amount" label="Amount" required
             render={({ field, id, describedBy, invalid }) => (
               <MoneyInput id={id} aria-describedby={describedBy} aria-invalid={invalid}

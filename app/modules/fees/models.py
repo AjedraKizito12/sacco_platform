@@ -152,7 +152,7 @@ class FeeCollection(AuditableMixin, Base):
         # Negative only on a row that reverses another one.
         CheckConstraint("amount <> 0", name="ck_fc_amount"),
         CheckConstraint(
-            "method IN ('savings_deduction', 'cash', 'journal_voucher')",
+            "method IN ('savings_deduction', 'cash', 'journal_voucher', 'loan_repayment')",
             name="ck_fc_method",
         ),
         Index("ix_fc_assessment_id", "fee_assessment_id"),

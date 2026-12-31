@@ -16,7 +16,7 @@ from app.modules.credit.models import Loan
 from app.modules.credit.services.statement import LoanStatementService
 from app.modules.credit.services.write_off import LoanWriteOffService
 from app.modules.fees.models import FeeAssessment, FeeType
-from app.modules.fees.service import FeeAssessmentService, FeeCollectionService
+from app.modules.fees.service import FeeCollectionService
 from app.modules.fees.waivers import CannotWaive, FeeWaiverService, NothingToWaive
 from app.modules.ledger.models import JournalEntry, JournalLine
 from app.modules.ledger.reversible import CannotReverse
@@ -66,27 +66,6 @@ async def balances(books: Books) -> tuple[Decimal, Decimal]:  # noqa: F811
             await ledger.get_account_balance(books.accounts["fee_receivable_id"]),
             await ledger.get_account_balance(books.accounts["fee_income_id"]),
         )
-
-    return await books.run(step)
-
-
-async def penalty(books: Books, loan: Loan, amount: str) -> uuid.UUID:  # noqa: F811
-    """A charge on a loan, counted by the loan as its event consumer would."""
-
-    async def step(s: Any) -> uuid.UUID:
-        code = f"PEN_{uuid.uuid4().hex[:6]}"
-        fee_type = FeeType(
-            code=code, name="Late payment", applicable_to="loan", amount_kind="fixed",
-            amount=D(amount), currency="UGX", trigger_kind="manual", requires_collection=False,
-            gl_income_account_code="4200", gl_receivable_account_code="1400",
-        )
-        s.add(fee_type)
-        await s.flush()
-        made = await FeeAssessmentService(s).assess(
-            fee_type=fee_type, target_type="loan", target_id=loan.id, period_start=date.today(),
-            period_end=None, triggered_by_event_id=None, actor=STAFF, idempotency_key=code,
-        )
-        return made.id
 
     return await books.run(step)
 
@@ -247,9 +226,8 @@ async def test_large_waivers_need_two_people(books: Books) -> None:  # noqa: F81
 async def test_a_penalty_comes_off_the_loan(books: Books) -> None:  # noqa: F811
     ann = await books.member("Ann")
     loan = await books.loan(amount="12000", borrower=ann)
-    fee = await penalty(books, loan, "500")
+    fee = await books.penalty(loan, "500")
     await books.collect(fee, "200")
-    await books.run(lambda s: s.execute(update(Loan).values(accrued_penalties=D("300"))))
     request = await books.run(ask(fee))
     payload = (await books.run(lambda s: s.get(TenantApprovalRequest, request))).payload
     assert (payload["member"], payload["loan"]) == ("Ann", loan.loan_reference)
@@ -270,21 +248,11 @@ async def test_a_penalty_comes_off_the_loan(books: Books) -> None:  # noqa: F811
     assert not any("ill" in x.description for x in statement)
 
 
-async def test_a_penalty_the_loan_never_counted(books: Books) -> None:  # noqa: F811
-    """No event tells the loan about penalties today, so it often holds none."""
-    loan = await books.loan(amount="12000")
-    fee = await penalty(books, loan, "500")
-    await waive(books, fee)
-    assert (await books.run(lambda s: s.get(Loan, loan.id))).accrued_penalties == 0
-    assert await balances(books) == (0, 0)
-
-
 async def test_a_loan_that_owed_only_the_penalty_is_closed(books: Books) -> None:  # noqa: F811
     ann = await books.member("Ann", "12000")
     loan = await books.loan(ann, amount="12000")
-    fee = await penalty(books, loan, "500")
-    await books.run(lambda s: s.execute(update(Loan).values(accrued_penalties=D("500"))))
-    payment = await books.repay(loan, await books.owed(loan))
+    fee = await books.penalty(loan, "500")
+    payment = await books.repay(loan, await books.owed(loan) - 500)
     open_still = await books.run(lambda s: s.get(Loan, loan.id))
     assert (open_still.status, open_still.closed_at) == ("disbursed", None)
     await waive(books, fee)
@@ -301,7 +269,7 @@ async def test_a_loan_that_owed_only_the_penalty_is_closed(books: Books) -> None
 
 async def test_a_penalty_on_a_written_off_loan(books: Books) -> None:  # noqa: F811
     loan = await books.loan(amount="12000")
-    fee = await penalty(books, loan, "500")
+    fee = await books.penalty(loan, "500")
 
     async def write_off(s: Any) -> None:
         await LoanWriteOffService(s)._execute_write_off(

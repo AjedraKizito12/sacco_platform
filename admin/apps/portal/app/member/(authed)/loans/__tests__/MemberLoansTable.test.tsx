@@ -43,6 +43,7 @@ describe("MemberLoansTable", () => {
               loan_reference: "L-1",
               status: "disbursed",
               outstanding_principal: "1000.00",
+              total_owed: "1000.00",
             },
           ]}
         />

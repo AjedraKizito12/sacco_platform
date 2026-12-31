@@ -77,6 +77,13 @@ class CreditQueryService:
         ).one_or_none()
         return (row.member_id, row.loan_reference) if row is not None else None
 
+    async def loan_references(self, member_id: uuid.UUID) -> dict[uuid.UUID, str]:
+        """A member's loans. For the fees module, to list the penalties on them."""
+        rows = await self._session.execute(
+            select(Loan.id, Loan.loan_reference).where(Loan.member_id == member_id)
+        )
+        return {row.id: row.loan_reference for row in rows}
+
     async def count_applications_awaiting_decision(self) -> int:
         """Count loan applications in an operator's review queue.
 
@@ -136,6 +143,7 @@ class CreditQueryService:
                     .join(LoanInstallment, LoanInstallment.loan_id == Loan.id)
                     .where(
                         Loan.status.in_(["disbursed", "in_arrears"]),
+                        LoanInstallment.is_superseded.is_(False),
                         LoanInstallment.due_date < as_of_date,
                         LoanInstallment.status.in_(["pending", "partial", "overdue"]),
                     )

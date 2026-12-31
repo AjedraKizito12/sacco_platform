@@ -34,6 +34,7 @@
         <th>Status</th>
         <th class="num">Outstanding</th>
         <th class="num">Accrued Int.</th>
+        <th class="num">Penalties</th>
         <th class="num">Written Off</th>
         <th class="num">Days Arrears</th>
         <th>Aging</th>
@@ -50,6 +51,7 @@
         <td>{{ r.status }}</td>
         <td class="num">{{ "{:,.4f}".format(r.outstanding_principal) }}</td>
         <td class="num">{{ "{:,.4f}".format(r.accrued_interest) }}</td>
+        <td class="num">{{ "{:,.4f}".format(r.accrued_penalties) }}</td>
         <td class="num">{{ "{:,.4f}".format(r.total_written_off) }}</td>
         <td class="num">{{ r.days_in_arrears }}</td>
         <td class="badge-{{ r.aging_bucket }}">{{ r.aging_bucket }}</td>

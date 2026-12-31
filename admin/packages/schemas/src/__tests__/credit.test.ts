@@ -289,7 +289,7 @@ describe("loans servicing schemas (3d-3)", () => {
       id: "l1", loan_reference: "LN-202606-000001", loan_application_id: "a1",
       loan_product_id: "p1", member_id: "m1", status: "disbursed",
       principal_amount: "1000000.0000", outstanding_principal: "900000.0000",
-      accrued_interest: "0.0000", accrued_penalties: "0.0000",
+      accrued_interest: "0.0000", accrued_penalties: "0.0000", total_owed: "0.00",
       annual_interest_rate: "18.5000", interest_method: "reducing_balance",
       repayment_frequency: "monthly", term_periods: 12,
       disbursement_destination: "cash", first_repayment_due: "2026-07-01",

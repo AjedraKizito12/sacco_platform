@@ -10,6 +10,7 @@ import {
   useTableUrlState,
 } from "@sacco/ui";
 import { reversalColumn } from "@/components/reversals/reversal-column";
+import { transactionLabel } from "@/lib/transaction-labels";
 import type { FeeCollectionOut } from "@sacco/schemas";
 
 const columns: DataTableProps<FeeCollectionOut>["columns"] = [
@@ -19,7 +20,12 @@ const columns: DataTableProps<FeeCollectionOut>["columns"] = [
     header: "Amount",
     cell: ({ row }) => <Money amount={row.original.amount} />,
   },
-  { id: "method", accessorKey: "method", header: "Method" },
+  {
+    id: "method",
+    accessorKey: "method",
+    header: "Method",
+    cell: ({ row }) => transactionLabel(row.original.method),
+  },
   {
     id: "collected_at",
     accessorKey: "collected_at",

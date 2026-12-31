@@ -18,10 +18,9 @@ describe("computeMemberSummary", () => {
         { status: "closed" }, // not active
       ],
       fees: [
-        { status: "pending", amount: "5000.00" },
-        { status: "overdue", amount: "3000.00" },
-        { status: "paid", amount: "9999.00" }, // settled → excluded
-        { status: "waived", amount: "1000.00" }, // waived → excluded
+        { owed: "5000.00" },
+        { owed: "3000.00" }, // what is left of a part-paid fee
+        { owed: "0" }, // paid or waived
       ],
     });
 

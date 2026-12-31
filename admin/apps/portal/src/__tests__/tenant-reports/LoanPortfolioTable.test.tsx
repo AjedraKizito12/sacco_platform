@@ -26,7 +26,7 @@ import { LoanPortfolioTable } from "../../../app/(tenant-authed)/reports/loan-po
 const row: LoanPortfolioRowOut = {
   loan_id: "l1", loan_reference: "LN-1", member_id: "m1", product_name: "Personal",
   disbursed_at: "2026-01-01", maturity_date: null, status: "disbursed",
-  outstanding_principal: "900.00", accrued_interest: "0.00", total_written_off: "0.00",
+  outstanding_principal: "900.00", accrued_interest: "0.00", accrued_penalties: "350.00", total_written_off: "0.00",
   days_in_arrears: 0, aging_bucket: "current",
 };
 
@@ -43,6 +43,8 @@ describe("LoanPortfolioTable", () => {
     renderTable([row]);
     expect(screen.getByText("LN-1")).toBeInTheDocument();
     expect(screen.getByText("Disbursed")).toBeInTheDocument();
+    expect(screen.getByText("Penalties owed")).toBeInTheDocument();
+    expect(screen.getByText(/350/)).toBeInTheDocument();
   });
   it("shows the empty state", () => {
     renderTable([]);

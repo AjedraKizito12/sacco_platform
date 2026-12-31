@@ -205,11 +205,15 @@ class MemberStatementService:
         self, member_id: uuid.UUID, from_date: date | None, to_date: date | None
     ) -> list[dict[str, Any]]:
         q = (
-            select(FeeAssessment, FeeType)
+            select(FeeAssessment, FeeType, Loan.loan_reference)
             .join(FeeType, FeeAssessment.fee_type_id == FeeType.id)
+            .outerjoin(
+                Loan,
+                (FeeAssessment.target_type == "loan") & (FeeAssessment.target_id == Loan.id),
+            )
             .where(
-                FeeAssessment.target_type == "member",
-                FeeAssessment.target_id == member_id,
+                ((FeeAssessment.target_type == "member") & (FeeAssessment.target_id == member_id))
+                | (Loan.member_id == member_id)
             )
             .order_by(FeeAssessment.assessed_at)
         )
@@ -218,4 +222,11 @@ class MemberStatementService:
         if to_date is not None:
             q = q.where(FeeAssessment.assessed_at < _day_end_exclusive(to_date))
         rows = (await self._session.execute(q)).all()
-        return [{"assessment": a, "fee_name": ft.name} for a, ft in rows]
+        return [
+            {
+                "assessment": a,
+                # A penalty is listed with the loan it was charged on.
+                "fee_name": f"{ft.name} ({loan_reference})" if loan_reference else ft.name,
+            }
+            for a, ft, loan_reference in rows
+        ]

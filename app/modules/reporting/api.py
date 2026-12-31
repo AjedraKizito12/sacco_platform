@@ -199,14 +199,14 @@ async def get_loan_portfolio(
     from app.modules.reporting._base import render_csv  # noqa: PLC0415
     headers = [
         "Loan Ref", "Member ID", "Product", "Disbursed At", "Maturity Date", "Status",
-        "Outstanding Principal", "Accrued Interest", "Total Written Off",
+        "Outstanding Principal", "Accrued Interest", "Penalties", "Total Written Off",
         "Days in Arrears", "Aging Bucket",
     ]
     csv_rows = [
         [
             r.loan_reference, r.member_id, r.product_name, r.disbursed_at,
             r.maturity_date, r.status, r.outstanding_principal, r.accrued_interest,
-            r.total_written_off, r.days_in_arrears, r.aging_bucket,
+            r.accrued_penalties, r.total_written_off, r.days_in_arrears, r.aging_bucket,
         ]
         for r in rows
     ]

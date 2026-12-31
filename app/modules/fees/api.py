@@ -22,6 +22,7 @@ from app.modules.fees.schemas import (
     FeeTypePatchIn,
     FeeWaiverIn,
     FeeWaiverRequestOut,
+    MemberFeeOut,
 )
 from app.modules.fees.service import (
     FeeAssessmentService,
@@ -41,14 +42,20 @@ member_router = APIRouter(prefix="/member/fees", tags=["member-fees"])
 Session = TenantDB
 
 
-@member_router.get("", response_model=list[FeeAssessmentOut])
-async def member_fees(session: Session, member: CurrentMember) -> list[FeeAssessmentOut]:
-    """List the current member's own fee assessments (target_type='member')."""
-    svc = FeeAssessmentService(session)
-    assessments = await svc.list_assessments(target_type="member", target_id=member.id)
+@member_router.get("", response_model=list[MemberFeeOut])
+async def member_fees(session: Session, member: CurrentMember) -> list[MemberFeeOut]:
+    """List the current member's own fees and the penalties on their loans."""
     # Members see that a fee was waived and how much, not who asked or why.
     hidden = {"waived_by": None, "waiver_reason": None, "waiver_journal_entry_id": None}
-    return [FeeAssessmentOut.model_validate(a).model_copy(update=hidden) for a in assessments]
+    return [
+        MemberFeeOut(
+            **FeeAssessmentOut.model_validate(fee).model_dump() | hidden,
+            fee_name=name, loan_reference=loan_reference, owed=owed,
+        )
+        for fee, name, loan_reference, owed in await FeeAssessmentService(session).for_member(
+            member.id
+        )
+    ]
 
 
 # ── Fee Types ─────────────────────────────────────────────────────────────────
@@ -185,13 +192,14 @@ async def list_assessments(
     user: Annotated[Staff, needs("fees.view")],
     status: str | None = Query(default=None),
     member_id: uuid.UUID | None = Query(default=None),
+    loan_id: uuid.UUID | None = Query(default=None, description="The penalties of one loan"),
     fee_type_code: str | None = Query(default=None),
 ) -> list[FeeAssessmentOut]:
     svc = FeeAssessmentService(session)
     assessments = await svc.list_assessments(
         status=status,
-        target_type="member" if member_id else None,
-        target_id=member_id,
+        target_type="loan" if loan_id else "member" if member_id else None,
+        target_id=loan_id or member_id,
         fee_type_code=fee_type_code,
     )
     return [FeeAssessmentOut.model_validate(a) for a in assessments]
@@ -213,7 +221,12 @@ async def get_assessment(
     data["collections"] = out = [FeeCollectionOut.model_validate(c) for c in collections]
     for c in out:
         c.reversal = notes.get(c.id)
-        c.can_reverse = c.reversal is None and assessment.status in ("partially_paid", "paid")
+        c.can_reverse = (
+            c.reversal is None
+            and assessment.status in ("partially_paid", "paid")
+            # Those are taken back with the repayment, on the loan.
+            and c.method != "loan_repayment"
+        )
     data["owed"] = await FeeCollectionService(session).owed(assessment)
     data["waiver_request_id"] = waiting = await FeeWaiverService(session).waiting_request(assessment_id)
     data["can_waive"] = data["owed"] > 0 and waiting is None

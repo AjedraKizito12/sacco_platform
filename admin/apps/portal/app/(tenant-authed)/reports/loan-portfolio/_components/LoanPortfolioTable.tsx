@@ -36,6 +36,12 @@ const columns: DataTableProps<Row>["columns"] = [
     cell: ({ row }) => <Money amount={row.original.accrued_interest} />,
   },
   {
+    id: "accrued_penalties",
+    accessorKey: "accrued_penalties",
+    header: "Penalties owed",
+    cell: ({ row }) => <Money amount={row.original.accrued_penalties} />,
+  },
+  {
     id: "days_in_arrears",
     accessorKey: "days_in_arrears",
     header: "Days in arrears",

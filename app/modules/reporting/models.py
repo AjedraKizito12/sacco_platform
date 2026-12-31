@@ -93,6 +93,9 @@ class ReportLoanPortfolioRow(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False)
     outstanding_principal: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
     accrued_interest: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
+    accrued_penalties: Mapped[Decimal] = mapped_column(
+        Numeric(19, 4), nullable=False, server_default="0"
+    )
     total_written_off: Mapped[Decimal] = mapped_column(Numeric(19, 4), nullable=False)
     days_in_arrears: Mapped[int] = mapped_column(Integer, nullable=False)
     aging_bucket: Mapped[str] = mapped_column(Text, nullable=False)

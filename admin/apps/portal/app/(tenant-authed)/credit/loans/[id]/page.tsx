@@ -12,6 +12,8 @@ import {
 } from "@sacco/ui";
 import { isLoanRunning } from "@sacco/schemas";
 import type {
+  FeeAssessmentOut,
+  FeeTypeOut,
   LoanInstallmentOut,
   LoanOut,
   LoanRepaymentOut,
@@ -21,6 +23,10 @@ import type {
 } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
 import type { GlAccountOption } from "@/lib/gl-accounts";
+import {
+  AssessmentsTable,
+  type AssessmentRow,
+} from "../../../fees/assessments/_components/AssessmentsTable";
 import { RecordRepaymentButton } from "./_components/RecordRepaymentButton";
 import { LoanWorkoutActions } from "./_components/LoanWorkoutActions";
 import { ScheduleTable } from "./_components/ScheduleTable";
@@ -69,6 +75,26 @@ export default async function LoanDetailPage({
     resources.credit.listRestructurings(id) as Promise<{ data?: RestructuringOut[]; error?: unknown }>,
   ]);
 
+  // What was charged on this loan; each links to its page under Fees.
+  let penalties: AssessmentRow[] = [];
+  if (can("fees.view")) {
+    const [{ data: charged }, { data: feeTypes }] = await Promise.all([
+      resources.fees.listAssessments({ loan_id: id }) as Promise<{
+        data?: FeeAssessmentOut[];
+        error?: unknown;
+      }>,
+      resources.fees.listTypes({ include_inactive: true }) as Promise<{
+        data?: FeeTypeOut[];
+        error?: unknown;
+      }>,
+    ]);
+    const names = new Map((feeTypes ?? []).map((t) => [t.id, t.name]));
+    penalties = (charged ?? []).map((a) => ({
+      ...a,
+      fee_type_name: names.get(a.fee_type_id) ?? a.fee_type_id,
+    }));
+  }
+
   const m = (members ?? []).find((mm) => mm.id === loan.member_id);
   const memberLabel = m ? `${m.full_name} (${m.member_number})` : loan.member_id;
 
@@ -82,7 +108,7 @@ export default async function LoanDetailPage({
         <div className="flex items-center gap-2">
           <LoanWorkoutActions loanId={id} status={loan.status} glAccounts={accounts ?? []} />
           {isLoanRunning(loan.status) && can("loans.repay") ? (
-            <RecordRepaymentButton loanId={id} glAccounts={accounts ?? []} />
+            <RecordRepaymentButton loanId={id} owed={loan.total_owed} glAccounts={accounts ?? []} />
           ) : null}
         </div>
       </div>
@@ -96,7 +122,10 @@ export default async function LoanDetailPage({
           </span>
         </div>
         <Row label="Interest owed"><Money amount={loan.accrued_interest} /></Row>
-        <Row label="Accrued penalties"><Money amount={loan.accrued_penalties} /></Row>
+        <Row label="Penalties owed"><Money amount={loan.accrued_penalties} /></Row>
+        <Row label="Total owed">
+          <span className="font-semibold"><Money amount={loan.total_owed} /></span>
+        </Row>
       </Card>
 
       <Card className="flex flex-col gap-3 p-6">
@@ -128,6 +157,13 @@ export default async function LoanDetailPage({
         <h2 className="text-[var(--text-h5)] font-semibold">Repayments</h2>
         <RepaymentsTable rows={repayments ?? []} />
       </div>
+
+      {penalties.length > 0 ? (
+        <div className="flex flex-col gap-3">
+          <h2 className="text-[var(--text-h5)] font-semibold">Penalties</h2>
+          <AssessmentsTable rows={penalties} />
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-3">
         <h2 className="text-[var(--text-h5)] font-semibold">Restructurings</h2>

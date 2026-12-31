@@ -16,7 +16,7 @@ export function MemberLoansSection({ loans }: { loans: LoanOut[] }) {
               <div className="flex flex-col">
                 <span className="font-medium">{l.loan_reference}</span>
                 <span className="text-[var(--text-secondary)]">
-                  <Money amount={l.outstanding_principal} /> outstanding
+                  <Money amount={l.total_owed} /> owed
                 </span>
               </div>
               <div className="flex items-center gap-3">

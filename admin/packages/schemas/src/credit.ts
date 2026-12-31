@@ -230,6 +230,8 @@ export interface LoanOut {
   outstanding_principal: string;
   accrued_interest: string;
   accrued_penalties: string;
+  /** What settles the loan today: principal, interest and penalties. */
+  total_owed: string;
   annual_interest_rate: string;
   interest_method: string;
   repayment_frequency: string;

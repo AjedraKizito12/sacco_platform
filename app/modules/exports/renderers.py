@@ -97,7 +97,7 @@ def _shares_table(items: list[dict[str, Any]]) -> tuple[list[str], list[list[Any
 
 def _loans_table(items: list[dict[str, Any]]) -> tuple[list[str], list[list[Any]]]:
     headers = [
-        "Loan Ref", "Status", "Principal", "Outstanding",
+        "Loan Ref", "Status", "Principal", "Outstanding", "Interest Owed", "Penalties Owed",
         "Installment #", "Due Date", "Principal Due", "Interest Due",
         "Total Due", "Installment Status",
     ]
@@ -107,6 +107,7 @@ def _loans_table(items: list[dict[str, Any]]) -> tuple[list[str], list[list[Any]
         base = [
             loan.loan_reference, loan.status,
             _money(loan.principal_amount), _money(loan.outstanding_principal),
+            _money(loan.accrued_interest), _money(loan.accrued_penalties),
         ]
         installments = item.get("installments") or []
         if not installments:

@@ -66,6 +66,8 @@ def _context() -> dict[str, object]:
                 status="active",
                 principal_amount=Decimal("1200.0000"),
                 outstanding_principal=Decimal("1100.0000"),
+                accrued_interest=Decimal("20.0000"),
+                accrued_penalties=Decimal("35.0000"),
             ),
             "installments": [installment],
         }

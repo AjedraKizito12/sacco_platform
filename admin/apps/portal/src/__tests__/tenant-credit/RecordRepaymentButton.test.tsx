@@ -29,7 +29,7 @@ function renderButton() {
   return render(
     <QueryClientProvider client={qc}>
       <TenantCurrencyProvider currency="UGX" timeZone="Africa/Kampala">
-        <RecordRepaymentButton loanId="l1" glAccounts={glAccounts} />
+        <RecordRepaymentButton loanId="l1" owed="12500.0000" glAccounts={glAccounts} />
       </TenantCurrencyProvider>
       <Toaster />
     </QueryClientProvider>,
@@ -56,6 +56,13 @@ describe("RecordRepaymentButton", () => {
       "l1",
       expect.objectContaining({ amount: "95000", payment_account_id: GL }),
     );
+  });
+
+  it("says what is owed and what a repayment pays first", async () => {
+    renderButton();
+    await userEvent.click(screen.getByRole("button", { name: /record repayment/i }));
+    expect(screen.getByText(/Total owed today/)).toHaveTextContent(/12,500/);
+    expect(screen.getByText(/interest first, then principal, then penalties/)).toBeInTheDocument();
   });
 
   it("gives a second repayment its own key", async () => {

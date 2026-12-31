@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from app.modules.members.models import Member
 
 from app.core.idempotency import ensure_same_request
+from app.modules.credit.services.query import CreditQueryService
+from app.modules.credit.services.snapshot import LoanSnapshotService
 from app.modules.fees.models import FeeAssessment, FeeCollection, FeeType
 from app.modules.ledger.reversible import CannotReverse, NothingToReverse, Reversal, Reversible
 
@@ -25,6 +27,13 @@ _SYSTEM_ACTOR = uuid.UUID("00000000-0000-0000-0000-000000000000")
 
 # The approval operation of FeeWaiverService (app/modules/fees/waivers.py).
 WAIVE_OPERATION = "fees.waive"
+
+
+def loan_sub_ledger(target_type: str, target_id: uuid.UUID) -> dict[str, object]:
+    """A penalty's ledger lines carry its loan; other fees carry nothing."""
+    if target_type != "loan":
+        return {}
+    return {"sub_ledger_type": "loan", "sub_ledger_id": target_id}
 
 
 async def resolve_fee_type_code(session: AsyncSession, *, code: str | None, name: str) -> str:
@@ -224,6 +233,13 @@ class FeeAssessmentService:
         Posts assessment GL entry (Dr receivable, Cr income) in the same transaction.
         If fee_type.requires_collection=True, calls FeeCollectionService.auto_collect() inline.
         """
+        # A penalty changes what its loan owes, in this same transaction.
+        loan = None
+        if target_type == "loan":
+            loan = await LoanSnapshotService(self._session).lock(target_id)
+            if loan is None:
+                raise ValueError(f"Loan '{target_id}' not found")
+
         # Idempotency: return existing if already assessed for this period.
         existing = await self._session.scalar(
             select(FeeAssessment).where(
@@ -236,6 +252,12 @@ class FeeAssessmentService:
         if existing is not None:
             _log.info("fees.assess.idempotent_hit", fee_type_code=fee_type.code)
             return existing
+
+        if loan is not None and loan.status not in ("disbursed", "in_arrears"):
+            raise ValueError(
+                f"Loan {loan.loan_reference} is {loan.status.replace('_', ' ')}. Only a loan "
+                "that is being repaid can be charged a penalty."
+            )
 
         # Resolve GL account IDs from codes.
         from app.modules.ledger.models import ChartOfAccount
@@ -256,6 +278,14 @@ class FeeAssessmentService:
                 f"GL receivable account '{fee_type.gl_receivable_account_code}' not found"
             )
 
+        if loan is not None and receivable_account.id in (
+            loan.gl_principal_receivable_id, loan.gl_interest_receivable_id
+        ):
+            raise ValueError(
+                f"The receivable account of '{fee_type.name}' also holds this loan's principal "
+                "or interest. Use a separate account for penalties."
+            )
+
         # Assessment GL entry: Dr receivable, Cr income.
         ledger_svc = LedgerService(self._session)
         entry = await ledger_svc.post_journal_entry(
@@ -268,11 +298,13 @@ class FeeAssessmentService:
                     "account_id": receivable_account.id,
                     "debit_amount": fee_type.amount,
                     "credit_amount": Decimal("0"),
+                    **loan_sub_ledger(target_type, target_id),
                 },
                 {
                     "account_id": income_account.id,
                     "debit_amount": Decimal("0"),
                     "credit_amount": fee_type.amount,
+                    **loan_sub_ledger(target_type, target_id),
                 },
             ],
         )
@@ -309,8 +341,42 @@ class FeeAssessmentService:
                 receivable_account_id=receivable_account.id,
                 idempotency_key=idempotency_key,
             )
+        if loan is not None:
+            await LoanSnapshotService(self._session).refresh_penalties(loan.id)
 
         return assessment
+
+    async def for_member(
+        self, member_id: uuid.UUID
+    ) -> list[tuple[FeeAssessment, str, str | None, Decimal]]:
+        """A member's fees and the penalties on their loans, newest first:
+        (record, fee name, loan reference, still owed)."""
+        loans = await CreditQueryService(self._session).loan_references(member_id)
+        paid = (
+            select(func.coalesce(func.sum(FeeCollection.amount), Decimal("0")))
+            .where(FeeCollection.fee_assessment_id == FeeAssessment.id)
+            .scalar_subquery()
+        )
+        rows = await self._session.execute(
+            select(FeeAssessment, FeeType.name, paid)
+            .join(FeeType, FeeAssessment.fee_type_id == FeeType.id)
+            .where(
+                ((FeeAssessment.target_type == "member") & (FeeAssessment.target_id == member_id))
+                | ((FeeAssessment.target_type == "loan") & FeeAssessment.target_id.in_(list(loans)))
+            )
+            .order_by(FeeAssessment.assessed_at.desc())
+        )
+        return [
+            (
+                fee,
+                name,
+                loans[fee.target_id] if fee.target_type == "loan" else None,
+                fee.amount - collected
+                if fee.status in ("assessed", "partially_paid")
+                else Decimal("0"),
+            )
+            for fee, name, collected in rows
+        ]
 
     async def get_assessment(self, assessment_id: uuid.UUID) -> FeeAssessment:
         a = await self._session.get(FeeAssessment, assessment_id)
@@ -344,6 +410,14 @@ class FeeCollectionService:
         self._session = session
 
     async def lock_assessment(self, assessment_id: uuid.UUID) -> FeeAssessment | None:
+        """Lock a fee; for a penalty its loan first, in the order a repayment uses."""
+        loan_id = await self._session.scalar(
+            select(FeeAssessment.target_id).where(
+                FeeAssessment.id == assessment_id, FeeAssessment.target_type == "loan"
+            )
+        )
+        if loan_id is not None:
+            await LoanSnapshotService(self._session).lock(loan_id)
         row: FeeAssessment | None = await self._session.scalar(
             select(FeeAssessment)
             .where(FeeAssessment.id == assessment_id)
@@ -360,6 +434,23 @@ class FeeCollectionService:
             )
         )
         return total or Decimal("0")
+
+    async def update_status(self, assessment: FeeAssessment) -> None:
+        """Set a fee's status from what has been paid, after a payment came or went."""
+        collected = await self._collected(assessment.id)
+        if collected >= assessment.amount:
+            assessment.status = "paid"
+            assessment.paid_at = datetime.now(UTC)
+        else:
+            assessment.status = "partially_paid" if collected > 0 else "assessed"
+            assessment.paid_at = None
+        await self._session.flush()
+
+    async def _refresh_loan(self, assessment: FeeAssessment, *, reopen: bool = False) -> None:
+        if assessment.target_type == "loan":
+            await LoanSnapshotService(self._session).refresh_penalties(
+                assessment.target_id, reopen=reopen
+            )
 
     async def owed(self, assessment: FeeAssessment) -> Decimal:
         """Still to pay. Nothing once the fee is waived or cancelled."""
@@ -540,16 +631,16 @@ class FeeCollectionService:
                     "account_id": contra_account_id,
                     "debit_amount": amount,
                     "credit_amount": Decimal("0"),
+                    **loan_sub_ledger(assessment.target_type, assessment.target_id),
                 },
                 {
                     "account_id": receivable_account.id,
                     "debit_amount": Decimal("0"),
                     "credit_amount": amount,
+                    **loan_sub_ledger(assessment.target_type, assessment.target_id),
                 },
             ],
         )
-
-        total_collected = already_collected + amount
 
         collection = FeeCollection(
             fee_assessment_id=assessment_id,
@@ -563,13 +654,9 @@ class FeeCollectionService:
         )
         self._session.add(collection)
 
-        if total_collected >= assessment.amount:
-            assessment.status = "paid"
-            assessment.paid_at = datetime.now(UTC)
-        else:
-            assessment.status = "partially_paid"
-
         await self._session.flush()
+        await self.update_status(assessment)
+        await self._refresh_loan(assessment)
         return collection
 
     # ── Reversal ──────────────────────────────────────────────────────────────
@@ -584,14 +671,22 @@ class FeeCollectionService:
         assessment = await self.lock_assessment(collection.fee_assessment_id)
         assert assessment is not None  # noqa: S101 — foreign key
         await LedgerService(self._session).require_not_reversed(collection.journal_entry_id)
+        if collection.method == "loan_repayment":
+            raise CannotReverse(
+                "This penalty was paid with a loan repayment. Reverse the repayment on the loan."
+            )
         if assessment.status not in ("partially_paid", "paid"):
             raise CannotReverse(
                 f"This fee is {assessment.status}, so its payments can't be reversed."
             )
+        member_id = assessment.target_id if assessment.target_type == "member" else None
+        if assessment.target_type == "loan":
+            borrower = await CreditQueryService(self._session).borrower_of(assessment.target_id)
+            member_id = borrower[0] if borrower else None
         return Reversible(
             transaction_id=collection.id,
             journal_entry_id=collection.journal_entry_id,
-            member_id=assessment.target_id if assessment.target_type == "member" else None,
+            member_id=member_id,
             amount=collection.amount,
             label="Fee payment",
             posted_at=collection.collected_at,
@@ -632,11 +727,8 @@ class FeeCollectionService:
         await self._session.flush()
 
         assessment = await self._session.get_one(FeeAssessment, original.fee_assessment_id)
-        assessment.status = (
-            "partially_paid" if await self._collected(assessment.id) > 0 else "assessed"
-        )
-        assessment.paid_at = None
-        await self._session.flush()
+        await self.update_status(assessment)
+        await self._refresh_loan(assessment, reopen=True)
         _log.info("fees.collection_reversed", collection_id=str(original.id))
         return Reversal(transaction_id=row.id, journal_entry_id=entry.id)
 

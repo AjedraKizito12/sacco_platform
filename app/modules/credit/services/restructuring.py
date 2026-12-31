@@ -51,6 +51,11 @@ class LoanRestructuringService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
+    @staticmethod
+    def _require_something_to_schedule(loan: Loan) -> None:
+        if loan.outstanding_principal <= 0 and loan.accrued_interest <= 0:
+            raise ValueError("Only penalties are owed on this loan, so it has no terms to change")
+
     async def restructure(
         self,
         *,
@@ -73,6 +78,7 @@ class LoanRestructuringService:
             raise ValueError(
                 f"Cannot restructure loan with status '{loan.status}'"
             )
+        self._require_something_to_schedule(loan)
         if restructuring_type not in ("term_extension", "payment_holiday"):
             raise ValueError(f"Invalid restructuring_type '{restructuring_type}'")
         if periods_added < 1:
@@ -135,6 +141,7 @@ class LoanRestructuringService:
         )
         if loan is None:
             raise ValueError(f"Loan '{loan_id}' not found")
+        self._require_something_to_schedule(loan)
 
         # ── Fetch active (non-superseded) installments ────────────────────────
         result = await self._session.execute(

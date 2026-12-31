@@ -12,7 +12,11 @@ import {
 
 export interface MemberFeeRow {
   id: string;
+  fee_name: string;
+  /** Set for a penalty on one of the member's loans. */
+  loan_reference: string | null;
   amount: string;
+  owed: string;
   status: string;
   waived_amount?: string | null;
   waived_at?: string | null;
@@ -22,10 +26,31 @@ export interface MemberFeeRow {
 
 const columns: DataTableProps<MemberFeeRow>["columns"] = [
   {
+    id: "fee_name",
+    accessorKey: "fee_name",
+    header: "Fee",
+    cell: ({ row }) => (
+      <div className="flex flex-col gap-1 py-2">
+        <span className="font-medium">{row.original.fee_name}</span>
+        {row.original.loan_reference ? (
+          <span className="text-[13px] text-[var(--text-secondary)]">
+            Loan {row.original.loan_reference}
+          </span>
+        ) : null}
+      </div>
+    ),
+  },
+  {
     id: "amount",
     accessorKey: "amount",
     header: "Amount",
     cell: ({ row }) => <Money amount={row.original.amount} />,
+  },
+  {
+    id: "owed",
+    accessorKey: "owed",
+    header: "Still owed",
+    cell: ({ row }) => <Money amount={row.original.owed} />,
   },
   {
     id: "status",

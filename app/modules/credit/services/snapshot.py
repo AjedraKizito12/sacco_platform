@@ -1,10 +1,9 @@
 # app/modules/credit/services/snapshot.py
 """LoanSnapshotService — balance-snapshot updates that start outside this module.
 
-Used by the credit beat (interest accrual), the credit event consumer (penalties
-assessed and collected by the fees module) and an approved waiver of a penalty.
-All others live in the disbursement, repayment, reversal, write-off and
-restructuring services.
+Used by the credit beat (interest accrual) and by the fees module whenever a penalty is
+charged, paid, waived or taken back. All others live in the disbursement, repayment,
+reversal, write-off and restructuring services.
 """
 from __future__ import annotations
 
@@ -12,7 +11,7 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.outbox.publisher import EventPublisher
@@ -61,72 +60,63 @@ class LoanSnapshotService:
         )
         loan.accrued_interest = loan.accrued_interest + amount
 
-    async def add_penalty(self, *, schema_name: str, loan_id: uuid.UUID, amount: Decimal) -> bool:
-        """Record a penalty the fees module assessed. False when the loan does not exist.
-
-        The schema is named in the SQL because the consumer's connection has no
-        search_path; the caller has already checked it against its allowed pattern.
-        """
-        result = await self._session.execute(
-            text(
-                f"UPDATE {schema_name}.loans "  # noqa: S608
-                "SET accrued_penalties = accrued_penalties + :amount WHERE id = :loan_id"
-            ),
-            {"amount": amount, "loan_id": loan_id},
-        )
-        return bool(result.rowcount)  # type: ignore[attr-defined]
-
-    async def collect_penalty(
-        self, *, schema_name: str, loan_id: uuid.UUID, amount: Decimal
-    ) -> bool:
-        """Record a penalty payment the fees module collected. False when the loan does not exist."""
-        result = await self._session.execute(
-            text(
-                f"UPDATE {schema_name}.loans "  # noqa: S608
-                "SET accrued_penalties = GREATEST(accrued_penalties - :amount, 0), "
-                "    total_paid_penalties = total_paid_penalties + :amount "
-                "WHERE id = :loan_id"
-            ),
-            {"amount": amount, "loan_id": loan_id},
-        )
-        return bool(result.rowcount)  # type: ignore[attr-defined]
-
-    async def waive_penalty(self, *, loan_id: uuid.UUID, amount: Decimal) -> None:
-        """Take a waived penalty off what the loan owes, in the waiver's transaction.
-
-        Only as far as the loan counts it: ``accrued_penalties`` can hold less than the
-        fees module has charged. A loan that owed nothing else is closed, as it would be
-        by a last repayment.
-        """
-        loan = await self._session.scalar(
+    async def lock(self, loan_id: uuid.UUID) -> Loan | None:
+        """Lock a loan. Whoever changes one of its penalties takes this lock before the
+        fee's own, as a repayment does, so the two can't wait for each other."""
+        loan: Loan | None = await self._session.scalar(
             select(Loan)
             .where(Loan.id == loan_id)
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        if loan is None or loan.accrued_penalties <= 0:
-            return
-        loan.accrued_penalties -= min(amount, loan.accrued_penalties)
-        if (
-            loan.status in ("disbursed", "in_arrears")
-            and loan.outstanding_principal <= 0
-            and loan.accrued_interest <= 0
-            and loan.accrued_penalties <= 0
-        ):
-            from app.modules.credit.services.guarantor import GuarantorService
+        return loan
 
-            loan.status = "closed"
-            loan.closed_at = datetime.now(UTC)
-            await GuarantorService(self._session).release_liens(loan_id=loan_id)
-            await EventPublisher.publish(
-                self._session,
-                aggregate_type="loan",
-                aggregate_id=loan_id,
-                event_type="LoanClosed",
-                payload={
-                    "loan_id": str(loan_id),
-                    "loan_reference": loan.loan_reference,
-                    "closed_at": loan.closed_at.isoformat(),
-                },
-            )
+    async def refresh_penalties(self, loan_id: uuid.UUID, *, reopen: bool = False) -> None:
+        """Work out a loan's penalties again from its fee records, and close it when
+        nothing is owed any more.
+
+        Called in the transaction that charged, collected, waived or took back a penalty.
+        ``reopen``: a payment was taken back, so a closed loan that owes it runs again.
+        """
+        from app.modules.fees.penalties import LoanPenaltyService
+
         await self._session.flush()
+        loan = await self.lock(loan_id)
+        if loan is None:
+            return
+        owed, paid = await LoanPenaltyService(self._session).totals(loan_id)
+        loan.accrued_penalties = owed
+        loan.total_paid_penalties = paid
+        if reopen and loan.status == "closed" and owed > 0:
+            # Its installments are all paid, so it is not behind.
+            loan.status = "disbursed"
+            loan.closed_at = None
+        await self.close_if_settled(loan)
+        await self._session.flush()
+
+    async def close_if_settled(self, loan: Loan) -> bool:
+        """Close a running loan that owes no principal, interest or penalties."""
+        if (
+            loan.status not in ("disbursed", "in_arrears")
+            or loan.outstanding_principal > 0
+            or loan.accrued_interest > 0
+            or loan.accrued_penalties > 0
+        ):
+            return False
+        from app.modules.credit.services.guarantor import GuarantorService
+
+        loan.status = "closed"
+        loan.closed_at = datetime.now(UTC)
+        await GuarantorService(self._session).release_liens(loan_id=loan.id)
+        await EventPublisher.publish(
+            self._session,
+            aggregate_type="loan",
+            aggregate_id=loan.id,
+            event_type="LoanClosed",
+            payload={
+                "loan_id": str(loan.id),
+                "loan_reference": loan.loan_reference,
+                "closed_at": loan.closed_at.isoformat(),
+            },
+        )
+        return True

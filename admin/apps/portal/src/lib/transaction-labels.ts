@@ -25,6 +25,11 @@ const LABELS: Record<string, string> = {
   write_off: "Write-off",
   recovery: "Write-off recovered",
   other: "Other",
+  // How a fee was paid
+  cash: "Cash",
+  journal_voucher: "Journal",
+  savings_deduction: "From savings",
+  loan_repayment: "Loan repayment",
 };
 
 export function transactionLabel(code: string): string {

@@ -35,7 +35,7 @@ describe("reporting read types", () => {
           maturity_date: null,
           status: "disbursed",
           outstanding_principal: "900.0000",
-          accrued_interest: "0.0000",
+          accrued_interest: "0.0000", accrued_penalties: "0.00",
           total_written_off: "0.0000",
           days_in_arrears: 0,
           aging_bucket: "current",

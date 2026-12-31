@@ -48,12 +48,15 @@ class LoanRepaymentService:
            installment in turn. More than is owed is refused.
         5. Post GL entry (balanced double-entry).
         6. Update loan snapshot fields.
-        7. Create LoanRepayment row.
+        7. Create LoanRepayment row; mark the penalties it paid.
         8. Update installments (oldest-first).
-        9. Closure detection.
+        9. Record the savings statement row, when paid from savings.
         10. Publish outbox events.
+        11. Close the loan when nothing is owed any more, penalties included.
         """
         from app.core.outbox import EventPublisher
+        from app.modules.credit.services.snapshot import LoanSnapshotService
+        from app.modules.fees.penalties import LoanPenaltyService
         from app.modules.ledger.service import LedgerService
 
         # ── Step 1: Idempotency guard ─────────────────────────────────────────
@@ -70,9 +73,8 @@ class LoanRepaymentService:
             return existing
 
         # ── Step 2: Lock loan row ─────────────────────────────────────────────
-        loan = await self._session.scalar(
-            select(Loan).where(Loan.id == loan_id).with_for_update()
-        )
+        snapshots = LoanSnapshotService(self._session)
+        loan = await snapshots.lock(loan_id)
         if loan is None:
             raise ValueError(f"Loan '{loan_id}' not found")
 
@@ -85,6 +87,9 @@ class LoanRepaymentService:
             raise ValueError(
                 f"Cannot apply repayment: loan '{loan_id}' is still disbursing"
             )
+
+        penalties = LoanPenaltyService(self._session)
+        penalties_owed, _ = await penalties.totals(loan_id)
 
         # ── Step 4: Allocation ────────────────────────────────────────────────
         remaining = amount
@@ -107,7 +112,7 @@ class LoanRepaymentService:
         principal_applied += more_principal
         remaining -= more_principal
 
-        penalties_applied = min(remaining, loan.accrued_penalties)
+        penalties_applied = min(remaining, penalties_owed)
         remaining -= penalties_applied
 
         overpayment = remaining
@@ -139,6 +144,7 @@ class LoanRepaymentService:
         # Dr payment_account (cash/bank) for the total applied.
         # Cr principal_receivable for principal_applied (if > 0).
         # Cr interest_receivable for interest_applied (if > 0).
+        # Cr the receivable each penalty was charged to, for its part.
         gl_lines: list[dict[str, Any]] = [{
             "account_id": payment_account_id,
             "debit_amount": total_applied,
@@ -163,6 +169,16 @@ class LoanRepaymentService:
                 "sub_ledger_id": loan.id,
             })
 
+        paid_penalties = await penalties.split(loan_id, penalties_applied)
+        for part in paid_penalties:
+            gl_lines.append({
+                "account_id": part.receivable_account_id,
+                "debit_amount": Decimal("0"),
+                "credit_amount": part.amount,
+                "sub_ledger_type": "loan",
+                "sub_ledger_id": loan.id,
+            })
+
         ledger_svc = LedgerService(self._session)
         journal_entry = await ledger_svc.post_journal_entry(
             reference=f"LOAN-RPY-{loan_id}",
@@ -175,10 +191,8 @@ class LoanRepaymentService:
         # ── Step 6: Update loan snapshot ──────────────────────────────────────
         loan.accrued_interest -= interest_applied
         loan.outstanding_principal -= principal_applied
-        loan.accrued_penalties -= penalties_applied
         loan.total_paid_interest += interest_applied
         loan.total_paid_principal += principal_applied
-        loan.total_paid_penalties += penalties_applied
         loan.last_repayment_at = datetime.now(UTC)
         loan.last_repayment_amount = amount
 
@@ -209,6 +223,15 @@ class LoanRepaymentService:
         self._session.add(repayment)
         await self._session.flush()
 
+        # The penalties' own records say they are paid; the loan's figures follow them.
+        await penalties.record(
+            paid_penalties,
+            repayment_id=repayment.id,
+            journal_entry_id=journal_entry.id,
+            collected_by=posted_by,
+        )
+        loan.accrued_penalties, loan.total_paid_penalties = await penalties.totals(loan_id)
+
         # ── Step 8: Update installments ───────────────────────────────────────
         await self._update_installments(
             loan_id=loan_id,
@@ -216,21 +239,7 @@ class LoanRepaymentService:
             principal_to_allocate=principal_applied,
         )
 
-        # ── Step 9: Closure detection ─────────────────────────────────────────
-        is_closed = (
-            loan.outstanding_principal <= Decimal("0")
-            and loan.accrued_interest <= Decimal("0")
-            and loan.accrued_penalties <= Decimal("0")
-        )
-        if is_closed:
-            loan.status = "closed"
-            loan.closed_at = datetime.now(UTC)
-            # ── Step 9a: Release all guarantor liens on closure ───────────────
-            await guarantor_svc.release_liens(loan_id=loan_id)
-
-        await self._session.flush()
-
-        # ── Step 9b: Record savings statement row ─────────────────────────────
+        # ── Step 9: Record savings statement row ─────────────────────────────
         if savings_account_id is not None:
             from app.modules.savings.service import SavingsService
 
@@ -265,18 +274,9 @@ class LoanRepaymentService:
             },
         )
 
-        if is_closed:
-            await EventPublisher.publish(
-                self._session,
-                aggregate_type="loan",
-                aggregate_id=loan_id,
-                event_type="LoanClosed",
-                payload={
-                    "loan_id": str(loan_id),
-                    "loan_reference": loan.loan_reference,
-                    "closed_at": loan.closed_at.isoformat() if loan.closed_at else None,
-                },
-            )
+        # ── Step 11: Close it when nothing is owed any more ───────────────────
+        is_closed = await snapshots.close_if_settled(loan)
+        await self._session.flush()
 
         _log.info(
             "credit.repayment.posted",
@@ -284,6 +284,7 @@ class LoanRepaymentService:
             amount=str(amount),
             interest_applied=str(interest_applied),
             principal_applied=str(principal_applied),
+            penalties_applied=str(penalties_applied),
             closed=is_closed,
         )
         return repayment

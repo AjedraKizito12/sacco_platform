@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.credit.models import Loan
-from app.modules.fees.models import FeeAssessment, FeeCollection
+from app.modules.fees.models import FeeAssessment, FeeCollection, FeeType
 from app.modules.ledger.models import JournalEntry, JournalLine
 
 _log = structlog.get_logger(__name__)
@@ -82,14 +82,16 @@ class LoanStatementService:
 
         # 2. Load fee assessments for this loan
         fa_query = (
-            select(FeeAssessment)
+            select(FeeAssessment, FeeType.name)
+            .join(FeeType, FeeAssessment.fee_type_id == FeeType.id)
             .where(
                 FeeAssessment.target_type == "loan",
                 FeeAssessment.target_id == loan_id,
             )
             .order_by(FeeAssessment.assessed_at)
         )
-        fee_rows = (await self._session.scalars(fa_query)).all()
+        fee_rows = [(row[0], row[1]) for row in await self._session.execute(fa_query)]
+        names = {fa.id: name for fa, name in fee_rows}
 
         # 3. Build raw lines with timestamps for sorting
         raw_lines: list[tuple[datetime, StatementLine]] = []
@@ -112,13 +114,13 @@ class LoanStatementService:
                 ),
             ))
 
-        for fa in fee_rows:
+        for fa, name in fee_rows:
             raw_lines.append((
                 fa.assessed_at,
                 StatementLine(
                     date=fa.assessed_at.date(),
                     line_type="penalty_assessed",
-                    description=f"Fee assessed: {fa.amount}",
+                    description=name,
                     debit=fa.amount,
                     credit=Decimal("0"),
                 ),
@@ -130,7 +132,7 @@ class LoanStatementService:
                     StatementLine(
                         date=fa.waived_at.date(),
                         line_type="penalty_waived",
-                        description=f"Fee waived: {fa.waived_amount}",
+                        description=f"{name} waived",
                         debit=Decimal("0"),
                         credit=fa.waived_amount,
                     ),
@@ -140,7 +142,7 @@ class LoanStatementService:
         # paid or waived fee would stay in the balance for good.
         payments = await self._session.scalars(
             select(FeeCollection).where(
-                FeeCollection.fee_assessment_id.in_([fa.id for fa in fee_rows])
+                FeeCollection.fee_assessment_id.in_(list(names))
             )
         )
         for paid in payments:
@@ -150,7 +152,10 @@ class LoanStatementService:
                 StatementLine(
                     date=paid.collected_at.date(),
                     line_type="penalty_payment_reversal" if back else "penalty_payment",
-                    description=f"Fee payment{' reversed' if back else ''}: {abs(paid.amount)}",
+                    description=(
+                        f"{names[paid.fee_assessment_id]} "
+                        f"{'payment reversed' if back else 'paid'}"
+                    ),
                     debit=-paid.amount if back else Decimal("0"),
                     credit=Decimal("0") if back else paid.amount,
                 ),

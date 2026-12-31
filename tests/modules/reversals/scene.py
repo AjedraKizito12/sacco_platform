@@ -25,7 +25,9 @@ from app.modules.credit.models import (
 )
 from app.modules.credit.services.repayment import LoanRepaymentService
 from app.modules.credit.services.snapshot import LoanSnapshotService
+from app.modules.credit.services.statement import LoanStatementService
 from app.modules.fees.models import FeeAssessment, FeeCollection, FeeType
+from app.modules.fees.penalties import LoanPenaltyService
 from app.modules.fees.service import FeeAssessmentService, FeeCollectionService
 from app.modules.ledger.models import ChartOfAccount, JournalEntry, JournalLine
 from app.modules.ledger.service import LedgerService
@@ -143,6 +145,28 @@ class Books(Scene):
 
         return await self.run(step)
 
+    async def penalty(self, loan: Loan, amount: str) -> uuid.UUID:
+        """A penalty charged on a loan, as staff do under Fees."""
+
+        async def step(s: Any) -> uuid.UUID:
+            code = f"PEN_{uuid.uuid4().hex[:6]}"
+            fee_type = FeeType(
+                code=code, name="Late payment", applicable_to="loan", amount_kind="fixed",
+                amount=Decimal(amount), currency="UGX", trigger_kind="manual",
+                requires_collection=False, gl_income_account_code="4200",
+                gl_receivable_account_code="1400",
+            )
+            s.add(fee_type)
+            await s.flush()
+            made = await FeeAssessmentService(s).assess(
+                fee_type=fee_type, target_type="loan", target_id=loan.id,
+                period_start=date.today(), period_end=None, triggered_by_event_id=None,
+                actor=STAFF, idempotency_key=code,
+            )
+            return made.id
+
+        return await self.run(step)
+
     async def collect(self, fee: uuid.UUID, amount: str) -> uuid.UUID:
         async def step(s: Any) -> uuid.UUID:
             row = await FeeCollectionService(s).collect(
@@ -186,7 +210,7 @@ class Books(Scene):
 
     async def owed(self, loan: Loan) -> Decimal:
         row = await self.run(lambda s: s.get(Loan, loan.id))
-        return row.outstanding_principal + row.accrued_interest
+        return row.outstanding_principal + row.accrued_interest + row.accrued_penalties
 
     async def overdue_since(self, loan: Loan, periods: int) -> None:
         """Move the schedule back so that ``periods`` instalments are already due."""
@@ -326,6 +350,30 @@ class Books(Scene):
                 )
                 assert paid == (
                     loan.total_paid_principal + loan.total_paid_interest + loan.total_paid_penalties
+                    - await total(
+                        # Penalties paid on the Fees page have no repayment row.
+                        select(func.sum(FeeCollection.amount))
+                        .join(FeeAssessment, FeeCollection.fee_assessment_id == FeeAssessment.id)
+                        .where(
+                            FeeAssessment.target_id == loan.id,
+                            FeeCollection.method != "loan_repayment",
+                        )
+                    )
+                )
+                # Its penalties: the loan, the fee records and the ledger say the same.
+                owed = await total(
+                    select(func.sum(JournalLine.debit_amount - JournalLine.credit_amount)).where(
+                        JournalLine.account_id == a["fee_receivable_id"],
+                        JournalLine.sub_ledger_id == loan.id,
+                    )
+                )
+                assert loan.accrued_penalties == owed
+                assert (loan.accrued_penalties, loan.total_paid_penalties) == (
+                    await LoanPenaltyService(s).totals(loan.id)
+                )
+                statement = await LoanStatementService(s).get_statement(loan_id=loan.id)
+                assert statement[-1].running_balance == (
+                    loan.outstanding_principal + loan.accrued_interest + owed
                 )
 
         await self.run(step)

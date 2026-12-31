@@ -37,11 +37,16 @@ describe("MemberFeesTable", () => {
     render(
       <TenantCurrencyProvider currency="UGX" timeZone="Africa/Kampala">
         <MemberFeesTable
-          rows={[{ id: "f1", amount: "10000.00", status: "assessed" }]}
+          rows={[{
+            id: "f1", fee_name: "Late payment", loan_reference: "LN-7", amount: "10000.00",
+            owed: "2500.00", status: "partially_paid",
+          }]}
         />
       </TenantCurrencyProvider>,
     );
-    expect(screen.getByText("Assessed")).toBeInTheDocument();
+    expect(screen.getByText("Late payment")).toBeInTheDocument();
+    expect(screen.getByText("Loan LN-7")).toBeInTheDocument();
+    expect(screen.getByText(/2,500/)).toBeInTheDocument();
     expect(screen.queryByText(/waived/i)).toBeNull();
   });
 
@@ -50,7 +55,8 @@ describe("MemberFeesTable", () => {
       <TenantCurrencyProvider currency="UGX" timeZone="Africa/Kampala">
         <MemberFeesTable
           rows={[{
-            id: "f1", amount: "10000.0000", status: "waived",
+            id: "f1", fee_name: "Card", loan_reference: null, amount: "10000.0000",
+            owed: "0", status: "waived",
             waived_amount: "6000.0000", waived_at: "2026-06-25T09:00:00Z",
           }]}
         />

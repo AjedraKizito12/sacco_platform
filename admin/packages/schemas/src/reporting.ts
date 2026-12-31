@@ -36,6 +36,7 @@ export interface LoanPortfolioRowOut {
   status: string;
   outstanding_principal: string;
   accrued_interest: string;
+  accrued_penalties: string;
   total_written_off: string;
   days_in_arrears: number;
   aging_bucket: string;

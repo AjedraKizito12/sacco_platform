@@ -99,6 +99,16 @@ async def test_member_list_is_scoped_to_caller(
                 assert row["member_id"] == str(a.member_id)
 
 
+async def test_a_loan_penalty_is_shown_to_its_borrower_only(books: Books) -> None:  # noqa: F811
+    ann, bob = await books.member("Ann"), await books.member("Bob")
+    await books.run(lambda s: s.execute(text("UPDATE members SET portal_enabled = true")))
+    fee = str(await books.penalty(await books.loan(amount="12000", borrower=ann), "500"))
+    async with tenant_db_override(books.engine, TEST_TENANT_SCHEMA), _client() as c:
+        for member, seen in ((ann, [fee]), (bob, [])):
+            r = await c.get("/member/fees", headers=member_headers(member))
+            assert [f["id"] for f in r.json()] == seen, r.text
+
+
 # ── Id-addressed endpoints: another member's id → 404 ─────────────────────────
 
 _ID_ROUTES = [

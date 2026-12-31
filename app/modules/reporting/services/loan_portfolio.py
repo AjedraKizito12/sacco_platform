@@ -109,6 +109,7 @@ class LoanPortfolioService:
                         status=loan.status,
                         outstanding_principal=loan.outstanding_principal,
                         accrued_interest=loan.accrued_interest,
+                        accrued_penalties=loan.accrued_penalties,
                         total_written_off=loan.total_written_off,
                         days_in_arrears=days_in_arrears,
                         aging_bucket=bucket,
