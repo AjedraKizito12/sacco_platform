@@ -459,6 +459,32 @@ async def test_disburse_cannot_change_approved_account_400(client, checker_id):
 
 
 @pytest.mark.asyncio
+async def test_cancelling_the_loan_closes_its_waiting_payout(client, checker_id):
+    ids = await _setup_gl_and_product(client)
+    application_id = await _submit_application(client, ids)
+    await _approve_application(client, application_id, checker_id)
+    resp = await client.post(
+        f"/credit/loans/{application_id}/disburse",
+        json={"idempotency_key": f"disb-{uuid.uuid4()}"},
+        headers=HEADERS,
+    )
+    payout = f"/approvals/{resp.json()['approval_request_id']}"
+
+    resp = await client.post(
+        f"/credit/applications/{application_id}/cancel",
+        json={"reason": "Member changed their mind"},
+        headers=HEADERS,
+    )
+    assert resp.status_code == 200, resp.text
+    request = (await client.get(payout, headers=HEADERS)).json()
+    assert request["status"] == "cancelled"
+    late = await client.post(
+        f"{payout}/approve", json={}, headers={**HEADERS, "X-Tenant-Actor-ID": checker_id}
+    )
+    assert late.status_code == 400
+
+
+@pytest.mark.asyncio
 async def test_list_loans_200(client, checker_id):
     """GET /credit/loans → 200, list."""
     ids = await _setup_gl_and_product(client)

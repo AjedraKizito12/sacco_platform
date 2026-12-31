@@ -288,6 +288,29 @@ class ApprovalService:
         )
         return cast("ApprovalRequestMixin | None", row)
 
+    async def withdraw_pending(
+        self, operation_type: str, payload_match: dict[str, Any], *, reason: str
+    ) -> None:
+        """Close an open request whose subject is gone, so nobody is asked to approve it.
+
+        Unlike cancel(), it is not the maker's own act: the module that called the
+        operation off does it, and any approvals already given fall with it.
+        """
+        waiting = await self.find_pending(operation_type, payload_match)
+        if waiting is None:
+            return
+        request = await self._get_pending(waiting.id)
+        request.status = "cancelled"
+        request.rejection_reason = reason
+        await self._session.flush()
+        await _audit_svc(self._session).record_as_current_actor(
+            table_name="approval_requests",
+            record_id=request.id,
+            operation="update",
+            before_state={"status": "pending"},
+            after_state={"status": "cancelled", "reason": reason},
+        )
+
     async def _get_pending(self, request_id: uuid.UUID) -> ApprovalRequestMixin:
         # Locked, so two approvers acting at the same moment are counted one after
         # the other. Unlocked, each would count only itself and the request would

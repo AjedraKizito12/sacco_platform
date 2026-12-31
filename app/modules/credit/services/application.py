@@ -202,6 +202,13 @@ class LoanApplicationService:
         """
         if not reason.strip():
             raise ValueError("A reason is required to cancel an application")
+        from app.modules.maker_checker.service import ApprovalService  # noqa: PLC0415
+
+        # A payout waiting for approval goes with it. It is locked before the
+        # application, in the order an approval takes the two.
+        payout = {"application_id": str(application_id)}
+        approvals = ApprovalService(self._session)
+        await approvals.withdraw_pending("credit.disburse_loan", payout, reason=reason.strip())
         # The payout locks the same row, so only one of the two can happen.
         application = await self._session.scalar(
             select(LoanApplication)
@@ -213,6 +220,8 @@ class LoanApplicationService:
             raise ValueError(f"LoanApplication '{application_id}' not found")
         if application.status != "approved":
             raise ValueError(f"Cannot cancel application with status '{application.status}'")
+        if await approvals.find_pending("credit.disburse_loan", payout):
+            raise ValueError("A payout of this loan has just been requested. Please try again.")
         application.status = "cancelled"
         application.rejection_reason = reason.strip()
         await self._session.flush()

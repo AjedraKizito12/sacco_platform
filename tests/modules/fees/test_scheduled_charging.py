@@ -407,6 +407,7 @@ async def _create_scheduled_fee(client: AsyncClient, headers: dict[str, str]) ->
     return str(r.json()["id"])
 
 
+@pytest.mark.real_permissions
 async def test_api_admin_previews_and_confirms(test_engine: AsyncEngine) -> None:
     seeded = Seeded()
     fee_id = None
