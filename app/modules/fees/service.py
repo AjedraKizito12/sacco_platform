@@ -448,12 +448,27 @@ class FeeCollectionService:
             )
             return existing
 
-        assessment_svc = FeeAssessmentService(self._session)
-        assessment = await assessment_svc.get_assessment(assessment_id)
+        # Locked, so two people collecting at once cannot both take the balance.
+        assessment = await self._session.scalar(
+            select(FeeAssessment).where(FeeAssessment.id == assessment_id).with_for_update()
+        )
+        if assessment is None:
+            raise ValueError(f"FeeAssessment '{assessment_id}' not found")
 
         if assessment.status in ("paid", "waived", "cancelled"):
             raise ValueError(
                 f"Assessment '{assessment_id}' has status '{assessment.status}' and cannot be collected"
+            )
+
+        already_collected = await self._session.scalar(
+            select(func.coalesce(func.sum(FeeCollection.amount), Decimal("0"))).where(
+                FeeCollection.fee_assessment_id == assessment_id
+            )
+        ) or Decimal("0")
+        owed = assessment.amount - already_collected
+        if amount > owed:
+            raise ValueError(
+                f"The collection of {amount:,.2f} is more than the {owed:,.2f} still owed on this fee"
             )
 
         # Resolve receivable account.
@@ -492,12 +507,7 @@ class FeeCollectionService:
             ],
         )
 
-        # Recompute total collected to update assessment status.
-        # Query BEFORE adding the new collection to avoid double-counting with autoflush.
-        all_collections = await self._session.execute(
-            select(FeeCollection).where(FeeCollection.fee_assessment_id == assessment_id)
-        )
-        total_collected = sum(c.amount for c in all_collections.scalars().all()) + amount
+        total_collected = already_collected + amount
 
         collection = FeeCollection(
             fee_assessment_id=assessment_id,

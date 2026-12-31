@@ -372,3 +372,39 @@ async def test_collect_key_reused_with_other_details_is_refused(test_engine):
         await session.rollback()
         await session.close()
         await _cleanup(test_engine)
+
+
+async def test_collecting_more_than_is_owed_is_refused(test_engine):
+    from app.modules.fees.service import FeeAssessmentService, FeeCollectionService
+
+    gl = await _setup_gl(test_engine)
+    fee_type_id = await _setup_fee_type(test_engine)
+    member_id = await _setup_member(test_engine)
+    session = await _new_session(test_engine)
+    try:
+        assessment = await FeeAssessmentService(session).assess(
+            fee_type=await session.get(FeeType, fee_type_id), target_type="member",
+            target_id=member_id, period_start=date(2026, 1, 1), period_end=None,
+            triggered_by_event_id=None, actor=uuid.uuid4(), idempotency_key="over-assess",
+        )
+        svc = FeeCollectionService(session)
+
+        async def collect(amount: Decimal) -> None:
+            await svc.collect(
+                assessment_id=assessment.id, amount=amount, method="cash",
+                collected_by=uuid.uuid4(), idempotency_key=str(uuid.uuid4()),
+                contra_account_id=gl["cash"],
+            )
+
+        await collect(Decimal("1000"))
+        owed = assessment.amount - Decimal("1000")
+        with pytest.raises(ValueError, match="still owed on this fee"):
+            await collect(owed + Decimal("1"))
+        assert assessment.status == "partially_paid"
+        await collect(owed)
+        assert assessment.status == "paid"
+        assert sum(c.amount for c in await svc.list_collections(assessment.id)) == assessment.amount
+    finally:
+        await session.rollback()
+        await session.close()
+        await _cleanup(test_engine)
