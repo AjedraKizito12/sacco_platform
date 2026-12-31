@@ -18,3 +18,5 @@ htmlcov/
 .mypy_cache/
 .pytest_cache/
 .worktrees/
+# The portal builds from its own ./admin context; the server never reads it.
+/admin/
