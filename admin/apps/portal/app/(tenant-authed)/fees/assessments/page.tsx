@@ -14,7 +14,7 @@ export default async function FeeAssessmentsPage() {
       data?: FeeAssessmentOut[];
       error?: unknown;
     }>,
-    resources.fees.listTypes({}) as Promise<{ data?: FeeTypeOut[]; error?: unknown }>,
+    resources.fees.listTypes({ include_inactive: true }) as Promise<{ data?: FeeTypeOut[]; error?: unknown }>,
   ]);
 
   const feeTypeById = new Map((feeTypes ?? []).map((t) => [t.id, t]));

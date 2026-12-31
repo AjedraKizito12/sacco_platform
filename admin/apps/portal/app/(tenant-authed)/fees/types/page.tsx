@@ -10,7 +10,8 @@ export const metadata = { title: "Fees" };
 
 export default async function FeeTypesPage() {
   const { user, resources } = await getTenantPageContext();
-  const { data } = await (resources.fees.listTypes({}) as Promise<{
+  // Fees switched off stay listed, so an admin can switch them on again.
+  const { data } = await (resources.fees.listTypes({ include_inactive: true }) as Promise<{
     data?: FeeTypeOut[];
     error?: unknown;
   }>);

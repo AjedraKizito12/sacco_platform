@@ -19,7 +19,7 @@ export default async function FeeCollectionReportPage({
   const sp = await searchParams;
   const { resources } = await getTenantPageContext();
 
-  const { data: feeTypes } = await (resources.fees.listTypes({}) as Promise<{
+  const { data: feeTypes } = await (resources.fees.listTypes({ include_inactive: true }) as Promise<{
     data?: FeeTypeOut[];
     error?: unknown;
   }>);
