@@ -7,7 +7,6 @@ everything it holds, so an audit row merely added to it would be lost.
 from __future__ import annotations
 
 import contextlib
-import ipaddress
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
@@ -16,7 +15,7 @@ import structlog
 from fastapi import HTTPException
 
 from app.core.config import get_settings
-from app.core.rate_limit.identity import client_ip
+from app.core.rate_limit.identity import client_ip, normal_ip
 
 if TYPE_CHECKING:
     from fastapi import Request
@@ -39,11 +38,8 @@ class CodeRefused(HTTPException):
 
 def visitor_ip(request: Request) -> str | None:
     """The visitor's address as the rate limiter sees it, or None if it isn't one."""
-    raw = client_ip(request, trusted_proxy=get_settings().rate_limit_trusted_proxy)
-    try:
-        return str(ipaddress.ip_address(raw))
-    except ValueError:
-        return None
+    trusted_proxy = get_settings().rate_limit_trusted_proxy
+    return normal_ip(client_ip(request, trusted_proxy=trusted_proxy))
 
 
 def mask_email(email: str) -> str:
