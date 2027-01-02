@@ -20,3 +20,5 @@ htmlcov/
 .worktrees/
 # The portal builds from its own ./admin context; the server never reads it.
 /admin/
+*.dump
+*.roles.sql
