@@ -69,7 +69,8 @@ async def test_starting_roles_match_the_code(test_engine: AsyncEngine, schema: s
     for role in STARTING_ROLES:
         # Later migrations add their own; test_migration_029 compares the whole list.
         found = {p for name, _, p in rows if name == role.name}
-        assert found == {p for p in role.permissions if not p.startswith("fees.waive_")}
+        added_later = ("fees.waive_", "members.edit", "members.identity_")
+        assert found == {p for p in role.permissions if not p.startswith(added_later)}
 
 
 async def test_only_roles_that_can_see_the_pages_are_given_it(
