@@ -95,7 +95,7 @@ describe("MemberOut", () => {
       id_document_type: null,
       id_document_number: null,
       id_issued_date: null,
-      id_expiry_date: null,
+      id_expiry_date: null, next_of_kin_name: null, next_of_kin_phone: null, occupation: null,
       status: "active",
       portal_enabled: false,
       joined_at: "2026-06-01",

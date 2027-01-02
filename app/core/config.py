@@ -57,6 +57,7 @@ class Settings(BaseSettings):
         "password_reset",
         "staff_set_password",
         "member_set_password",
+        "member_email_changed",
         "loan_repayment_receipt",
         "savings_deposit_receipt",
         "savings_withdrawal_receipt",

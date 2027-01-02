@@ -2,8 +2,9 @@ import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Card, FormattedDateTime, StatusBadge } from "@sacco/ui";
 import type { ApprovalRequestDetailOut, GuarantorCheckOut } from "@sacco/schemas";
-import { operationLabel } from "@sacco/schemas";
+import { identityChanges, operationLabel } from "@sacco/schemas";
 import { getTenantPageContext } from "@/auth/server-page-context";
+import { IdentityChangeView } from "./_components/IdentityChangeView";
 import { PayloadView } from "./_components/PayloadView";
 import { ApprovalActions } from "./_components/ApprovalActions";
 
@@ -23,6 +24,8 @@ export default async function ApprovalDetailPage({
   }>);
   if (!data) notFound();
 
+  const corrections =
+    data.operation_type === "members.change_identity" ? identityChanges(data.payload) : null;
   const subjectLabel = operationLabel(data.operation_type);
   const applicationId = data.payload["application_id"];
   const loanApplicationId =
@@ -76,7 +79,11 @@ export default async function ApprovalDetailPage({
 
       <Card className="flex flex-col gap-2 p-6">
         <h2 className="text-[var(--text-h5)] font-semibold">Details</h2>
-        <PayloadView payload={data.payload} />
+        {corrections ? (
+          <IdentityChangeView payload={data.payload} changes={corrections} />
+        ) : (
+          <PayloadView payload={data.payload} />
+        )}
       </Card>
 
       <Card className="flex flex-col gap-2 p-6">

@@ -535,6 +535,25 @@ X. Long forms (loan applications, member onboarding) wire
   `/api/member/statement` Next.js proxy (member Bearer token is server-side).
   Member nav: Dashboard / Savings / Shares / Loans / Fees / Statements / Profile.
 
+## Member details contracts (do not violate)
+
+- Staff change a member's details only through `MemberDetailsService`
+  (`app/modules/members/details.py`). `PATCH /members/{id}` (`members.edit`) saves
+  contact details at once; name, birth date, ID fields and **email** go through the
+  `members.change_identity` operation (`POST /members/{id}/identity-changes`,
+  `members.identity_request` → `members.identity_approve`). The two field lists are
+  the `ContactValues` / `IdentityValues` schemas; a field is in exactly one.
+- Every change sends the value the person saw (`seen`). If the record differs, it is
+  refused (409; an approval stays pending), never overwritten.
+- Members who left (`exited`) can't be edited, and leaving withdraws an open request.
+- Any change of `members.email`, KYC approval included, calls `sign_in_email_changed`
+  (`app/modules/iam/member_auth/email_change.py`) in the same transaction: it ends
+  sessions, unused links and codes, and sends `member_email_changed` to the OLD
+  address, without the new one. An email a member signs in with is never blanked.
+- A waiting KYC submission follows staff corrections in the fields the member left
+  alone; otherwise approving it would bring old values back.
+- Refusals and logs name fields and member numbers, never the values.
+
 ## Member portal (Phase 4b)
 
 - The member self-service portal is a **fourth audience** inside the existing
@@ -588,8 +607,8 @@ X. Long forms (loan applications, member onboarding) wire
   snapshots of the 11 non-locked catalog keys. `MemberSelfService.submit_kyc` is the
   only submit path: at most one `pending` row per member (partial unique index);
   resubmission supersedes the open pending row IN PLACE; reviewed rows are terminal
-  history and never deleted. `KycReviewService.approve` is the ONLY path that applies
-  KYC fields to the member row (full snapshot replace, audited via AuditableMixin);
+  history and never deleted. `KycReviewService.approve` is the only path that applies a
+  submission to the member row (full snapshot replace, audited via AuditableMixin);
   it never touches member status — activation stays maker-checker. Review is
   single-reviewer, NOT maker-checker. Uniqueness (`national_id_number`, `email`) is
   enforced at approve time (409), never at submit. Operator surface:
@@ -659,7 +678,7 @@ X. Long forms (loan applications, member onboarding) wire
   `NOTIFY_EMAIL_START_AT` or (for resets) `PORTAL_BASE_URL` value is missing.
 - For a delivering provider the dispatcher withholds email, keeping the in-app
   notice, when the code is not in `NOTIFY_EMAIL_EVENT_CODES` (default:
-  the three password codes + the three receipts) or the event predates `NOTIFY_EMAIL_START_AT`
+  the three password codes, `member_email_changed` and the three receipts) or the event predates `NOTIFY_EMAIL_START_AT`
   (so switching SMTP on can't flush a backlog). Withheld = no delivery row.
 - The dispatch beat commits per event. Do not go back to one commit per batch:
   a sent email can't be rolled back, so a crash would send the batch again.

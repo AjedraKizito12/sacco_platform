@@ -48,6 +48,7 @@ EXPECTED_CODES = (
     "platform_admin_change",
     "staff_set_password",
     "member_set_password",
+    "member_email_changed",
 )
 
 

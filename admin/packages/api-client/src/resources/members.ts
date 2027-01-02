@@ -32,6 +32,16 @@ export function members(api: FetchClient) {
       } as never),
     create: (body: Record<string, unknown>) =>
       api.POST("/members" as never, { body } as never),
+    edit: (id: string, body: unknown) =>
+      api.PATCH("/members/{member_id}" as never, {
+        params: { path: { member_id: id } },
+        body,
+      } as never),
+    requestIdentityChange: (id: string, body: unknown) =>
+      api.POST("/members/{member_id}/identity-changes" as never, {
+        params: { path: { member_id: id } },
+        body,
+      } as never),
     enablePortalAccess: (id: string) =>
       api.POST("/members/{member_id}/enable-portal-access" as never, {
         params: { path: { member_id: id } },

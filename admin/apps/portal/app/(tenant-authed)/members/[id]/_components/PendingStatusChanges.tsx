@@ -9,8 +9,8 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 /**
- * One banner per status change still waiting for a second person. Until they
- * approve it the member keeps the old status, which looks like nothing happened.
+ * One banner per change to this member still waiting for a second person. Until they
+ * approve it the old value stays, which looks like nothing happened.
  */
 export function PendingStatusChanges({
   memberId,
@@ -24,12 +24,16 @@ export function PendingStatusChanges({
   return requests
     .filter((r) => r.status === "pending" && r.payload["member_id"] === memberId)
     .map((r) => {
-      const target = String(r.payload["new_status"] ?? "");
+      const status = r.payload["new_status"];
+      const label =
+        typeof status === "string"
+          ? `Status change to ${STATUS_LABELS[status] ?? status}`
+          : "Correction of identity details";
       return (
         <MakerCheckerBanner
           key={r.id}
           approvalRequestId={r.id}
-          operationLabel={`Status change to ${STATUS_LABELS[target] ?? target}`}
+          operationLabel={label}
           requesterName={r.requested_by === currentUserId ? "you" : "another staff member"}
           requestedAt={<FormattedDateTime value={r.requested_at} />}
           quorumRequired={r.required_approvals}

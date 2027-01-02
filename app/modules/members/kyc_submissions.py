@@ -50,6 +50,10 @@ class KycFieldConflict(Exception):
         super().__init__(f"Another member already has {field} '{value}'")
 
 
+class KycCannotApply(Exception):
+    """Approving would leave the member unable to sign in."""
+
+
 class MemberSelfService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -121,6 +125,13 @@ class KycReviewService:
             raise SubmissionNotFound(f"KYC submission '{submission_id}' not found")
         return row[0], row[1]
 
+    async def _get_locked(self, submission_id: uuid.UUID) -> tuple[KycSubmission, Member]:
+        """Both rows as they are now, the member first like every edit of them."""
+        submission, member = await self.get(submission_id)
+        for row in (member, submission):
+            await self._session.refresh(row, with_for_update=True)
+        return submission, member
+
     async def approve(
         self, submission_id: uuid.UUID, *, reviewer_id: uuid.UUID
     ) -> KycSubmission:
@@ -130,10 +141,16 @@ class KycReviewService:
         member value). Member STATUS is untouched — activation remains the
         separate maker-checker flow.
         """
-        submission, member = await self.get(submission_id)
+        submission, member = await self._get_locked(submission_id)
         if submission.status != "pending":
             raise SubmissionNotPending(
                 f"KYC submission is '{submission.status}', not pending"
+            )
+        old_email = member.email
+        if member.portal_enabled and old_email and not submission.email:
+            raise KycCannotApply(
+                "The submission leaves out the email this member signs in with. "
+                "Reject it and ask them to include it."
             )
         for field in _UNIQUE_FIELDS:
             value = getattr(submission, field)
@@ -151,6 +168,12 @@ class KycReviewService:
         submission.reviewed_by = reviewer_id
         submission.reviewed_at = datetime.now(UTC)
         await self._session.flush()
+        if member.email != old_email:
+            from app.modules.iam.member_auth.email_change import (  # noqa: PLC0415
+                sign_in_email_changed,
+            )
+
+            await sign_in_email_changed(self._session, member.id, old_email)
         from app.core.notifications.service import NotificationService  # noqa: PLC0415
 
         await NotificationService(self._session).publish(

@@ -13,6 +13,7 @@ import type {
 import { getTenantPageContext } from "@/auth/server-page-context";
 import { KycCompletionCard } from "@/components/kyc/KycCompletionCard";
 import { ChangeMemberStatusButton } from "./_components/ChangeMemberStatusButton";
+import { CorrectIdentityButton, EditContactButton } from "./_components/EditMemberDetails";
 import { PendingStatusChanges } from "./_components/PendingStatusChanges";
 import { PortalAccessCard } from "./_components/PortalAccessCard";
 import { MemberSavingsSection } from "./_components/MemberSavingsSection";
@@ -52,6 +53,7 @@ export default async function MemberDetailPage({
     { data: loans },
     { data: kyc },
     { data: statusChanges },
+    { data: identityChanges },
   ] = await Promise.all([
       resources.members.get(id) as Promise<{ data?: MemberOut; error?: unknown }>,
       resources.savings.listAccounts({ member_id: id }) as Promise<{
@@ -74,8 +76,14 @@ export default async function MemberDetailPage({
         status: "pending",
         operation_type: "members.change_status",
       }) as Promise<{ data?: ApprovalRequestOut[]; error?: unknown }>,
+      resources.makerChecker.listTenant({
+        status: "pending",
+        operation_type: "members.change_identity",
+      }) as Promise<{ data?: ApprovalRequestOut[]; error?: unknown }>,
     ]);
   if (!data) notFound();
+  // Kept as they were: the API refuses changes to someone who has left.
+  const left = data.status === "exited";
 
   return (
     <div className="flex flex-col gap-6">
@@ -91,12 +99,15 @@ export default async function MemberDetailPage({
 
       <PendingStatusChanges
         memberId={data.id}
-        requests={statusChanges ?? []}
+        requests={[...(statusChanges ?? []), ...(identityChanges ?? [])]}
         currentUserId={user.id}
       />
 
       <Card className="flex flex-col gap-3 p-6">
-        <h2 className="text-[var(--text-h5)] font-semibold">Identity</h2>
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="text-[var(--text-h5)] font-semibold">Identity</h2>
+          {can("members.identity_request") && !left ? <CorrectIdentityButton member={data} /> : null}
+        </div>
         <Row label="Member #">{data.member_number}</Row>
         <Row label="Full name">{data.full_name}</Row>
         <Row label="Date of birth">{dateOrDash(data.date_of_birth)}</Row>
@@ -108,10 +119,16 @@ export default async function MemberDetailPage({
       </Card>
 
       <Card className="flex flex-col gap-3 p-6">
-        <h2 className="text-[var(--text-h5)] font-semibold">Contact</h2>
+        <div className="flex items-center justify-between gap-4">
+          <h2 className="text-[var(--text-h5)] font-semibold">Contact</h2>
+          {can("members.edit") && !left ? <EditContactButton member={data} /> : null}
+        </div>
         <Row label="Phone">{dash(data.phone)}</Row>
         <Row label="Email">{dash(data.email)}</Row>
         <Row label="Physical address">{dash(data.physical_address)}</Row>
+        <Row label="Next of kin name">{dash(data.next_of_kin_name)}</Row>
+        <Row label="Next of kin phone">{dash(data.next_of_kin_phone)}</Row>
+        <Row label="Occupation">{dash(data.occupation)}</Row>
       </Card>
 
       <Card className="flex flex-col gap-3 p-6">

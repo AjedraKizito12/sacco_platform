@@ -43,6 +43,7 @@ export const PORTAL_NOTIFICATION_CATALOG: readonly NotificationCatalogRow[] = [
   { code: "platform_admin_change", label: "Platform changed a SACCO admin", audiences: TENANT, channels: BOTH },
   { code: "staff_set_password", label: "Link to choose your password", audiences: TENANT, channels: BOTH, required: ["email"] },
   { code: "member_set_password", label: "Link to choose your password", audiences: MEMBER, channels: BOTH, required: ["email"] },
+  { code: "member_email_changed", label: "Your email address was changed", audiences: MEMBER, channels: BOTH, required: ["email"] },
   { code: "member_export_ready", label: "Export ready to download", audiences: ["tenant", "member"], channels: BOTH },
   { code: "member_export_failed", label: "Export could not be generated", audiences: ["tenant", "member"], channels: BOTH },
   { code: "loan_repayment_receipt", label: "Loan repayment receipts", audiences: MEMBER, channels: BOTH },

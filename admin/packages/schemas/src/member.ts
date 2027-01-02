@@ -70,6 +70,9 @@ export interface MemberOut {
   id_document_number: string | null;
   id_issued_date: string | null;
   id_expiry_date: string | null;
+  next_of_kin_name: string | null;
+  next_of_kin_phone: string | null;
+  occupation: string | null;
   status: string;
   portal_enabled: boolean;
   joined_at: string | null;

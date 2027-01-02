@@ -50,6 +50,15 @@ _EVERY_PAYMENT = ("savings.view", "shares.view", "loans.view", "fees.view", "mem
 CATALOGUE: tuple[Permission, ...] = (
     Permission("members.view", "view", "See members and their KYC"),
     Permission("members.register", "work", "Register members", ("members.view",)),
+    Permission("members.edit", "work", "Correct members' contact details", ("members.view",)),
+    Permission(
+        "members.identity_request", "work",
+        "Ask to correct a member's name, birth date, ID or email", ("members.view",),
+    ),
+    Permission(
+        "members.identity_approve", "approve",
+        "Approve changes to a member's name, birth date, ID or email", ("members.view",),
+    ),
     Permission("members.review_kyc", "work", "Review KYC submissions", ("members.view",)),
     Permission("members.portal_access", "work", "Set up members' portal access", ("members.view",)),
     Permission("members.status_request", "work", "Request member status changes", ("members.view",)),
@@ -142,14 +151,14 @@ class StartingRole:
 
 
 # Every SACCO starts with these and may change them. Tenant migrations 027
-# to 029 hold a frozen copy; a test keeps the two equal.
+# to 031 hold a frozen copy; a test keeps the two equal.
 STARTING_ROLES: tuple[StartingRole, ...] = (
     StartingRole(
         "Manager",
         "Registers members, approves requests and sees all reports.",
         frozenset({
             "members.view", "members.register", "members.review_kyc", "members.portal_access",
-            "members.status_approve",
+            "members.status_approve", "members.edit", "members.identity_approve",
             "savings.view", "savings.open_account", "savings.withdraw_approve",
             "shares.view", "shares.open_account", "shares.redeem_approve",
             "loans.view", "loans.approve", "loans.payout_approve", "loans.payroll_approve",
@@ -168,7 +177,7 @@ STARTING_ROLES: tuple[StartingRole, ...] = (
         "Registers members, reviews KYC and prepares loans.",
         frozenset({
             "members.view", "members.register", "members.review_kyc", "members.portal_access",
-            "members.status_request",
+            "members.status_request", "members.edit", "members.identity_request",
             "savings.view", "savings.open_account",
             "shares.view", "shares.open_account",
             "loans.view", "loans.prepare", "loans.write_off_request", "loans.restructure_request",

@@ -44,6 +44,7 @@ export const PLATFORM_OPERATION_LABELS: Record<string, string> = {
 
 export const TENANT_OPERATION_LABELS: Record<string, string> = {
   "members.change_status": "Change member status",
+  "members.change_identity": "Correct member identity",
   "savings.withdraw": "Withdraw from savings",
   "shares.redeem_shares": "Redeem shares",
   "credit.approve_application": "Approve loan application",

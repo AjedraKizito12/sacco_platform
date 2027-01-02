@@ -40,6 +40,7 @@ _TITLES: dict[str, str] = {
     "platform_admin_change": "The platform {{ change }} a SACCO admin account",
     "staff_set_password": "Choose your SACCO password",
     "member_set_password": "Choose your password for online access",
+    "member_email_changed": "Your email address was changed",
 }
 
 _RECEIPT_FOOTER = (
@@ -62,6 +63,11 @@ _BODIES: dict[str, str] = {
         "A password reset was requested for your account. "
         "If this wasn't you, contact support."
         "{% endif %}"
+    ),
+    "member_email_changed": (
+        "The email address on your membership at {{ sacco_name }} was changed, and this "
+        "address can no longer be used to sign in. "
+        "If you did not ask for this, contact your SACCO straight away."
     ),
     # Same rule: reset_url, sacco_name and new_account exist only at send time.
     "staff_set_password": (
@@ -202,6 +208,7 @@ _VARIABLES: dict[str, dict[str, str]] = {
     "password_reset": {},
     "staff_set_password": {},
     "member_set_password": {},
+    "member_email_changed": {"sacco_name": "name of the SACCO"},
     "maker_checker_pending": {
         "operation_type": "operation code",
         "requested_by_label": "maker display name",

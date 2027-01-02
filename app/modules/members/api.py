@@ -13,8 +13,10 @@ from app.modules.iam.keys.service import KeyService
 from app.modules.iam.member_auth.schemas import EnablePortalAccessOut
 from app.modules.iam.member_auth.schemas import MemberOut as MemberSelfOut
 from app.modules.iam.reset_links import password_email_on
+from app.modules.members.details import CannotChange, MemberDetailsService, NoSuchMember
 from app.modules.members.kyc import MemberKycRequirementsService, member_kyc_completion
 from app.modules.members.kyc_submissions import (
+    KycCannotApply,
     KycFieldConflict,
     KycReviewService,
     MemberSelfService,
@@ -22,11 +24,14 @@ from app.modules.members.kyc_submissions import (
     SubmissionNotPending,
 )
 from app.modules.members.schemas import (
+    IdentityChangeIn,
     KycRejectIn,
     KycSubmissionDetailOut,
     KycSubmissionIn,
     KycSubmissionListItemOut,
     KycSubmissionOut,
+    MemberEditIn,
+    MemberEditOut,
     MemberIn,
     MemberKycOut,
     MemberKycValues,
@@ -179,7 +184,7 @@ async def approve_kyc_submission(
         )
     except SubmissionNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (SubmissionNotPending, KycFieldConflict) as exc:
+    except (SubmissionNotPending, KycFieldConflict, KycCannotApply) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return KycSubmissionOut.from_row(submission)
 
@@ -212,6 +217,51 @@ async def get_member(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return MemberOut.model_validate(member)
+
+
+@router.patch("/{member_id}", response_model=MemberEditOut)
+async def edit_member(
+    member_id: uuid.UUID,
+    body: MemberEditIn,
+    session: Session,
+    _user: Annotated[Staff, needs("members.edit")],
+) -> MemberEditOut:
+    """Correct contact details. Sending the same edit again changes nothing more."""
+    try:
+        member, same_phone = await MemberDetailsService(session).edit(
+            member_id, body.values, body.seen
+        )
+    except NoSuchMember as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except CannotChange as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return MemberEditOut(member=MemberOut.model_validate(member), same_phone=same_phone)
+
+
+@router.post(
+    "/{member_id}/identity-changes", response_model=StatusChangeOut, status_code=202
+)
+async def request_identity_change(
+    member_id: uuid.UUID,
+    body: IdentityChangeIn,
+    session: Session,
+    user: Annotated[Staff, needs("members.identity_request")],
+) -> StatusChangeOut:
+    """Ask for a new name, birth date, ID or email. Someone else must approve it."""
+    try:
+        request = await MemberDetailsService(session).request_identity_change(
+            member_id,
+            body.values,
+            body.seen,
+            reason=body.reason,
+            requested_by=user.id,
+            idempotency_key=body.idempotency_key,
+        )
+    except NoSuchMember as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except CannotChange as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return StatusChangeOut(approval_request_id=request.id, status=request.status)
 
 
 @router.get("/{member_id}/kyc", response_model=MemberKycOut)

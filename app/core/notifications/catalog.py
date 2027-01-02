@@ -55,6 +55,10 @@ NOTIFICATION_CATALOG: tuple[NotificationEventSpec, ...] = (
     NotificationEventSpec(
         "member_set_password", _EMAIL_IN_APP, ("member",), required_channels=("email",)
     ),
+    # Sent to the address that was replaced, so a change the member didn't ask for shows.
+    NotificationEventSpec(
+        "member_email_changed", _EMAIL_IN_APP, ("member",), required_channels=("email",)
+    ),
 )
 
 BY_CODE: dict[str, NotificationEventSpec] = {s.code: s for s in NOTIFICATION_CATALOG}

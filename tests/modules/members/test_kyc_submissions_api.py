@@ -185,7 +185,8 @@ async def test_approve_applies_fields_and_is_terminal(
     sub = (
         await client.post(
             "/member/me/kyc",
-            json={"phone": "+256700000009", "next_of_kin_name": "John Doe"},
+            json={"phone": "+256700000009", "next_of_kin_name": "John Doe",
+                  "email": member["email"]},
             headers=_member_headers(member["id"]),
         )
     ).json()
@@ -213,7 +214,7 @@ async def test_approve_duplicate_national_id_409(
     sub = (
         await client.post(
             "/member/me/kyc",
-            json={"national_id_number": "CM999999"},
+            json={"national_id_number": "CM999999", "email": member["email"]},
             headers=_member_headers(member["id"]),
         )
     ).json()

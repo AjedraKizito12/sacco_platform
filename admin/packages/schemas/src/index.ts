@@ -25,3 +25,4 @@ export * from "./ops";
 export * from "./rate-limits";
 export * from "./exports";
 export * from "./security";
+export * from "./member-details";

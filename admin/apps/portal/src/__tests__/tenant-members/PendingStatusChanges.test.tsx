@@ -36,6 +36,11 @@ describe("PendingStatusChanges", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/another staff member/i);
   });
 
+  it("shows a waiting correction of identity details", () => {
+    show([{ ...request, operation_type: "members.change_identity", payload: { member_id: "m1" } }]);
+    expect(screen.getByRole("status")).toHaveTextContent(/correction of identity details/i);
+  });
+
   it("ignores other members and decided requests", () => {
     show([
       { ...request, id: "a2", payload: { member_id: "m2", new_status: "exited" } },

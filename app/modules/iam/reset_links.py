@@ -151,8 +151,11 @@ async def _current_email(session: AsyncSession, kind: str, user_id: uuid.UUID) -
             TenantUser.impersonation_id.is_(None),
         )
     else:
-        query = select(Member.email).where(
-            Member.id == user_id, Member.portal_enabled.is_(True)
+        # Locked until the link is stored: a change of address waits, then ends it.
+        query = (
+            select(Member.email)
+            .where(Member.id == user_id, Member.portal_enabled.is_(True))
+            .with_for_update(read=True)
         )
     email: str | None = await session.scalar(query)
     return email
@@ -235,6 +238,21 @@ async def _drop_code(redis: Any, *, kind: str, user_id: object) -> None:
     jti = await redis.getdel(_code_key(kind, user_id))
     if jti:
         await redis.delete(f"iam:pwreset:{jti.decode() if isinstance(jti, bytes) else jti}")
+
+
+async def end_all(*, kind: str, user_id: uuid.UUID) -> None:
+    """End every link and code this person has not used yet.
+
+    Raises when Redis is unavailable: the caller must not go on as if they had ended.
+    """
+    import redis.asyncio as aioredis  # noqa: PLC0415
+
+    client = aioredis.from_url(get_settings().redis_url)  # type: ignore[no-untyped-call]
+    try:
+        await client.delete(_key(kind, user_id))
+        await _drop_code(client, kind=kind, user_id=user_id)
+    finally:
+        await client.aclose()
 
 
 # ── Confirm ───────────────────────────────────────────────────────────────────

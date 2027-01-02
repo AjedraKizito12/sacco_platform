@@ -1,6 +1,7 @@
 """Maker-checker executors for member lifecycle operations."""
 from __future__ import annotations
 
+import contextlib
 import uuid
 from datetime import date
 from typing import Any
@@ -28,10 +29,20 @@ async def execute_change_status(
         idempotency_key: str
     """
     from app.core.outbox.publisher import EventPublisher
+    from app.modules.maker_checker.service import ApprovalService
+    from app.modules.members.details import IDENTITY_OPERATION
     from app.modules.members.service import MemberService
 
     member_id = uuid.UUID(payload["member_id"])
     new_status = payload["new_status"]
+
+    if new_status == "exited":
+        # Before the member's row, in the order an approval of that request takes them.
+        # ValueError: it was decided a moment ago, so there is nothing to withdraw.
+        with contextlib.suppress(ValueError):
+            await ApprovalService(session).withdraw_pending(
+                IDENTITY_OPERATION, {"member_id": str(member_id)}, reason="The member has left."
+            )
 
     svc = MemberService(session)
     member = await svc.get_member(member_id)
@@ -63,3 +74,19 @@ async def execute_change_status(
         "old_status": old_status,
         "new_status": new_status,
     }
+
+
+@approval_executor(
+    "members.change_identity",
+    required_permission="members.identity_approve",
+    request_permission="members.identity_request",
+)  # type: ignore[misc]
+async def execute_change_identity(
+    session: AsyncSession, payload: dict[str, Any]
+) -> dict[str, Any]:
+    from app.modules.members.details import MemberDetailsService
+
+    fields = await MemberDetailsService(session).execute(
+        uuid.UUID(payload["approval_request_id"])
+    )
+    return {"member_id": payload["member_id"], "changed": fields}

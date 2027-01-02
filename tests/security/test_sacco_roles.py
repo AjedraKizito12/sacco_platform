@@ -63,6 +63,8 @@ ROUTES: dict[tuple[str, str], set[str]] = {
     ("POST", "/members/kyc-submissions/{submission_id}/reject"): {"members.review_kyc"},
     ("GET", "/members/{member_id}"): {"members.view"},
     ("GET", "/members/{member_id}/kyc"): {"members.view"},
+    ("PATCH", "/members/{member_id}"): {"members.edit"},
+    ("POST", "/members/{member_id}/identity-changes"): {"members.identity_request"},
     ("POST", "/members/{member_id}/enable-portal-access"): {"members.portal_access"},
     ("POST", "/members/{member_id}/status-change"): {"members.status_request"},
     ("GET", "/organization/kyc"): {"settings.view"},
@@ -266,12 +268,14 @@ def test_every_sacco_operation_names_who_requests_and_approves_it() -> None:
             "credit", "fees", "ledger", "members", "savings", "shares", "transactions"
         }
     }
-    assert len(sacco) == 11
+    assert len(sacco) == 12
     for op in sacco:
         assert BY_KEY[operation_type_permissions[op]].kind == "approve"
         assert BY_KEY[request_permissions[op]].kind == "work"
     approve = [operation_type_permissions[op] for op in sacco]
     assert set(approve) == APPROVALS  # one each, so they can be given separately
     assert len(approve) == len(set(approve))
-    # Only a status change moves no money.
-    assert sacco - set(approval_terms_registry) == {"members.change_status"}
+    # These move no money.
+    assert sacco - set(approval_terms_registry) == {
+        "members.change_status", "members.change_identity"
+    }

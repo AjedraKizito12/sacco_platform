@@ -8,6 +8,9 @@ import { z } from "zod";
 export const STAFF_PERMISSIONS = [
   "members.view",
   "members.register",
+  "members.edit",
+  "members.identity_request",
+  "members.identity_approve",
   "members.review_kyc",
   "members.portal_access",
   "members.status_request",
