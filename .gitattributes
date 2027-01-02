@@ -1,0 +1,27 @@
+# One line ending everywhere. Windows editors and Git for Windows may otherwise
+# write CRLF, which breaks shell scripts, Dockerfiles and the Makefile.
+* text=auto eol=lf
+
+*.sh text eol=lf
+*.py text eol=lf
+Makefile text eol=lf
+Dockerfile* text eol=lf
+.husky/* text eol=lf
+
+# Only Windows itself runs these.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.gz binary
+*.xlsx binary
+*.dump binary

@@ -76,6 +76,9 @@ curl -s "http://127.0.0.1:8001/reporting/trial-balance?as_of=2026-01-31&format=j
 
 `make help` lists every target.
 
+To work from both Windows and Ubuntu on one laptop, see
+[docs/windows-setup.md](docs/windows-setup.md).
+
 ## Environment
 
 `.env` is required and not checked in. The variables that matter for

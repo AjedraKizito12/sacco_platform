@@ -22,6 +22,7 @@ PYTEST := env -u DATABASE_URL pytest
 .PHONY: help up down api worker beat migrate seed-defaults seed-demo \
         materialize-reports test test-fast lint mypy ci provision-tenant \
         platform-token tail-api tail-worker \
+        db-save db-load db-update search-rebuild \
         admin-install admin-dev admin-build admin-test admin-lint \
         admin-typecheck admin-storybook admin-clean admin-e2e \
         staging-build staging-up staging-down staging-logs staging-seed-admin deploy
@@ -64,6 +65,20 @@ db-roles: ## Create/refresh the sacco_owner + sacco_app DB roles on the dev DB (
 	DATABASE_URL="$$(grep '^DATABASE_URL=' .env | cut -d= -f2-)" \
 		DB_OWNER_PASSWORD=$${DB_OWNER_PASSWORD:-sacco_owner_dev} DB_APP_PASSWORD=$${DB_APP_PASSWORD:-sacco_app_dev} \
 		python -m scripts.setup_db_roles
+
+# ── Two systems on one laptop (docs/windows-setup.md) ─────────────────────────
+
+db-save: ## Before restarting into the other system: stop the app, save the database
+	$(PY) -m scripts.dev_db save
+
+db-load: ## After starting the other system: load the newest save (FILE=<dump> for a given one)
+	$(PY) -m scripts.dev_db load $(if $(FILE),--file "$(FILE)")
+
+db-update: ## Rebuild the API image, apply all migrations, start the app, refill search
+	$(PY) -m scripts.dev_db update
+
+search-rebuild: ## Refill this system's search index from the database
+	$(PY) -m scripts.dev_db search-rebuild
 
 seed-defaults: ## Seed default COA + fee_types into TENANT=<schema_name>
 	@test -n "$(TENANT)" || (echo "Usage: make seed-defaults TENANT=tenant_sacco_one"; exit 2)

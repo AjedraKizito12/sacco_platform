@@ -213,6 +213,11 @@ services:
       <<: *db_app_env
       LOGFIRE_TOKEN: ${LOGFIRE_TOKEN:-}
       APP_ENV: ${APP_ENV:-development}
+      # .env targets host-run tooling (localhost); inside the compose network
+      # the services are reached by name.
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      ELASTICSEARCH_URL: http://elasticsearch:9200
     depends_on:
       postgres:
         condition: service_healthy

@@ -6,6 +6,12 @@
 caddy_data/
 caddy_config/
 
+# ── Database copies (hold member data; 'make db-save' writes them elsewhere) ─
+*.dump
+*.dump.partial
+*.roles.sql
+*.roles.sql.partial
+
 # ── Python ──────────────────────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
